@@ -1,0 +1,305 @@
+# Laborkarte
+
+A live map of your own infrastructure ("Labor" = lab) together with the Claude Code sessions and agents working on it:
+which machines are on, what runs on them, which agent is busy where, and who sent it there.
+
+![Example view (demo mode, invented data)](docs/example.png)
+
+* Python 3 standard library only; the web page uses no external libraries or CDN.
+* Live updates over Server-Sent Events.
+* Two views: **Einfach** (plain everyday language) and **Technik** (metrics, containers, commands).
+* **The user interface, the example texts and the code comments are in German.** There is no translation yet.
+
+This map lives in the folder `laborkarte/` of the
+[System-Landscape-Plugin repository](https://github.com/nschmidt34/meerkat-plugin-system-landscape). The plugin shows
+the same data in the status bar of [Meerkat](https://github.com/dominique-boerner/meerkat); the map also works on its
+own, without Meerkat. **All commands below are run inside that folder.**
+
+This is a private hobby project made public, not a product. It is not affiliated with or endorsed by Anthropic.
+
+## Requirements
+
+* Linux (reads `/proc`; hosts checked over SSH must be Linux with `bash`).
+* Python 3.9 or newer, standard library only.
+* For installing as a service: `systemd` user services (any current desktop distribution).
+* A current browser. Optional: Claude Code on the same machine, `ssh`, `ping`, `docker` on the checked hosts.
+
+## Try it without any setup
+
+    python3 laborkarte.py --demo        # http://127.0.0.1:8799/
+
+Demo mode shows invented machines and agents. It runs no SSH, ping or web checks and does not read `~/.claude`.
+
+## Install
+
+    bash deploy/install.sh
+
+Then open <http://127.0.0.1:8790/>. The script asks nothing and can be run again at any time to update.
+
+| What | Where |
+|---|---|
+| Program | `~/.local/opt/laborkarte` (replaced on every install; do not edit files there) |
+| Service | systemd user service `laborkarte`, port 8790, this computer only |
+| Your setup | `~/.config/laborkarte/` (a start topology is created if there is none; never overwritten) |
+| Full screen | `laborkarte-kiosk` in `~/.local/bin` |
+
+The service runs while you are logged in. To keep it running after logout: `loginctl enable-linger`.
+
+Without your own entries you see this computer, its Claude Code sessions and whether the Anthropic API answers. For
+that the start topology pings `1.1.1.1` and requests `https://api.anthropic.com/` about every 45 seconds; remove those
+`probe` entries if you do not want that.
+
+Remove program and service (your setup in `~/.config/laborkarte/` is kept):
+
+    bash ~/.local/opt/laborkarte/deploy/uninstall.sh
+
+Exit codes, for programs that call the scripts:
+
+| Code | Meaning |
+|---|---|
+| 0 | Done: installed and answering, or removed (or nothing to remove) |
+| 1 | Unexpected error |
+| 2 | Unknown argument; nothing changed |
+| 3 | Something else is already installed under this name (folder, service or command); nothing changed |
+| 4 | Another program uses the port; nothing changed |
+| 5 | Prerequisite missing (Linux, Python, systemd user manager, complete package); nothing changed |
+| 6 | Installed, but the service does not answer: `journalctl --user -u laborkarte` |
+| 7 | Your own configuration or topology has an error; nothing changed |
+
+Without systemd you can simply run `python3 laborkarte.py` instead of installing.
+
+## Add your own machines, step by step
+
+### 1. Let this computer log in to the other machine without a password
+
+Use a separate key and, if possible, a separate user without administrator rights on the other machine: the key has no
+passphrase because the service has to use it unattended. Replace `user` and `192.0.2.20` with your values.
+
+    ssh-keygen -t ed25519 -N '' -f ~/.ssh/laborkarte
+    ssh-copy-id -i ~/.ssh/laborkarte.pub user@192.0.2.20
+
+Add to `~/.ssh/config`:
+
+    Host server
+        HostName 192.0.2.20
+        User user
+        IdentityFile ~/.ssh/laborkarte
+
+Connect once by hand (this also stores the host key): `ssh server true`
+
+### 2. Describe your machines
+
+Replace the content of `~/.config/laborkarte/topology.json` with this and adjust names and addresses. It shows this
+computer, one server that is always on and one website. The words `server` and `192.0.2.20` are placeholders.
+
+```json
+{
+  "title": "Mein Labor",
+  "home": "nb",
+  "world": [2380, 1230],
+  "zones": [
+    {"id": "home", "label": "Zu Hause", "rect": [40, 60, 1400, 1100], "color": "#34d399"},
+    {"id": "cloud", "label": "Internet", "rect": [1480, 60, 860, 1100], "color": "#60a5fa"}
+  ],
+  "nodes": [
+    {"id": "claude", "kind": "claude", "label": "Claude Code", "zone": "home", "pos": [300, 200], "virtual": true},
+    {"id": "nb", "kind": "host", "label": "Mein Rechner", "zone": "home", "pos": [300, 400], "icon": "laptop", "color": "#4c8dff",
+     "probe": {"type": "local"},
+     "components": [
+       {"id": "nb.claude", "label": "Claude Code", "sg": "Dienste", "optional": true,
+        "check": {"type": "process", "name": "claude"}}
+     ]},
+    {"id": "vm", "kind": "host", "label": "server", "zone": "home", "pos": [900, 400], "icon": "server", "color": "#be123c",
+     "always_on": true, "probe": {"type": "ssh", "alias": "server", "ping": "192.0.2.20"},
+     "components": [
+       {"id": "vm.web", "label": "Webserver", "sg": "Dienste", "match": ["nginx"],
+        "check": {"type": "systemd", "name": "nginx.service"}}
+     ]},
+    {"id": "internet", "kind": "network", "label": "Internet", "zone": "cloud", "pos": [1900, 200], "icon": "globe",
+     "small": true, "probe": {"type": "ping", "addr": "1.1.1.1"}},
+    {"id": "website", "kind": "cloud", "label": "Meine Webseite", "zone": "cloud", "pos": [1700, 500], "icon": "cloud",
+     "probe": {"type": "https", "url": "https://example.com/", "expect": [200]}},
+    {"id": "anthropic", "kind": "cloud", "label": "Anthropic", "zone": "cloud", "pos": [2100, 500], "icon": "spark",
+     "probe": {"type": "https", "url": "https://api.anthropic.com/", "expect": [200, 401, 403, 404, 405]}}
+  ],
+  "edges": [
+    {"a": "claude", "b": "nb", "type": "run"},
+    {"a": "nb", "b": "vm"},
+    {"a": "nb", "b": "internet"},
+    {"a": "internet", "b": "website"},
+    {"a": "internet", "b": "anthropic"}
+  ],
+  "matches": {"vm": ["ssh\\s+(?:-\\S+\\s+)*server\\b", "192\\.0\\.2\\.20"]},
+  "tool_targets": {"WebFetch": ["internet"], "WebSearch": ["internet"]}
+}
+```
+
+`matches` is how the map knows that a command such as `ssh server uptime` is work on that machine. `pos` only decides
+the column and the order of the cards within an area.
+
+### 3. Check and apply
+
+    python3 ~/.local/opt/laborkarte/laborkarte.py --check
+    systemctl --user restart laborkarte
+
+`--check` says which file it read, or what is wrong in it. Reload the page in the browser afterwards.
+
+### 4. Add more
+
+Each new machine needs an entry in `nodes`, a line in `edges` (for example `{"a": "nb", "b": "nas"}`) and, so that
+agents are shown on it, an entry in `matches` (for example `"nas": ["\\bnas\\b"]`).
+
+A machine that is sometimes off (it then counts as asleep, not as broken):
+
+```json
+{"id": "nas", "kind": "host", "label": "nas", "zone": "home", "pos": [900, 700], "icon": "server",
+ "may_be_off": true, "probe": {"type": "ssh", "alias": "nas", "ping": "192.0.2.30"}}
+```
+
+A device without SSH, only pinged (router, printer, board):
+
+```json
+{"id": "router", "kind": "device", "label": "Router", "zone": "home", "pos": [300, 800], "icon": "router",
+ "probe": {"type": "ping", "addr": "192.0.2.1"}}
+```
+
+Services on a machine go into its `components`. A Docker container, a systemd timer (for example a nightly backup,
+shown with its last run) and a user service:
+
+```json
+[
+  {"id": "vm.db", "label": "Datenbank", "sg": "Dienste", "check": {"type": "docker", "name": "postgres"}},
+  {"id": "vm.borg", "label": "Backup", "sg": "Sicherungen", "backup": true, "check": {"type": "timer", "name": "backup"}},
+  {"id": "vm.sync", "label": "Sync", "sg": "Dienste", "check": {"type": "systemd-user", "name": "syncthing.service"}}
+]
+```
+
+### If something does not work
+
+| You see | Try |
+|---|---|
+| "Anmeldung/Abfrage fehlgeschlagen" | `ssh -o BatchMode=yes server true` must work without any question |
+| The SSH alias uses `ProxyJump` or `ProxyCommand` | add `"proxy": true` to the node's `probe` |
+| The service does not start | `python3 ~/.local/opt/laborkarte/laborkarte.py --check`, then `journalctl --user -u laborkarte` |
+
+A larger example with two sites, a printer and a cloud server is in `config/topology.example.json`.
+
+## Using the page
+
+`F` fit, `K` screen mode, `T` activity list, `Esc` clear selection. The mouse wheel zooms, dragging pans, card headers
+can be moved (remembered in the browser).
+
+## Topology file
+
+| Key | Meaning |
+|---|---|
+| `title` | Shown in the header |
+| `home` | Id of the node that is the computer running Claude Code and this service (default `nb`) |
+| `world`, `sworld` | Nominal canvas size (technical and simple view) |
+| `zones` | Areas: `id`, `label`, `plain`, `rect`, `color`; `under` puts a zone below another (second site) |
+| `nodes` | Cards, see below |
+| `edges` | `a`, `b`, `type` (`link` = network, used for routes; `service`; `run`), `label`, `plain`, `bus`, `sbus`, `drop` |
+| `matches` | Per node id, regular expressions that recognise this machine in a shell command |
+| `command_words` | Your own commands that reach other machines (added to `ssh`, `scp`, `curl`, `git`, ...) |
+| `tool_targets` | Which node a Claude Code tool talks to, e.g. `"WebFetch": ["internet"]` |
+
+**Nodes:** `id`, `kind` (`claude`, `host`, `device`, `network`, `cloud`, `remote`), `label`, `sub`, `zone`, `pos` and
+`spos` (only column and order matter), `color`, `icon` (a name from `web/icons.js`), `friendly` (`name`, `what`,
+`short` for the simple view), `role`, `links`, `may_be_off`, `always_on`, `small`, `wide`, `probe`, `components`.
+
+**Probes** (`probe.type`):
+
+| Type | What it does |
+|---|---|
+| `local` | Metrics of this computer |
+| `ssh` | Metrics over SSH. `alias`: a host from your `~/.ssh/config`. `ping`: address to ping first (set it for machines that may be off). `proxy: true`: allow `ProxyCommand`/`ProxyJump` from your SSH config (off by default, so that for example a wake-on-LAN proxy is never triggered) |
+| `ping` | `addr` |
+| `https` | `url`, `expect` (list of good status codes); also warns before the certificate expires |
+| `dns` | `name` |
+| `printer` | Reads a status file, see below |
+| `disk` | `source`: name of a command in the configuration that prints `df -Pm` output |
+| `devices` | The node's state comes from the device list, see below |
+
+SSH uses key authentication in batch mode; connect once by hand first so the host key is known.
+
+**Components** of a node: `id` (letters, digits, `_ . -`), `label`, `note`, `check` (`type`: `systemd`,
+`systemd-user`, `process`, `docker`, `timer`, `none`, plus `name`), `match` (patterns in commands), `probe` (`url`,
+`expect`), `optional`, `group`, `pl` (plain name), `sg` (group in the simple view; `Dienste` and `Bauteile` are not
+shown as groups on the card), `backup` (show the last run next to the group), `link`.
+
+## Configuration file
+
+`~/.config/laborkarte/config.json`, all keys optional (see `config/config.example.json`): `port`, `bind`, `topology`,
+`claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`.
+
+`sources` maps a name to a command given as a list (run without a shell, as your user):
+
+* the name used by a `disk` probe: prints `df -Pm` output;
+* `devices`: prints one line per test device, `DEV id|group|variant|unixtime-last-seen`. A node lists devices with
+  `vdevices` (`[{"id": ..., "name": ...}]`) or takes a whole group with `vdev_group`. A device is silent after 15 minutes.
+
+`printer_status_file` is a file your own program rewrites at least every 30 seconds, containing either `aus` (off),
+`fehler` (no connection) or one line
+`tag|STATE|percent|layer|layers|remaining_min|nozzle|nozzle_target|bed|bed_target|file|error`
+with `STATE` such as `RUNNING`, `PREPARE`, `PAUSE`, `FINISH`, `IDLE`. No such program is included.
+
+## What it reads
+
+* `~/.claude/projects/*/*.jsonl` and `.../subagents/agent-*.jsonl` (plus `*.meta.json`): the Claude Code transcripts of
+  the current user. This is an internal format of Claude Code and may change without notice.
+* On this computer and on `ssh` hosts: CPU, memory, GPU, load, network counters, disk usage, temperatures, the names of
+  the five busiest processes, number of logins, and the state of the services, containers and timers you list.
+
+It only reads. It writes the access key file (LAN mode) and temporary files and SSH control sockets in
+`$XDG_RUNTIME_DIR`.
+
+## Privacy and security
+
+**Whoever can open the page can read your Claude Code work:** session titles, your prompts, agent briefs, Claude's
+replies, shell commands, file paths and the beginning of tool results.
+
+* The service listens on `127.0.0.1` only. Local requests need no key, so **every user and program on this computer**
+  can read it. Do not run it on a shared machine.
+* Requests are only accepted with a loopback `Host` header (`127.0.0.1`, `localhost`, `::1`, or names in
+  `allowed_hosts`) or a valid key. This stops foreign web pages from reading it through DNS rebinding. No CORS headers
+  are sent, and the page cannot be framed.
+* `--lan` (or `"bind": "0.0.0.0"`) makes other computers need the key in `~/.config/laborkarte/key` (`?key=...` once,
+  then a cookie). It is **plain HTTP without TLS**: the key and everything shown can be read on the network, and the
+  `?key=` address stays in the browser history. Only use it in a network you trust; better use an SSH tunnel. There is
+  no protection against someone flooding the service.
+* Behind a reverse proxy or tunnel on the same machine all requests look local. Do not expose it that way unless the
+  proxy does its own authentication.
+* Credentials are blanked before display (`lk/util.py`): common token formats, private keys, headers, passwords in
+  URLs, flags, `name=value` pairs and some password pipes. **This is pattern matching and best effort, not a
+  guarantee.** A password written in a sentence, an unlabelled short secret in a file Claude printed, or an unusual
+  tool will get through.
+* The topology and configuration files are trusted input: they name hosts and commands to run. Do not use files from
+  others without reading them.
+
+## HTTP interface
+
+`/api/stream` (SSE), `/api/state`, `/api/summary` (compact), `/api/topology`, `/api/ticker`, `/api/job/<id>`,
+`/api/node/<id>`, `/healthz`. All `GET`. With a key, send it as the cookie `lk_key` or as `?key=`.
+
+### Names the System-Landscape-Plugin expects
+
+The [System-Landscape-Plugin](https://github.com/nschmidt34/meerkat-plugin-system-landscape) reads `/api/summary`,
+`/api/topology`, `/api/state` and `/api/ticker`. Besides that it relies on these names in your topology. The example
+topology uses all of them; keep them if you want to use the plugin:
+
+| Name | Used for |
+|---|---|
+| node id `nb` | The computer running Claude Code (also the default of `home`) |
+| node id `vm` | The server that is always on |
+| node id `anthropic` | The Claude API; model requests flow there |
+| component id ending in `.borg` | The main backup, whose last run is shown |
+| group `sg: "Sicherungen"` | The backups group on a card |
+| groups `sg: "Dienste"` and `sg: "Bauteile"` | Ordinary services and hardware parts, not listed as groups on the card |
+
+## Tests
+
+    python3 -m unittest discover -s tests
+
+## License
+
+MIT, see [LICENSE](LICENSE).

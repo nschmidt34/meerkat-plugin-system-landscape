@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Plugin xmlns="https://dominique-boerner.github.io/meerkat/registry/1">
+  <Id>Meerkat.Plugins.SystemLandscape</Id>
+  <Name>System Landscape</Name>
+  <Author>Nikolaj Schmidt</Author>
+  <Description>Shows your machines, services and Claude Code agents as a live map. Brings the Laborkarte, the service that watches them, and can set it up on Linux. In German.</Description>
+  <Repository>https://github.com/nschmidt34/meerkat-plugin-system-landscape</Repository>
+  <Platforms>
+    <Platform>linux</Platform>
+  </Platforms>
+  <Contracts>2</Contracts>
+</Plugin>

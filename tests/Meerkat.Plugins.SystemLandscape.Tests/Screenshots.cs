@@ -1,0 +1,157 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media.Imaging;
+using Meerkat.Plugins.SystemLandscape.Views;
+
+namespace Meerkat.Plugins.SystemLandscape.Tests;
+
+/// <summary>
+/// Pictures of the page and the settings page with invented machines. They are made only when the environment
+/// variable INFRASTRUCTURE_SHOTS names a folder for them.
+/// </summary>
+public class Screenshots
+{
+    private static readonly string? Folder = Environment.GetEnvironmentVariable("INFRASTRUCTURE_SHOTS");
+
+    private static Window Page(Control content, double width)
+    {
+        var page = new Border { Padding = new(16, 12), Child = content };
+        page[!Border.BackgroundProperty] = new DynamicResourceExtension("Overlay.SurfaceSolid");
+        var window = new Window { Content = page, Width = width + 32, SizeToContent = SizeToContent.Height };
+        window.Show();
+        Headless.Settle();
+        return window;
+    }
+
+    private static void Save(Window window, string name)
+    {
+        Headless.Settle();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Headless.Settle();
+        using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("Nothing was drawn.");
+        frame.Save(Path.Combine(Folder!, name + ".png"), new PngBitmapEncoderOptions());
+        window.Close();
+    }
+
+    [Fact]
+    public Task Page_Pictures() => Headless.Run(async () =>
+    {
+        if (Folder is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Folder);
+        foreach (var (name, width) in new[] { ("01-page", 592d), ("02-page-narrow", 432d) })
+        {
+            var setup = new Setup();
+            var widget = await setup.StartAsync();
+            await Headless.Until(() => widget.Controller.Snapshot.Summary is not null, "the answer");
+            Save(Page(new StackPanel { Spacing = 12, Children = { widget.HeaderView, widget.View } }, width), name);
+            await widget.StopAsync(CancellationToken.None);
+        }
+
+        var selected = new Setup();
+        var withDetail = await selected.StartAsync();
+        await Headless.Until(() => withDetail.Controller.Snapshot.Summary is not null, "the answer");
+        var window = Page(new StackPanel { Spacing = 12, Children = { withDetail.HeaderView, withDetail.View } }, 592);
+        withDetail.ViewModel.SelectedId = "vm";
+        Save(window, "03-details");
+        await withDetail.StopAsync(CancellationToken.None);
+
+        var gone = new Setup();
+        var offline = await gone.StartAsync();
+        await Headless.Until(() => offline.Controller.Snapshot.Summary is not null, "the answer");
+        gone.Api.Fail(Api.ApiFailure.Unreachable, "Die Laborkarte ist nicht erreichbar.");
+        for (var i = 0; i < 4; i++)
+        {
+            gone.Time.Advance(TimeSpan.FromSeconds(15));
+            await offline.Controller.TickAsync();
+        }
+
+        Save(Page(new StackPanel { Spacing = 12, Children = { offline.HeaderView, offline.View } }, 592), "04-gone");
+        await offline.StopAsync(CancellationToken.None);
+
+        var settings = new Setup().Create();
+        var view = settings.SettingsPage.CreateView();
+        Save(Page(view, 592), "05-settings");
+    });
+
+    [Fact]
+    public Task Setup_Pictures() => Headless.Run(async () =>
+    {
+        if (Folder is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Folder);
+        foreach (var (name, ask) in new[] { ("10-setup-offer", false), ("11-setup-question", true) })
+        {
+            var setup = new Setup();
+            setup.Installer.Script = "~/.local/share/Meerkat/plugins/Meerkat.Plugins.SystemLandscape/laborkarte/deploy/install.sh";
+            setup.Api.Fail(Api.ApiFailure.Unreachable, "Die Laborkarte ist nicht erreichbar.");
+            var widget = await setup.StartAsync();
+            await Headless.Until(() => widget.CardSetup.IsOffered, "the offer");
+            if (ask)
+            {
+                widget.CardSetup.AskCommand.Execute(null);
+            }
+
+            Save(Page(new StackPanel { Spacing = 12, Children = { widget.HeaderView, widget.View } }, 592), name);
+            await widget.StopAsync(CancellationToken.None);
+        }
+    });
+
+    // The page as large as the panel of Meerkat on the screen it is made for.
+    private static async Task Large(string samples, string name, string? selected)
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(samples, file));
+        var setup = new Setup();
+        setup.Overlay.Show(true, true);
+        setup.Api.Answer(Read("summary.json"));
+        setup.Api.Topology = Api.ApiResult<Model.LabTopology>.Ok(Model.LabJson.ParseTopology(Read("topology.json")));
+        setup.Api.State = Api.ApiResult<Model.LabState>.Ok(Model.LabJson.ParseState(Read("state.json")));
+        setup.Api.Activity = Api.ApiResult<IReadOnlyList<Model.LabActivity>>.Ok(Model.LabJson.ParseTicker(Read("ticker.json")));
+        var widget = await setup.StartAsync();
+        await Headless.Until(() => widget.Controller.Snapshot.Summary is not null, "the answer");
+        var header = widget.HeaderView!;
+        DockPanel.SetDock(header, Dock.Top);
+        header.Margin = new(0, 0, 0, 6);
+        var page = new Border { Padding = new(14, 8), Child = new DockPanel { Children = { header, widget.View } } };
+        page[!Border.BackgroundProperty] = new DynamicResourceExtension("Overlay.SurfaceSolid");
+        var window = new Window { Content = page, Width = 1498, Height = 776 };
+        window.Show();
+        Headless.Settle();
+        widget.ViewModel.SelectedId = selected;
+        Save(window, name);
+        await widget.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>The same with the saved answers of a real Laborkarte, if INFRASTRUCTURE_SAMPLES names them.</summary>
+    [Fact]
+    public Task RealAnswers_Pictures() => Headless.Run(async () =>
+    {
+        var samples = Environment.GetEnvironmentVariable("INFRASTRUCTURE_SAMPLES");
+        if (Folder is null || samples is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Folder);
+        await Large(samples, "08-large", null);
+        await Large(samples, "09-large-detail", "vm");
+
+        foreach (var (name, width) in new[] { ("06-real", 592d), ("07-real-narrow", 432d) })
+        {
+            var setup = new Setup();
+            setup.Api.Answer(File.ReadAllText(Path.Combine(samples, "summary.json")));
+            setup.Api.Topology = Api.ApiResult<Model.LabTopology>.Ok(Model.LabJson.ParseTopology(File.ReadAllText(Path.Combine(samples, "topology.json"))));
+            var widget = await setup.StartAsync();
+            await Headless.Until(() => widget.Controller.Snapshot.Summary is not null, "the answer");
+            Save(Page(new StackPanel { Spacing = 12, Children = { widget.HeaderView, widget.View } }, width), name);
+            await widget.StopAsync(CancellationToken.None);
+        }
+    });
+}

@@ -1,0 +1,118 @@
+"""Einstieg: python3 -m lk [--port 8790] [--lan] [--topology datei] [--demo]"""
+import argparse
+import json
+import os
+import secrets
+import signal
+import sys
+
+from . import __version__
+from .bus import Bus
+from .claude import ClaudeWatcher
+from .hosts import HostMonitor
+from .probes import ProbeRunner
+from .server import App, serve
+from .state import State
+from .topology import Topology
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+DEFAULTS = {"port": 8790, "bind": "127.0.0.1", "claude_projects": "~/.claude/projects", "allowed_hosts": [],
+            "ssh_agent": "", "sources": {}, "printer_status_file": ""}
+USER_TOPOLOGY = "~/.config/laborkarte/topology.json"
+
+
+def load_cfg(path):
+    cfg = dict(DEFAULTS)
+    p = os.path.expanduser(path)
+    if os.path.exists(p):
+        with open(p, encoding="utf-8") as f:
+            cfg.update(json.load(f))
+    return cfg
+
+
+def topology_path(explicit):
+    """Eigene Datei, sonst ~/.config/laborkarte/topology.json, sonst die mitgelieferte Grundausstattung."""
+    if explicit:
+        return os.path.expanduser(explicit)
+    own = os.path.expanduser(USER_TOPOLOGY)
+    return own if os.path.exists(own) else os.path.join(HERE, "config", "topology.json")
+
+
+def ensure_key(path):
+    p = os.path.expanduser(path)
+    if os.path.exists(p):
+        return open(p).read().strip()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    k = secrets.token_urlsafe(24)
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(k + "\n")
+    return k
+
+
+def check(a):
+    """Meldet, was beim Start gelesen wuerde. Die letzte Zeile "listen=ADRESSE PORT EIGENE_TOPOLOGIE" liest install.sh."""
+    what = a.config
+    try:
+        cfg = load_cfg(a.config)
+        if not isinstance(cfg, dict):
+            raise ValueError(f"{a.config}: kein JSON-Objekt")
+        port, bind = int(a.port or cfg["port"]), str(cfg["bind"])
+        if not 0 < port < 65536 or not bind or any(c.isspace() for c in bind):
+            raise ValueError(f'{a.config}: "port" oder "bind" ist unzulaessig')
+        what = path = topology_path(a.topology or cfg.get("topology"))
+        topo = Topology(path)
+    except json.JSONDecodeError as e:
+        sys.exit(f"Fehler in {what}: ungueltiges JSON in Zeile {e.lineno}, Spalte {e.colno} ({e.msg})")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        sys.exit(f"Fehler in {what}: {type(e).__name__}: {e}")
+    print(f"ok: {path}: {len(topo.nodes)} Knoten, {len(topo.edges)} Verbindungen")
+    print(f"listen={bind} {port} {1 if cfg.get('topology') else 0}")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="laborkarte")
+    ap.add_argument("--config", default="~/.config/laborkarte/config.json")
+    ap.add_argument("--topology", default=None)
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--lan", action="store_true", help="im LAN erreichbar (0.0.0.0, Zugriff nur mit Schluessel)")
+    ap.add_argument("--demo", action="store_true", help="erfundene Rechner und Agenten; kein SSH, keine Netzpruefungen (Port 8799, nur lokal)")
+    ap.add_argument("--check", action="store_true", help="Konfiguration und Topologie pruefen, nichts starten")
+    ap.add_argument("--version", action="store_true")
+    a = ap.parse_args()
+    if a.version:
+        print(__version__)
+        return
+    if a.check:
+        return check(a)
+    if a.demo:
+        from .demo import run as run_demo
+        return run_demo(a.port or 8799, a.topology)
+    cfg = load_cfg(a.config)
+    if a.port:
+        cfg["port"] = a.port
+    if a.lan:
+        cfg["bind"] = "0.0.0.0"
+    try:
+        topo = Topology(topology_path(a.topology or cfg.get("topology")))
+    except (OSError, ValueError, KeyError) as e:
+        sys.exit(f"laborkarte: Topologie kann nicht geladen werden: {type(e).__name__}: {e}")
+    bus = Bus()
+    state = State(topo, bus)
+    claude = ClaudeWatcher(topo, bus, cfg)
+    cfg["_key"] = ensure_key(cfg.get("key_file", "~/.config/laborkarte/key")) if cfg["bind"] not in ("127.0.0.1", "localhost") else None
+    for nid, n in topo.nodes.items():
+        if n.get("probe", {}).get("type") in ("local", "ssh"):
+            HostMonitor(nid, n, state, cfg).start()
+    ProbeRunner(topo, state, cfg).start()
+    claude.start()
+    app = App(topo, state, bus, claude, cfg)
+    print(f"laborkarte {__version__}: http://{cfg['bind']}:{cfg['port']}/" + (f"  (Schluessel: siehe {cfg.get('key_file', '~/.config/laborkarte/key')})" if cfg["_key"] else ""), flush=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    serve(app, cfg["bind"], cfg["port"])
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+
+    <!-- The same sources have to give the same bytes: nothing about the commit or the folders of the build. -->
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+
+    <!-- Where InstallPlugin puts the folder of the plugin: the user's plugins folder unless said otherwise. -->
+    <DataHome Condition="'$(OS)' == 'Windows_NT'">$(LOCALAPPDATA)</DataHome>
+    <DataHome Condition="'$(DataHome)' == ''">$(XDG_DATA_HOME)</DataHome>
+    <DataHome Condition="'$(DataHome)' == ''">$(HOME)/.local/share</DataHome>
+    <PluginsDirectory Condition="'$(PluginsDirectory)' == ''">$(DataHome)/Meerkat/plugins</PluginsDirectory>
+  </PropertyGroup>
+
+  <!-- Meerkat brings the contracts, Avalonia, the toolkit and the container itself: built against, not copied. -->
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MeerkatSource)' == ''">
+    <PackageReference Include="DominiqueBoerner.Meerkat.Abstractions" Version="$(ContractsVersion)" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MeerkatSource)' != ''">
+    <ProjectReference Include="$(MeerkatRoot)src/Meerkat.Abstractions/Meerkat.Abstractions.csproj" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Meerkat.Plugins.SystemLandscape.Tests" />
+  </ItemGroup>
+
+  <!-- What the plugin says about itself. Meerkat reads it from the folder of the plugin. -->
+  <ItemGroup>
+    <None Update="Meerkat.Plugins.SystemLandscape.xml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The licences go wherever the assembly goes, so also into the zip of a release. -->
+    <None Include="../LICENSE;../THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Laborkarte that comes with the plugin, set up from there by its button: the whole folder, without caches. -->
+    <None Include="../laborkarte/**/*" Exclude="../laborkarte/**/__pycache__/**;../laborkarte/**/*.pyc"
+          Link="laborkarte/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="NeedMeerkatSource" BeforeTargets="CollectPackageReferences;ResolveProjectReferences"
+          Condition="'$(MeerkatSource)' != '' And !Exists('$(MeerkatRoot)src/Meerkat.Abstractions/Meerkat.Abstractions.csproj')">
+    <Error Text="There is no source of Meerkat with the contracts 2.x at $(MeerkatRoot). Set MeerkatSource to one, or leave it empty to use the package from nuget.org." />
+  </Target>
+
+  <!-- Next to the plugin goes this assembly alone. -->
+  <Target Name="KeepOnlyOwnFiles" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- dotnet build -c Release -t:InstallPlugin -->
+  <Target Name="InstallPlugin" DependsOnTargets="Build">
+    <PropertyGroup>
+      <PluginFolder>$([MSBuild]::EnsureTrailingSlash('$(PluginsDirectory)'))$(AssemblyName)/</PluginFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <PluginFile Include="$(OutDir)**/*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(PluginFolder)" />
+    <Copy SourceFiles="@(PluginFile)" DestinationFiles="@(PluginFile->'$(PluginFolder)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Message Importance="high" Text="$(AssemblyName) is in $(PluginFolder)" />
+  </Target>
+</Project>

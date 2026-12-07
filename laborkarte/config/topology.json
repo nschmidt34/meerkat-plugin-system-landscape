@@ -1,0 +1,217 @@
+{
+ "title": "Mein Labor",
+ "home": "nb",
+ "world": [
+  2380,
+  1230
+ ],
+ "sworld": [
+  2470,
+  1230
+ ],
+ "zones": [
+  {
+   "id": "claude",
+   "label": "Claude Code",
+   "plain": "Hier arbeitet Claude",
+   "rect": [
+    40,
+    60,
+    660,
+    1120
+   ],
+   "color": "#a78bfa"
+  },
+  {
+   "id": "lab",
+   "label": "Dieser Rechner",
+   "plain": "Dein Rechner",
+   "rect": [
+    730,
+    60,
+    800,
+    1120
+   ],
+   "color": "#34d399"
+  },
+  {
+   "id": "cloud",
+   "label": "Internet & Cloud",
+   "plain": "Internet & Cloud-Dienste",
+   "rect": [
+    1560,
+    60,
+    760,
+    1120
+   ],
+   "color": "#60a5fa"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "claude",
+   "kind": "claude",
+   "label": "Claude Code",
+   "sub": "läuft auf diesem Rechner",
+   "zone": "claude",
+   "pos": [
+    370,
+    190
+   ],
+   "color": "#a78bfa",
+   "icon": "brain",
+   "friendly": {
+    "name": "Claude",
+    "what": "Die KI-Assistenz: nimmt Aufträge an und verteilt sie an Helfer",
+    "short": "KI-Assistentin mit Helfern"
+   },
+   "virtual": true
+  },
+  {
+   "id": "nb",
+   "kind": "host",
+   "label": "Mein Rechner",
+   "sub": "dieser Computer",
+   "zone": "lab",
+   "pos": [
+    920,
+    380
+   ],
+   "color": "#4c8dff",
+   "icon": "laptop",
+   "friendly": {
+    "name": "Dein Rechner",
+    "what": "Hier arbeitest du, und hier läuft Claude",
+    "short": "Hier arbeitest du"
+   },
+   "probe": {
+    "type": "local"
+   },
+   "components": [
+    {
+     "id": "nb.claude",
+     "label": "Claude Code",
+     "note": "Sitzungen laufen hier",
+     "check": {
+      "type": "process",
+      "name": "claude"
+     },
+     "pl": "Claude",
+     "sg": "Dienste",
+     "optional": true
+    },
+    {
+     "id": "nb.laborkarte",
+     "label": "Laborkarte",
+     "note": "diese Seite",
+     "check": {
+      "type": "systemd-user",
+      "name": "laborkarte.service"
+     },
+     "pl": "Diese Karte",
+     "sg": "Dienste",
+     "optional": true
+    }
+   ]
+  },
+  {
+   "id": "internet",
+   "kind": "network",
+   "label": "Internet",
+   "sub": "",
+   "zone": "cloud",
+   "pos": [
+    1945,
+    190
+   ],
+   "color": "#cbd5e1",
+   "icon": "globe",
+   "friendly": {
+    "name": "Internet",
+    "what": "Die Verbindung zur Außenwelt",
+    "short": "Das weltweite Netz"
+   },
+   "small": true,
+   "probe": {
+    "type": "ping",
+    "addr": "1.1.1.1"
+   }
+  },
+  {
+   "id": "anthropic",
+   "kind": "cloud",
+   "label": "Anthropic",
+   "sub": "Claude API",
+   "zone": "cloud",
+   "pos": [
+    1740,
+    1050
+   ],
+   "color": "#d97757",
+   "icon": "spark",
+   "friendly": {
+    "name": "Claudes Gehirn",
+    "what": "Hier denkt Claude nach; ohne diese Verbindung kann Claude nicht arbeiten",
+    "short": "Hier denkt Claude"
+   },
+   "role": "Modelle der Sitzungen und Agenten",
+   "probe": {
+    "type": "https",
+    "url": "https://api.anthropic.com/",
+    "expect": [
+     200,
+     301,
+     401,
+     403,
+     404,
+     405
+    ]
+   },
+   "links": [
+    {
+     "label": "claude.ai",
+     "url": "https://claude.ai/"
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "a": "nb",
+   "b": "internet",
+   "type": "link"
+  },
+  {
+   "a": "internet",
+   "b": "anthropic",
+   "type": "link",
+   "bus": 1945,
+   "sbus": 2000
+  },
+  {
+   "a": "claude",
+   "b": "nb",
+   "type": "run",
+   "label": "läuft auf"
+  }
+ ],
+ "tool_targets": {
+  "WebFetch": [
+   "internet"
+  ],
+  "WebSearch": [
+   "internet"
+  ],
+  "mcp__claude-in-chrome__*": [
+   "internet"
+  ],
+  "mcp__claude_ai_*": [
+   "anthropic"
+  ]
+ },
+ "matches": {
+  "anthropic": [
+   "api\\.anthropic\\.com"
+  ]
+ }
+}

@@ -1,0 +1,227 @@
+"""HTTP-Server (nur Standardbibliothek): statische Oberflaeche, JSON-API, Live-Strom (SSE)."""
+import json
+import mimetypes
+import os
+import queue
+import secrets
+import socket
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import CookieError, SimpleCookie
+from urllib.parse import urlparse, parse_qs, unquote
+
+from . import __version__
+
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                               "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+}
+
+
+def host_name(header):
+    """Rechnername aus dem Host-Kopf, ohne Port und eckige Klammern."""
+    h = (header or "").strip().lower()
+    if h.startswith("["):
+        return h[1:].split("]")[0]
+    return h.split(":")[0] if h.count(":") == 1 else h
+
+
+class App:
+    """Haelt alle Teile zusammen, damit der Handler nichts global braucht."""
+
+    def __init__(self, topo, state, bus, claude, cfg):
+        self.topo, self.state, self.bus, self.claude, self.cfg = topo, state, bus, claude, cfg
+        self.started = time.time()
+        self.key = cfg.get("_key")
+
+    def nodes_now(self):
+        nodes = self.state.snapshot_nodes()
+        jobs = self.claude.summaries()
+        run = [j for j in jobs if j["state"] == "run"]
+        sess = [j for j in jobs if j["kind"] == "session"]
+        nodes["claude"] = {"state": "on" if sess else "off", "since": self.started, "msg": f"{len(sess)} Sitzung(en), {len([j for j in jobs if j['kind'] == 'agent' and j['state'] != 'done'])} Agent(en)",
+                           "metrics": {"sessions": len(sess), "agents": len([j for j in jobs if j["kind"] == "agent"]), "running": len(run),
+                                       "tok_out": sum(j["tok_out"] for j in jobs)}, "detail": {}, "comp": {}}
+        home = self.topo.home
+        if home in nodes and any(c["id"] == f"{home}.claude" for c in self.topo.nodes[home].get("components", [])):
+            nodes[home]["comp"][f"{home}.claude"] = "up" if sess else "down"
+        for nid, n in nodes.items():       # Erreichbarkeitspruefung einzelner Dienste mit dem Containerstatus verrechnen
+            pc = (n.get("detail") or {}).get("probe_comp") or {}
+            for cid, r in pc.items():
+                cur = n["comp"].get(cid)
+                if not r.get("good"):
+                    n["comp"][cid] = "down"
+                elif cur is None:
+                    n["comp"][cid] = "up"
+        return nodes, jobs
+
+    def tick(self):
+        nodes, jobs = self.nodes_now()
+        return {"type": "tick", "t": time.time(), "nodes": nodes, "jobs": jobs, "alerts": self.state.alert_list()}
+
+    def summary(self):
+        nodes, jobs = self.nodes_now()
+        hosts = [(nid, n) for nid, n in self.topo.nodes.items() if n.get("kind") in ("host", "device") and not n.get("virtual")]
+        on = [nid for nid, _ in hosts if nodes[nid]["state"] in ("on", "warn")]
+        return {"t": time.time(), "version": __version__, "hosts_online": len(on), "hosts_total": len(hosts),
+                "jobs": {"run": sum(1 for j in jobs if j["state"] == "run"), "wait": sum(1 for j in jobs if j["state"] == "wait"),
+                         "done": sum(1 for j in jobs if j["state"] == "done"),
+                         "sessions": sum(1 for j in jobs if j["kind"] == "session"), "agents": sum(1 for j in jobs if j["kind"] == "agent")},
+                "alerts": self.state.alert_list(),
+                "nodes": [{"id": nid, "label": self.topo.nodes[nid]["label"], "kind": self.topo.nodes[nid]["kind"], "zone": self.topo.nodes[nid]["zone"],
+                           "pos": self.topo.nodes[nid]["pos"], "color": self.topo.nodes[nid].get("color"), "state": n["state"], "msg": n["msg"],
+                           "cpu": n["metrics"].get("cpu"), "ram_used": n["metrics"].get("ram_used"), "ram_total": n["metrics"].get("ram_total"),
+                           "gpu": n["metrics"].get("gpu")} for nid, n in nodes.items() if nid in self.topo.nodes],
+                "active": [{"id": j["id"], "name": j["name"], "label": j["label"], "kind": j["kind"], "state": j["state"], "targets": j["targets"],
+                            "current": j["current"], "age": j["age"], "comps": j["comps"], "mark": j["mark"], "parent": j["parent"],
+                            "parent_name": j["parent_name"]} for j in jobs if j["state"] != "done" or (j["age"] or 999) < 180]}
+
+    def node_detail(self, nid):
+        if nid not in self.topo.nodes:
+            return None
+        n = self.state.snapshot_nodes()[nid]
+        hist = list(self.state.history[nid])
+        if len(hist) > 320:
+            step = len(hist) / 320.0
+            hist = [hist[int(i * step)] for i in range(320)]
+        return {"id": nid, "node": n, "history": hist, "jobs": [j for j in self.claude.summaries() if nid in j["targets"]]}
+
+
+def make_handler(app):
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "laborkarte/" + __version__
+
+        def log_message(self, *a):
+            pass
+
+        timeout = 30            # haengende Verbindungen nicht ewig halten
+
+        # --- Zugriff: gueltiger Schluessel (?key= oder Cookie), sonst nur Loopback UND ein Loopback-Host-Kopf.
+        # Der Host-Kopf verhindert, dass eine fremde Webseite ihren eigenen Namen auf 127.0.0.1 zeigen laesst
+        # (DNS-Rebinding) und so die Karte aus dem Browser heraus liest.
+        def _authorized(self, q):
+            """(Statuscode, Set-Cookie): 200 = erlaubt, 401 = Schluessel fehlt, 403 = Host-Kopf nicht erlaubt."""
+            if app.key:
+                want = app.key.encode()
+                k = (q.get("key") or [""])[0]
+                if k and secrets.compare_digest(k.encode(), want):
+                    return 200, f"lk_key={app.key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
+                try:
+                    c = SimpleCookie(self.headers.get("Cookie", ""))
+                except CookieError:
+                    c = {}
+                if "lk_key" in c and secrets.compare_digest(c["lk_key"].value.encode(), want):
+                    return 200, None
+            if not self.client_address[0].startswith(("127.", "::1", "::ffff:127.")):
+                return 401, None
+            extra_hosts = {str(h).lower() for h in app.cfg.get("allowed_hosts") or []}
+            return (200 if host_name(self.headers.get("Host")) in LOOPBACK_NAMES | extra_hosts else 403), None
+
+        def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+            if isinstance(body, str):
+                body = body.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in {**SECURITY_HEADERS, **(extra or {})}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            code, cookie = self._authorized(q)
+            if code != 200:
+                why = "Zugriff nur mit Schluessel (?key=...)." if code == 401 else \
+                    "Unbekannter Host-Name. Bitte http://127.0.0.1 verwenden oder den Namen in \"allowed_hosts\" eintragen."
+                return self._send(code, f"<h1>Laborkarte</h1><p>{why}</p>", "text/html; charset=utf-8")
+            extra = {"Set-Cookie": cookie} if cookie else None
+            path = unquote(u.path)
+            try:
+                if path == "/api/topology":
+                    return self._send(200, app.topo.public(), extra=extra)
+                if path == "/api/state":
+                    return self._send(200, app.tick(), extra=extra)
+                if path == "/api/summary":
+                    return self._send(200, app.summary(), extra=extra)
+                if path == "/api/ticker":
+                    return self._send(200, list(app.bus.recent), extra=extra)
+                if path.startswith("/api/job/"):
+                    d = app.claude.detail(path[len("/api/job/"):])
+                    return self._send(200 if d else 404, d or {"error": "unbekannt"}, extra=extra)
+                if path.startswith("/api/node/"):
+                    d = app.node_detail(path[len("/api/node/"):])
+                    return self._send(200 if d else 404, d or {"error": "unbekannt"}, extra=extra)
+                if path == "/healthz":
+                    return self._send(200, {"ok": True, "version": __version__, "uptime": int(time.time() - app.started)})
+                if path == "/api/stream":
+                    return self._stream(extra)
+                return self._static(path, extra)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+
+        def _static(self, path, extra):
+            if path in ("", "/"):
+                path = "/index.html"
+            fp = os.path.normpath(os.path.join(WEB, path.lstrip("/")))
+            if not fp.startswith(WEB + os.sep) or not os.path.isfile(fp):
+                return self._send(404, "nicht gefunden", "text/plain; charset=utf-8")
+            ctype = mimetypes.guess_type(fp)[0] or "application/octet-stream"
+            if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+                ctype += "; charset=utf-8"
+            with open(fp, "rb") as f:
+                self._send(200, f.read(), ctype, extra)
+
+        def _stream(self, extra):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            for k, v in {**SECURITY_HEADERS, **(extra or {})}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            q = app.bus.subscribe()
+            try:
+                hello = {"type": "hello", "topology": app.topo.public(), "state": app.tick(), "recent": list(app.bus.recent)[-150:], "version": __version__}
+                self._sse(hello)
+                last = time.time()
+                while True:
+                    try:
+                        evt = q.get(timeout=1.0)
+                        self._sse(evt)
+                    except queue.Empty:
+                        pass
+                    if time.time() - last >= 3.0:
+                        last = time.time()
+                        self._sse(app.tick())
+            except (BrokenPipeError, ConnectionResetError, socket.timeout, OSError):
+                pass
+            finally:
+                app.bus.unsubscribe(q)
+
+        def _sse(self, obj):
+            self.wfile.write(b"data: " + json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode() + b"\n\n")
+            self.wfile.flush()
+
+    return H
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    address_family = socket.AF_INET
+
+
+def serve(app, bind, port):
+    srv = Server((bind, port), make_handler(app))
+    srv.serve_forever()

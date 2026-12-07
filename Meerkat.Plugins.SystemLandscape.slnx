@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Meerkat.Plugins.SystemLandscape/Meerkat.Plugins.SystemLandscape.csproj" />
+  <Project Path="tests/Meerkat.Plugins.SystemLandscape.Tests/Meerkat.Plugins.SystemLandscape.Tests.csproj" />
+</Solution>

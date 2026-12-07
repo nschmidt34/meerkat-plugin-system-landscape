@@ -1,0 +1,77 @@
+<UserControl x:Class="Meerkat.Plugins.SystemLandscape.Views.InfrastructureSettingsView"
+             xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:Meerkat.Plugins.SystemLandscape.Views">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.problem">
+            <Setter Property="Foreground" Value="{DynamicResource Overlay.Danger}" />
+        </Style>
+        <Style Selector="TextBlock.message">
+            <Setter Property="Foreground" Value="{DynamicResource Overlay.Text}" />
+        </Style>
+        <Style Selector="TextBlock.message.failed">
+            <Setter Property="Foreground" Value="{DynamicResource Overlay.Danger}" />
+        </Style>
+    </UserControl.Styles>
+
+    <StackPanel>
+        <TextBlock Theme="{DynamicResource Overlay.Hint}"
+                   TextWrapping="Wrap"
+                   TextTrimming="None"
+                   Text="Zeigt die Infrastruktur, die der Dienst Laborkarte beobachtet. Das Widget liest nur; ausgeführt wird allein auf Knopfdruck die Einrichtung der mitgelieferten Laborkarte." />
+
+        <TextBlock Theme="{DynamicResource Overlay.FormLabel}" Text="Adresse des Dienstes Laborkarte" Margin="0,12,0,0" />
+        <TextBox x:Name="UrlBox"
+                 Margin="0,6,0,0" Width="320" HorizontalAlignment="Left"
+                 Text="{Binding BaseUrl}"
+                 PlaceholderText="http://127.0.0.1:8790/"
+                 FontFamily="{DynamicResource Overlay.MonoFont}"
+                 LostFocus="OnUrlEntered" KeyDown="OnUrlKey" />
+        <TextBlock x:Name="UrlProblemText" Classes="problem" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0"
+                   Text="{Binding UrlProblem}" IsVisible="{Binding HasUrlProblem}" />
+        <views:CardSetupView DataContext="{Binding CardSetup}" Margin="0,8,0,0" />
+
+        <TextBlock Theme="{DynamicResource Overlay.FormLabel}" Text="Zugriffsschlüssel (nur nötig, wenn die Laborkarte im Netz erreichbar ist)" Margin="0,14,0,0" />
+        <Grid Margin="0,6,0,0" Width="320" HorizontalAlignment="Left">
+            <TextBox x:Name="KeyBox" PasswordChar="●" TextChanged="OnKeyChanged" LostFocus="OnKeyEntered" KeyDown="OnKeyKey" />
+            <!-- The stored key is never loaded into the page; dots show that there is one. -->
+            <TextBlock x:Name="StoredKeyPlaceholder"
+                       Text="••••••••"
+                       Margin="8,0,0,0"
+                       VerticalAlignment="Center"
+                       IsHitTestVisible="False"
+                       Foreground="{DynamicResource Overlay.TextMuted}"
+                       IsVisible="{Binding ShowStoredKeyPlaceholder}" />
+        </Grid>
+        <TextBlock Theme="{DynamicResource Overlay.Hint}"
+                   TextWrapping="Wrap"
+                   TextTrimming="None"
+                   Margin="0,4,0,0"
+                   Text="Liegt im Schlüsselbund deines Systems, nie in der Einstellungsdatei. Mit Enter oder beim Verlassen des Feldes gespeichert." />
+        <Button x:Name="RemoveKeyButton" Content="Schlüssel entfernen" Margin="0,8,0,0" HorizontalAlignment="Left"
+                Command="{Binding RemoveKeyCommand}" IsVisible="{Binding HasStoredKey}" />
+        <TextBlock x:Name="KeyMessageText" Classes="message" Classes.failed="{Binding KeyMessageIsProblem}"
+                   TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
+                   Text="{Binding KeyMessage}" IsVisible="{Binding HasKeyMessage}" />
+
+        <TextBlock Theme="{DynamicResource Overlay.FormLabel}" Text="Abfrage bei geschlossenem Panel (Sekunden)" Margin="0,14,0,0" />
+        <TextBox x:Name="StatusBox" Margin="0,6,0,0" Width="80" HorizontalAlignment="Left" Text="{Binding StatusSeconds}"
+                 LostFocus="OnIntervalEntered" KeyDown="OnIntervalKey" />
+        <TextBlock Theme="{DynamicResource Overlay.FormLabel}" Text="Abfrage bei geöffnetem Panel (Sekunden)" Margin="0,10,0,0" />
+        <TextBox x:Name="LiveBox" Margin="0,6,0,0" Width="80" HorizontalAlignment="Left" Text="{Binding LiveSeconds}"
+                 LostFocus="OnIntervalEntered" KeyDown="OnIntervalKey" />
+        <TextBlock x:Name="IntervalProblemText" Classes="problem" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0"
+                   Text="{Binding IntervalProblem}" IsVisible="{Binding HasIntervalProblem}" />
+        <TextBlock Theme="{DynamicResource Overlay.Hint}"
+                   TextWrapping="Wrap"
+                   TextTrimming="None"
+                   Margin="0,4,0,0"
+                   Text="Ist Meerkat versteckt, wird nichts abgefragt." />
+
+        <Button x:Name="TestButton" Content="Verbindung prüfen" Margin="0,14,0,0" HorizontalAlignment="Left"
+                Command="{Binding TestCommand}" IsEnabled="{Binding !IsTesting}" />
+        <TextBlock x:Name="TestMessageText" Classes="message" Classes.failed="{Binding TestFailed}"
+                   TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
+                   Text="{Binding TestMessage}" IsVisible="{Binding HasTestMessage}" />
+    </StackPanel>
+</UserControl>

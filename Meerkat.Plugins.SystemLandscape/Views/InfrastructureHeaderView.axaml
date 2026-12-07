@@ -1,0 +1,66 @@
+<UserControl x:Class="Meerkat.Plugins.SystemLandscape.Views.InfrastructureHeaderView"
+             xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontSize="11.5">
+    <UserControl.Styles>
+        <Style Selector="Border.chip">
+            <Setter Property="BorderBrush" Value="{DynamicResource Overlay.Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="Padding" Value="10,2,11,3" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.chip.good">
+            <Setter Property="BorderBrush" Value="{DynamicResource Overlay.Success}" />
+        </Style>
+        <Style Selector="Border.chip.bad">
+            <Setter Property="BorderBrush" Value="{DynamicResource Overlay.Warning}" />
+        </Style>
+        <Style Selector="Border.chip.run">
+            <Setter Property="BorderBrush" Value="#8B6FD6" />
+        </Style>
+        <Style Selector="Path.sign">
+            <Setter Property="Stroke" Value="{DynamicResource Overlay.TextMuted}" />
+            <Setter Property="StrokeThickness" Value="1.8" />
+            <Setter Property="Width" Value="10" />
+            <Setter Property="Height" Value="9" />
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="Margin" Value="0,1,6,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Styles>
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Classes="openBrowser"
+                    Theme="{DynamicResource Overlay.IconButton}"
+                    ToolTip.Tip="Karte im Browser öffnen"
+                    IsEnabled="{Binding CanOpenBrowser}"
+                    Command="{Binding OpenBrowserCommand}">
+                <Path Data="M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
+                      Stroke="{DynamicResource Overlay.Text}" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round"
+                      Width="13" Height="13" Stretch="Uniform" />
+            </Button>
+            <Button Classes="refresh"
+                    Theme="{DynamicResource Overlay.IconButton}"
+                    Content="&#xE72C;"
+                    ToolTip.Tip="Jetzt abfragen"
+                    Command="{Binding RefreshCommand}" />
+            <Button Classes="settings"
+                    Theme="{DynamicResource Overlay.IconButton}"
+                    Content="&#xE713;"
+                    ToolTip.Tip="Einstellungen"
+                    Command="{Binding OpenSettingsCommand}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding HasHealth}">
+            <Border Classes="chip" Classes.good="{Binding IsHealthy}" Classes.bad="{Binding !IsHealthy}">
+                <StackPanel Orientation="Horizontal">
+                    <Path Classes="sign" Data="M5.5 12.5 l4.2 4.2 L18.5 7.5" IsVisible="{Binding IsHealthy}" />
+                    <TextBlock Classes="health" Text="{Binding HealthText}" />
+                </StackPanel>
+            </Border>
+            <Border Classes="chip" Classes.run="{Binding IsClaudeWorking}">
+                <TextBlock Classes="claude" Text="{Binding ClaudeText}" />
+            </Border>
+        </StackPanel>
+    </DockPanel>
+</UserControl>

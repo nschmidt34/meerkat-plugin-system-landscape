@@ -1,0 +1,42 @@
+<UserControl x:Class="Meerkat.Plugins.SystemLandscape.Views.CardSetupView"
+             xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsVisible="{Binding IsShown}">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.setupResult.failed">
+            <Setter Property="Foreground" Value="{DynamicResource Overlay.Danger}" />
+        </Style>
+    </UserControl.Styles>
+
+    <Border Classes="setup"
+            Background="{DynamicResource Overlay.SurfaceRaised}"
+            BorderBrush="{DynamicResource Overlay.Border}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="10,8">
+        <StackPanel>
+            <StackPanel Spacing="8" IsVisible="{Binding IsOffered}">
+                <TextBlock TextWrapping="Wrap" Text="Auf diesem Rechner läuft noch keine Laborkarte. Das Plugin bringt sie mit." />
+                <Button x:Name="SetupButton" Content="Laborkarte einrichten" HorizontalAlignment="Left" Command="{Binding AskCommand}" />
+            </StackPanel>
+
+            <StackPanel Spacing="8" IsVisible="{Binding IsAsking}">
+                <TextBlock Classes="setupQuestion" TextWrapping="Wrap" Text="{Binding Question}" />
+                <WrapPanel>
+                    <Button x:Name="ConfirmButton" Content="Jetzt einrichten" Margin="0,0,8,0" Command="{Binding InstallCommand}" />
+                    <Button x:Name="CancelButton" Content="Abbrechen" Command="{Binding CancelCommand}" />
+                </WrapPanel>
+            </StackPanel>
+
+            <TextBlock Classes="setupRunning" Text="Die Laborkarte wird eingerichtet …" IsVisible="{Binding IsRunning}" />
+
+            <StackPanel Spacing="8" IsVisible="{Binding IsFinished}">
+                <TextBlock Classes="setupResult" Classes.failed="{Binding Failed}" TextWrapping="Wrap" Text="{Binding ResultText}" />
+                <TextBlock Classes="setupDetails" TextWrapping="Wrap" FontFamily="{DynamicResource Overlay.MonoFont}" FontSize="11"
+                           Foreground="{DynamicResource Overlay.TextMuted}"
+                           Text="{Binding ResultDetails}" IsVisible="{Binding HasResultDetails}" />
+                <Button x:Name="CloseButton" Content="Schließen" HorizontalAlignment="Left" Command="{Binding CloseCommand}" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -1,0 +1,1028 @@
+{
+ "title": "Beispiel-Labor",
+ "home": "nb",
+ "world": [
+  2380,
+  1230
+ ],
+ "sworld": [
+  2470,
+  1230
+ ],
+ "command_words": [
+  "wake-host"
+ ],
+ "zones": [
+  {
+   "id": "claude",
+   "label": "Claude Code",
+   "plain": "Hier arbeitet Claude",
+   "rect": [
+    40,
+    60,
+    660,
+    1120
+   ],
+   "color": "#a78bfa"
+  },
+  {
+   "id": "lab",
+   "label": "Labor zu Hause (192.0.2.0/24)",
+   "plain": "Dein Labor zu Hause",
+   "rect": [
+    730,
+    60,
+    800,
+    1120
+   ],
+   "color": "#34d399"
+  },
+  {
+   "id": "office",
+   "label": "Büro · anderes Netz",
+   "plain": "Im Büro",
+   "rect": [
+    730,
+    1200,
+    800,
+    240
+   ],
+   "color": "#fbbf24",
+   "under": "lab"
+  },
+  {
+   "id": "cloud",
+   "label": "Internet & Cloud",
+   "plain": "Internet & Cloud-Dienste",
+   "rect": [
+    1560,
+    60,
+    760,
+    1120
+   ],
+   "color": "#60a5fa"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "claude",
+   "kind": "claude",
+   "label": "Claude Code",
+   "sub": "läuft auf diesem Rechner",
+   "zone": "claude",
+   "pos": [
+    370,
+    190
+   ],
+   "color": "#a78bfa",
+   "icon": "brain",
+   "friendly": {
+    "name": "Claude",
+    "what": "Die KI-Assistenz: nimmt Aufträge an und verteilt sie an Helfer",
+    "short": "KI-Assistentin mit Helfern"
+   },
+   "virtual": true
+  },
+  {
+   "id": "router",
+   "kind": "network",
+   "label": "Router",
+   "sub": "192.0.2.1",
+   "zone": "lab",
+   "pos": [
+    1120,
+    190
+   ],
+   "color": "#94a3b8",
+   "icon": "router",
+   "friendly": {
+    "name": "Heimnetz-Router",
+    "what": "Die Tür des Labors ins Internet",
+    "short": "Die Tür ins Internet"
+   },
+   "probe": {
+    "type": "ping",
+    "addr": "192.0.2.1"
+   },
+   "links": [
+    {
+     "label": "Router-Oberfläche",
+     "url": "http://192.0.2.1/"
+    }
+   ]
+  },
+  {
+   "id": "nb",
+   "kind": "host",
+   "label": "Notebook",
+   "sub": "laptop · .10",
+   "zone": "lab",
+   "pos": [
+    920,
+    380
+   ],
+   "color": "#4c8dff",
+   "icon": "laptop",
+   "friendly": {
+    "name": "Dein Notebook",
+    "what": "Hier arbeitest du, und hier läuft Claude",
+    "short": "Hier arbeitest du"
+   },
+   "role": "Hauptrechner, Claude Code",
+   "probe": {
+    "type": "local"
+   },
+   "components": [
+    {
+     "id": "nb.claude",
+     "label": "Claude Code",
+     "note": "Sitzungen laufen hier",
+     "check": {
+      "type": "process",
+      "name": "claude"
+     },
+     "pl": "Claude",
+     "sg": "Dienste",
+     "optional": true
+    },
+    {
+     "id": "nb.laborkarte",
+     "label": "Laborkarte",
+     "note": "diese Seite",
+     "check": {
+      "type": "systemd-user",
+      "name": "laborkarte.service"
+     },
+     "pl": "Diese Karte",
+     "sg": "Dienste",
+     "optional": true
+    }
+   ]
+  },
+  {
+   "id": "gpu",
+   "kind": "host",
+   "label": "gpubox",
+   "sub": "gpubox · .20",
+   "zone": "lab",
+   "pos": [
+    1320,
+    380
+   ],
+   "color": "#a855f7",
+   "icon": "gpu",
+   "friendly": {
+    "name": "Rechenmaschine",
+    "what": "Erledigt schwere Rechenaufgaben und Tests",
+    "short": "Rechnet schwere Aufgaben"
+   },
+   "role": "GPU-Rechner für Rendern und Tests",
+   "may_be_off": true,
+   "probe": {
+    "type": "ssh",
+    "alias": "gpubox",
+    "ping": "192.0.2.20"
+   },
+   "components": [
+    {
+     "id": "gpu.docker",
+     "label": "Docker",
+     "note": "Container",
+     "check": {
+      "type": "systemd",
+      "name": "docker.service"
+     },
+     "pl": "Programm-Behälter (Docker)",
+     "sg": "Dienste",
+     "match": [
+      "\\bdocker\\b"
+     ]
+    },
+    {
+     "id": "gpu.idle",
+     "label": "idle-check",
+     "note": "schaltet bei Leerlauf aus",
+     "check": {
+      "type": "systemd",
+      "name": "idle-check.timer"
+     },
+     "pl": "Schläft bei Leerlauf ein",
+     "sg": "Dienste",
+     "match": [
+      "idle-check"
+     ]
+    }
+   ],
+   "vdevices": [
+    {
+     "id": "sim-01",
+     "name": "Testgerät 1"
+    },
+    {
+     "id": "sim-02",
+     "name": "Testgerät 2"
+    }
+   ]
+  },
+  {
+   "id": "nas",
+   "kind": "host",
+   "label": "nas",
+   "sub": "nas · .30",
+   "zone": "lab",
+   "pos": [
+    920,
+    650
+   ],
+   "color": "#14b8a6",
+   "icon": "server",
+   "friendly": {
+    "name": "Ablage-Rechner",
+    "what": "Bewahrt Projekte, Zeichnungen und Filme auf",
+    "short": "Archiv für Projekte & Filme"
+   },
+   "role": "Dateiablage und Git-Spiegel",
+   "may_be_off": true,
+   "probe": {
+    "type": "ssh",
+    "alias": "nas",
+    "ping": "192.0.2.30"
+   },
+   "components": [
+    {
+     "id": "nas.samba",
+     "label": "Samba",
+     "note": "Netzfreigabe",
+     "check": {
+      "type": "systemd",
+      "name": "smbd.service"
+     },
+     "pl": "Dateifreigabe im Netz",
+     "sg": "Dienste",
+     "match": [
+      "samba",
+      "/srv/share"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ci",
+   "kind": "host",
+   "label": "buildbox",
+   "sub": "buildbox · .40",
+   "zone": "lab",
+   "pos": [
+    1320,
+    650
+   ],
+   "color": "#b7791f",
+   "icon": "mini",
+   "friendly": {
+    "name": "Test-Rechner",
+    "what": "Führt die automatischen Prüfungen aus",
+    "short": "Prüft neue Versionen"
+   },
+   "role": "CI-Runner mit angeschlossener Hardware",
+   "may_be_off": true,
+   "probe": {
+    "type": "ssh",
+    "alias": "buildbox",
+    "ping": "192.0.2.40"
+   },
+   "components": [
+    {
+     "id": "ci.runner",
+     "label": "CI-Runner",
+     "note": "führt CI-Jobs aus",
+     "check": {
+      "type": "systemd",
+      "name": "gitlab-runner.service"
+     },
+     "pl": "Test-Automat",
+     "sg": "Dienste",
+     "match": [
+      "gitlab-runner"
+     ]
+    },
+    {
+     "id": "ci.bt",
+     "label": "Bluetooth",
+     "note": "Funktests",
+     "check": {
+      "type": "systemd",
+      "name": "bluetooth.service"
+     },
+     "pl": "Bluetooth-Tests",
+     "sg": "Dienste",
+     "match": [
+      "bluetoothctl|\\bble\\b"
+     ]
+    }
+   ],
+   "vdevices": [
+    {
+     "id": "sim-ci",
+     "name": "Prüflauf-Gerät"
+    }
+   ]
+  },
+  {
+   "id": "printer",
+   "kind": "device",
+   "label": "3D-Drucker",
+   "sub": "Statusdatei",
+   "zone": "lab",
+   "pos": [
+    920,
+    900
+   ],
+   "color": "#f97316",
+   "icon": "printer",
+   "friendly": {
+    "name": "3D-Drucker",
+    "what": "Druckt Werkstücke",
+    "short": "Druckt die Teile"
+   },
+   "may_be_off": true,
+   "probe": {
+    "type": "printer"
+   }
+  },
+  {
+   "id": "board",
+   "kind": "device",
+   "label": "Prototyp",
+   "sub": "Einplatinenrechner · .50",
+   "zone": "lab",
+   "pos": [
+    1320,
+    900
+   ],
+   "color": "#f472b6",
+   "icon": "board",
+   "friendly": {
+    "name": "Prototyp",
+    "what": "Das Gerät im Bau: kleiner Computer mit Steuerchip",
+    "short": "Das Gerät im Bau"
+   },
+   "may_be_off": true,
+   "probe": {
+    "type": "ping",
+    "addr": "192.0.2.50"
+   },
+   "components": [
+    {
+     "id": "board.sbc",
+     "label": "Einplatinenrechner",
+     "note": "Linux-Board",
+     "check": {
+      "type": "none"
+     },
+     "pl": "Kleiner Computer",
+     "sg": "Bauteile",
+     "match": [
+      "192\\.0\\.2\\.50"
+     ]
+    },
+    {
+     "id": "board.mcu",
+     "label": "Mikrocontroller",
+     "note": "per USB verbunden",
+     "check": {
+      "type": "none"
+     },
+     "pl": "Steuerchip",
+     "sg": "Bauteile",
+     "match": [
+      "\\bmcu\\b"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "internet",
+   "kind": "network",
+   "label": "Internet",
+   "sub": "",
+   "zone": "cloud",
+   "pos": [
+    1945,
+    190
+   ],
+   "color": "#cbd5e1",
+   "icon": "globe",
+   "friendly": {
+    "name": "Internet",
+    "what": "Die Verbindung zur Außenwelt",
+    "short": "Das weltweite Netz"
+   },
+   "small": true,
+   "probe": {
+    "type": "ping",
+    "addr": "1.1.1.1"
+   }
+  },
+  {
+   "id": "proxy",
+   "kind": "cloud",
+   "label": "Reverse-Proxy",
+   "sub": "Zugang von außen",
+   "zone": "cloud",
+   "pos": [
+    1740,
+    370
+   ],
+   "color": "#f59e0b",
+   "icon": "cloud",
+   "friendly": {
+    "name": "Sicherer Zugang",
+    "what": "Macht Dienste von außen erreichbar, ohne sie ungeschützt zu öffnen",
+    "short": "Schützt den Weg zum Server"
+   },
+   "spos": [
+    1790,
+    380
+   ],
+   "probe": {
+    "type": "https",
+    "url": "https://app.example.com/",
+    "expect": [
+     200,
+     301,
+     302,
+     401,
+     403,
+     404
+    ]
+   }
+  },
+  {
+   "id": "vm",
+   "kind": "host",
+   "label": "cloud-vm",
+   "sub": "Server im Rechenzentrum",
+   "zone": "cloud",
+   "pos": [
+    2140,
+    540
+   ],
+   "color": "#be123c",
+   "icon": "cloudserver",
+   "friendly": {
+    "name": "Server in der Cloud",
+    "what": "Läuft rund um die Uhr: Programmcode, Webseite, Notizen",
+    "short": "Code, Webseite & Notizen"
+   },
+   "role": "Git, Web-App, Wiki",
+   "always_on": true,
+   "probe": {
+    "type": "ssh",
+    "alias": "cloud-vm",
+    "proxy": true
+   },
+   "components": [
+    {
+     "id": "vm.git",
+     "label": "Git-Server",
+     "note": "git.example.com",
+     "check": {
+      "type": "docker",
+      "name": "git-server"
+     },
+     "pl": "Code-Verwaltung",
+     "sg": "Programmcode & Tests",
+     "group": "Container",
+     "match": [
+      "git\\.example\\.com",
+      "\\bgit-server\\b"
+     ]
+    },
+    {
+     "id": "vm.runner",
+     "label": "CI-Runner",
+     "note": "führt CI-Jobs aus",
+     "check": {
+      "type": "docker",
+      "name": "ci-runner"
+     },
+     "pl": "Test-Automat",
+     "sg": "Programmcode & Tests",
+     "group": "Container",
+     "match": [
+      "ci-runner"
+     ]
+    },
+    {
+     "id": "vm.web",
+     "label": "Web-App",
+     "note": "app.example.com",
+     "check": {
+      "type": "docker",
+      "name": "webapp"
+     },
+     "pl": "Webseite",
+     "sg": "Web-Dienste",
+     "group": "Container",
+     "link": "https://app.example.com/",
+     "match": [
+      "\\bwebapp\\b",
+      "app\\.example\\.com"
+     ]
+    },
+    {
+     "id": "vm.wiki",
+     "label": "Wiki",
+     "note": "wiki.example.com",
+     "check": {
+      "type": "docker",
+      "name": "wiki"
+     },
+     "pl": "Notizen",
+     "sg": "Web-Dienste",
+     "group": "Container",
+     "match": [
+      "\\bwiki\\b"
+     ]
+    },
+    {
+     "id": "vm.borg",
+     "label": "Borg-Backup",
+     "note": "täglich -> Backup-Speicher",
+     "check": {
+      "type": "timer",
+      "name": "backup-borg"
+     },
+     "pl": "Gesamt-Sicherung",
+     "sg": "Sicherungen",
+     "group": "Geplante Aufgaben",
+     "backup": true,
+     "match": [
+      "\\bborg\\b",
+      "backup-borg"
+     ]
+    },
+    {
+     "id": "vm.dbdump",
+     "label": "Datenbank-Dump",
+     "note": "täglich",
+     "check": {
+      "type": "timer",
+      "name": "db-dump"
+     },
+     "pl": "Sicherung Datenbank",
+     "sg": "Sicherungen",
+     "group": "Geplante Aufgaben",
+     "match": [
+      "db-dump",
+      "pg_dump"
+     ]
+    },
+    {
+     "id": "vm.scan",
+     "label": "Sicherheits-Scan",
+     "note": "nachts",
+     "check": {
+      "type": "timer",
+      "name": "security-scan"
+     },
+     "pl": "Nächtliche Sicherheitsprüfung",
+     "sg": "Wächter & Pflege",
+     "group": "Geplante Aufgaben",
+     "match": [
+      "security-scan"
+     ]
+    },
+    {
+     "id": "vm.health",
+     "label": "Lebenszeichen",
+     "note": "meldet an die Überwachung",
+     "check": {
+      "type": "timer",
+      "name": "healthping"
+     },
+     "pl": "Lebenszeichen an den Wächter",
+     "sg": "Wächter & Pflege",
+     "group": "Geplante Aufgaben",
+     "match": [
+      "healthping"
+     ]
+    }
+   ],
+   "spos": [
+    2210,
+    570
+   ]
+  },
+  {
+   "id": "backup",
+   "kind": "cloud",
+   "label": "Backup-Speicher",
+   "sub": "externer Speicher",
+   "zone": "cloud",
+   "pos": [
+    2140,
+    820
+   ],
+   "color": "#ef4444",
+   "icon": "disk",
+   "friendly": {
+    "name": "Sicherungsspeicher",
+    "what": "Hier liegen die täglichen Sicherungskopien",
+    "short": "Hier liegen die Sicherungen"
+   },
+   "role": "Ziel der Sicherungen",
+   "probe": {
+    "type": "disk",
+    "source": "backup"
+   },
+   "spos": [
+    2210,
+    1020
+   ]
+  },
+  {
+   "id": "mail",
+   "kind": "cloud",
+   "label": "Mail-Dienst",
+   "sub": "Versand",
+   "zone": "cloud",
+   "pos": [
+    1740,
+    710
+   ],
+   "color": "#f43f5e",
+   "icon": "mail",
+   "friendly": {
+    "name": "E-Mail-Versand",
+    "what": "Verschickt automatische E-Mails",
+    "short": "Verschickt E-Mails"
+   },
+   "role": "Benachrichtigungen",
+   "spos": [
+    1790,
+    740
+   ],
+   "probe": {
+    "type": "https",
+    "url": "https://mail.example.com/",
+    "expect": [
+     200,
+     301,
+     302,
+     401,
+     403,
+     404
+    ]
+   },
+   "links": [
+    {
+     "label": "Mail-Dienst",
+     "url": "https://mail.example.com/"
+    }
+   ]
+  },
+  {
+   "id": "forge",
+   "kind": "cloud",
+   "label": "Code-Hosting",
+   "sub": "öffentliches Repository",
+   "zone": "cloud",
+   "pos": [
+    1740,
+    880
+   ],
+   "color": "#e2e8f0",
+   "icon": "git",
+   "friendly": {
+    "name": "Code-Ablage",
+    "what": "Öffentliche Kopie des Programmcodes",
+    "short": "Öffentliche Kopie"
+   },
+   "role": "Veröffentlichung",
+   "spos": [
+    1790,
+    920
+   ],
+   "probe": {
+    "type": "https",
+    "url": "https://forge.example.com/",
+    "expect": [
+     200,
+     301,
+     302,
+     401,
+     403,
+     404
+    ]
+   },
+   "links": [
+    {
+     "label": "Code-Hosting",
+     "url": "https://forge.example.com/"
+    }
+   ]
+  },
+  {
+   "id": "anthropic",
+   "kind": "cloud",
+   "label": "Anthropic",
+   "sub": "Claude API",
+   "zone": "cloud",
+   "pos": [
+    1740,
+    1050
+   ],
+   "color": "#d97757",
+   "icon": "spark",
+   "friendly": {
+    "name": "Claudes Gehirn",
+    "what": "Hier denkt Claude nach; ohne diese Verbindung kann Claude nicht arbeiten",
+    "short": "Hier denkt Claude"
+   },
+   "role": "Modelle der Sitzungen und Agenten",
+   "probe": {
+    "type": "https",
+    "url": "https://api.anthropic.com/",
+    "expect": [
+     200,
+     301,
+     401,
+     403,
+     404,
+     405
+    ]
+   },
+   "links": [
+    {
+     "label": "claude.ai",
+     "url": "https://claude.ai/"
+    }
+   ]
+  },
+  {
+   "id": "monitor",
+   "kind": "cloud",
+   "label": "Überwachung",
+   "sub": "Alarme",
+   "zone": "cloud",
+   "pos": [
+    2140,
+    370
+   ],
+   "color": "#22c55e",
+   "icon": "pulse",
+   "friendly": {
+    "name": "Wächter",
+    "what": "Schlägt Alarm, wenn sich ein Dienst nicht mehr meldet",
+    "short": "Schlägt Alarm bei Ausfall"
+   },
+   "role": "Wacht über Server und Sicherungen",
+   "spos": [
+    2210,
+    380
+   ],
+   "probe": {
+    "type": "https",
+    "url": "https://status.example.com/",
+    "expect": [
+     200,
+     301,
+     302,
+     401,
+     403,
+     404
+    ]
+   },
+   "links": [
+    {
+     "label": "Überwachung",
+     "url": "https://status.example.com/"
+    }
+   ]
+  },
+  {
+   "id": "office1",
+   "kind": "remote",
+   "label": "Büro-Rechner",
+   "sub": "im Büro",
+   "zone": "office",
+   "pos": [
+    1120,
+    1100
+   ],
+   "color": "#fbbf24",
+   "icon": "laptop",
+   "friendly": {
+    "name": "Rechner im Büro",
+    "what": "Ein Rechner an einem zweiten Standort, auf dem Testgeräte laufen",
+    "short": "Zweiter Standort"
+   },
+   "wide": true,
+   "may_be_off": true,
+   "role": "Testgeräte an einem zweiten Standort",
+   "probe": {
+    "type": "devices"
+   },
+   "vdev_group": "office"
+  }
+ ],
+ "edges": [
+  {
+   "a": "nb",
+   "b": "router",
+   "type": "link",
+   "bus": 1120,
+   "sbus": 1140
+  },
+  {
+   "a": "gpu",
+   "b": "router",
+   "type": "link",
+   "bus": 1120,
+   "sbus": 1140
+  },
+  {
+   "a": "nas",
+   "b": "router",
+   "type": "link",
+   "bus": 1120,
+   "sbus": 1140
+  },
+  {
+   "a": "ci",
+   "b": "router",
+   "type": "link",
+   "bus": 1120,
+   "sbus": 1140
+  },
+  {
+   "a": "printer",
+   "b": "router",
+   "type": "link",
+   "bus": 1120,
+   "sbus": 1140
+  },
+  {
+   "a": "board",
+   "b": "router",
+   "type": "link",
+   "bus": 1120,
+   "sbus": 1140
+  },
+  {
+   "a": "router",
+   "b": "internet",
+   "type": "link",
+   "label": "Uplink",
+   "plain": "Internet-Anschluss"
+  },
+  {
+   "a": "internet",
+   "b": "proxy",
+   "type": "link",
+   "bus": 1945,
+   "sbus": 2000
+  },
+  {
+   "a": "internet",
+   "b": "vm",
+   "type": "link",
+   "bus": 1945,
+   "sbus": 2000
+  },
+  {
+   "a": "internet",
+   "b": "mail",
+   "type": "link",
+   "bus": 1945,
+   "sbus": 2000
+  },
+  {
+   "a": "internet",
+   "b": "forge",
+   "type": "link",
+   "bus": 1945,
+   "sbus": 2000
+  },
+  {
+   "a": "internet",
+   "b": "anthropic",
+   "type": "link",
+   "bus": 1945,
+   "sbus": 2000
+  },
+  {
+   "a": "internet",
+   "b": "backup",
+   "type": "link",
+   "bus": 1945,
+   "sbus": 2000
+  },
+  {
+   "a": "internet",
+   "b": "monitor",
+   "type": "link",
+   "bus": 1945,
+   "sbus": 2000
+  },
+  {
+   "a": "proxy",
+   "b": "vm",
+   "type": "service",
+   "label": "Tunnel"
+  },
+  {
+   "a": "vm",
+   "b": "backup",
+   "type": "service",
+   "label": "Borg täglich"
+  },
+  {
+   "a": "vm",
+   "b": "mail",
+   "type": "service",
+   "label": "Mail"
+  },
+  {
+   "a": "vm",
+   "b": "monitor",
+   "type": "service",
+   "label": "Ping"
+  },
+  {
+   "a": "nas",
+   "b": "gpu",
+   "type": "service",
+   "label": "wecken"
+  },
+  {
+   "a": "claude",
+   "b": "nb",
+   "type": "run",
+   "label": "läuft auf"
+  },
+  {
+   "a": "internet",
+   "b": "office1",
+   "type": "link",
+   "drop": true
+  }
+ ],
+ "tool_targets": {
+  "WebFetch": [
+   "internet"
+  ],
+  "WebSearch": [
+   "internet"
+  ],
+  "mcp__claude-in-chrome__*": [
+   "internet"
+  ],
+  "mcp__claude_ai_*": [
+   "anthropic"
+  ]
+ },
+ "matches": {
+  "gpu": [
+   "\\bgpubox\\b",
+   "192\\.0\\.2\\.20\\b"
+  ],
+  "nas": [
+   "ssh\\s+(?:-\\S+\\s+)*nas\\b",
+   "\\bnas\\.local\\b",
+   "192\\.0\\.2\\.30\\b"
+  ],
+  "ci": [
+   "\\bbuildbox\\b",
+   "192\\.0\\.2\\.40\\b"
+  ],
+  "vm": [
+   "\\bcloud-vm\\b"
+  ],
+  "board": [
+   "192\\.0\\.2\\.50\\b"
+  ],
+  "printer": [
+   "\\bprinter\\.local\\b"
+  ],
+  "forge": [
+   "forge\\.example\\.com"
+  ],
+  "mail": [
+   "mail\\.example\\.com"
+  ],
+  "backup": [
+   "\\bbackup-host\\b"
+  ],
+  "monitor": [
+   "status\\.example\\.com"
+  ],
+  "anthropic": [
+   "api\\.anthropic\\.com"
+  ],
+  "office1": [
+   "\\boffice-pc\\b"
+  ]
+ }
+}
