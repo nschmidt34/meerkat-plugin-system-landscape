@@ -41,6 +41,7 @@ public sealed class MapControl : Control
     private const double FrameMilliseconds = 40;
     private const double DotSpeed = 70;
     private const double DotSpacing = 63;
+    private const double ZoneRadius = 20;
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dictionary<Color, SolidColorBrush> _brushes = [];
@@ -347,12 +348,46 @@ public sealed class MapControl : Control
                 new GradientStop(Color.FromArgb(6, color.R, color.G, color.B), 1),
             },
         };
-        context.DrawRectangle(fill, new Pen(Brush(color, 0.4), 1.2, new DashStyle([4, 3], 0)), RectOf(zone.Box), 20, 20);
+        var border = new Pen(Brush(color, 0.4), 1.2, new DashStyle([4, 3], 0));
+        if (zone.Leg is { } leg)
+        {
+            context.DrawGeometry(fill, border, WithLeg(zone.Box, leg));
+        }
+        else
+        {
+            context.DrawRectangle(fill, border, RectOf(zone.Box), ZoneRadius, ZoneRadius);
+        }
 
         var label = Text(zone.Zone.PlainName, 12.5, Brush(Ink(color, palette)), Math.Max(zone.Box.Width - 48, 10), palette, FontWeight.SemiBold);
         var pill = new Rect(zone.Box.X + 18, zone.Box.Y - 11, label.Width + 24, 22);
         context.DrawRectangle(palette.Back, new Pen(Brush(color, 0.5), 1), pill, 11, 11);
         context.DrawText(label, new Point(pill.X + 12, pill.Y + ((pill.Height - label.Height) / 2)));
+    }
+
+    // The outline of a frame with a leg: rounded like the others, also in the inner corner.
+    private static StreamGeometry WithLeg(Box box, Box leg)
+    {
+        const double r = ZoneRadius;
+        var geometry = new StreamGeometry();
+        using var path = geometry.Open();
+        void Corner(double x, double y, SweepDirection turn = SweepDirection.Clockwise) =>
+            path.ArcTo(new Point(x, y), new Size(r, r), 0, false, turn);
+
+        path.BeginFigure(new Point(box.X + r, box.Y), true);
+        path.LineTo(new Point(box.Right - r, box.Y));
+        Corner(box.Right, box.Y + r);
+        path.LineTo(new Point(box.Right, box.Bottom - r));
+        Corner(box.Right - r, box.Bottom);
+        path.LineTo(new Point(leg.Right + r, box.Bottom));
+        Corner(leg.Right, box.Bottom + r, SweepDirection.CounterClockwise);
+        path.LineTo(new Point(leg.Right, leg.Bottom - r));
+        Corner(leg.Right - r, leg.Bottom);
+        path.LineTo(new Point(leg.X + r, leg.Bottom));
+        Corner(leg.X, leg.Bottom - r);
+        path.LineTo(new Point(box.X, box.Y + r));
+        Corner(box.X + r, box.Y);
+        path.EndFigure(true);
+        return geometry;
     }
 
     private void DrawEdge(DrawingContext context, MapEdge edge, Palette palette)

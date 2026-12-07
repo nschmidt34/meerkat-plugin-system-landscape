@@ -29,7 +29,8 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
     that prints shows the progress and the time left, a server with grouped services shows its groups.
   - Virtual test devices are small dashed marks on the card of their machine ("läuft", "aus", "meldet sich
     nicht", "wird geprüft"), listed again in its details. A machine at a second site stands on a wide card in a
-    frame of its own below its zone; off, it is "Nicht verbunden" and says when it was last heard of.
+    frame of its own below its zone, where that zone has the notebook only below the machines; off, it is "Nicht
+    verbunden" and says when it was last heard of.
   - On a machine, or on the part of it a job works on, stands a figure for every session and agent: its name and
     who sent it off, in the colour and with the letter of its session. Claude Code and the machine it runs on are
     one card, which lists the sessions; below it "Was gerade passiert" reaches to the bottom.

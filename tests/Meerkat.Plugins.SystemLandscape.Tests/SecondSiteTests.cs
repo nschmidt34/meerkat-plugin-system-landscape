@@ -117,22 +117,66 @@ public class SecondSiteTests
         Assert.Single(layout.Devices.Where(device => device.NodeId == "far").Select(device => device.Box.Y).Distinct());
     }
 
-    [Fact]
-    public void TheSecondSite_StandsBelowItsZone_AsWideAsThat()
+    [Theory]
+    [InlineData(1200)]
+    [InlineData(1500)]
+    [InlineData(2400)]
+    public void TheSecondSite_StandsBelowTheMachines_BesideTheColumnOfTheNotebook(double width)
     {
-        var layout = Layout(1500, 800);
-        var (above, below) = (layout.Zones.Single(zone => zone.Zone.Id == "lan").Box, layout.Zones.Single(zone => zone.Zone.Id == "away").Box);
-        var card = layout.Find("far")!.Box;
+        var layout = Layout(width, 800);
+        var above = layout.Zones.Single(zone => zone.Zone.Id == "lan");
+        var below = layout.Zones.Single(zone => zone.Zone.Id == "away").Box;
+        var (card, first, second) = (layout.Find("far")!.Box, layout.Find("srv2")!.Box, layout.Find("srv1")!.Box);
+        var panel = layout.Activity!.Box;
+        var leg = above.Leg!.Value;
 
-        Assert.Equal((above.X, above.Width), (below.X, below.Width));
-        Assert.Equal(above.Bottom + MapLayout.SubZoneGap, below.Y, 0.001);
+        Assert.Equal(above.Box.Right, below.Right, 0.001);
+        Assert.Equal(above.Box.Bottom + MapLayout.SubZoneGap, below.Y, 0.001);
         Assert.Equal(796, below.Bottom, 0.001);
         Assert.Equal(796, layout.Zones.Single(zone => zone.Zone.Id == "cloud").Box.Bottom, 0.001);
-        Assert.True(card.Y > below.Y && card.Bottom < below.Bottom);
-        Assert.Equal(below.Center.X, card.Center.X, 0.001);
-        Assert.True(card.Width > 1.8 * layout.Find("srv1")!.Box.Width);
-        Assert.True(layout.Activity!.Box.Bottom < above.Bottom);
-        Assert.All(layout.Nodes.Where(node => node.Id != "far" && node.Node.Zone == "lan"), node => Assert.True(node.Box.Bottom < above.Bottom, node.Id));
+
+        // The frame of the zone above reaches to the bottom around the column of the notebook.
+        Assert.Equal((above.Box.X, above.Box.Bottom), (leg.X, leg.Y));
+        Assert.Equal(796, leg.Bottom, 0.001);
+        Assert.True(leg.Right < below.X, $"{leg} / {below}");
+        Assert.True(panel.X > leg.X && panel.Right < leg.Right);
+        Assert.Equal(784, panel.Bottom, 0.001);
+
+        // The card is as wide as the two columns of machines above it, and inside its frame.
+        Assert.Equal((first.X, second.Right), (card.X, card.Right));
+        Assert.True(card.X > below.X && card.Right < below.Right && card.Y > below.Y && card.Bottom < below.Bottom);
+        Assert.All(layout.Nodes.Where(node => node.Id is not ("far" or "nb") && node.Node.Zone == "lan"), node => Assert.True(node.Box.Bottom < above.Box.Bottom, node.Id));
+    }
+
+    [Fact]
+    public void BesideTheNotebook_TheMapNeedsNoMoreHeight_AndWhatIsHappeningGetsTheRoom()
+    {
+        var with = Layout(1500);
+        var panel = with.Activity!.Box;
+        var below = with.Zones.Single(zone => zone.Zone.Id == "away").Box;
+
+        Assert.True(panel.Height >= MapLayout.MinActivityHeight);
+        Assert.Equal(with.Height - 16, panel.Bottom, 0.001);
+        Assert.True(panel.Bottom > below.Y);
+    }
+
+    [Fact]
+    public void ASecondSiteWithMoreMachinesThanFitBelowTheOthers_TakesTheWholeWidth()
+    {
+        var topology = LabJson.ParseTopology(TopologyJson.Replace("{\"id\": \"internet\", \"kind\": \"network\",", """
+            {"id": "far2", "kind": "remote", "label": "Far two", "zone": "away", "pos": [700, 980], "color": "#fbbf24"},
+            {"id": "far3", "kind": "remote", "label": "Far three", "zone": "away", "pos": [800, 980], "color": "#fbbf24"},
+            {"id": "internet", "kind": "network",
+            """, StringComparison.Ordinal));
+
+        var layout = MapLayout.Compute(topology, Summary, 1500, 800, MapLayout.MaxFigures, State);
+
+        var above = layout.Zones.Single(zone => zone.Zone.Id == "lan");
+        var below = layout.Zones.Single(zone => zone.Zone.Id == "away").Box;
+        Assert.Null(above.Leg);
+        Assert.Equal((above.Box.X, above.Box.Width), (below.X, below.Width));
+        Assert.True(layout.Activity!.Box.Bottom < above.Box.Bottom);
+        NothingCovers(layout.Nodes.Select(node => node.Box).Append(layout.Activity.Box).ToList());
     }
 
     [Fact]

@@ -2,7 +2,14 @@ using Meerkat.Plugins.SystemLandscape.Model;
 
 namespace Meerkat.Plugins.SystemLandscape.Map;
 
-public sealed record MapZone(LabZone Zone, Box Box);
+public sealed record MapZone(LabZone Zone, Box Box)
+{
+    /// <summary>
+    /// The part below the box, at its left, that goes with the zone: the frame reaches down there around the column
+    /// of the notebook, beside what stands below the zone. Null for a plain frame.
+    /// </summary>
+    public Box? Leg { get; init; }
+}
 
 /// <summary>A node of the map as it is drawn: where, how big, and what is known about it.</summary>
 public sealed record MapNode(LabNode Node, LabNodeStatus? Status, Box Box)
@@ -110,8 +117,9 @@ public sealed record MapRoute(LabJob Job, string TargetId, IReadOnlyList<Pt> Poi
 /// at a zoom of one. It follows the simple view of the web page of the Laborkarte: the zones side by side, the
 /// notebook with Claude Code in a column of its own with "what is happening" below it, routers on top of their zone,
 /// every card as high as what is on it and the room that is left between the cards. A second site stands in a frame of
-/// its own below its zone. Below each other where it gets too narrow. Pure arithmetic, so that it is tested without a display. The topology is optional: without it the
-/// nodes of the summary are placed alone.
+/// its own below its zone; under a zone with the column of the notebook it only takes the width of the machines, so
+/// that "what is happening" reaches to the bottom beside it. Below each other where it gets too narrow. Pure arithmetic,
+/// so that it is tested without a display. The topology is optional: without it the nodes of the summary are placed alone.
 /// </summary>
 public sealed class MapLayout
 {
@@ -160,6 +168,7 @@ public sealed class MapLayout
     private const double StationHeader = 19;
     private const double FigureGap = 4;
     private const double DeviceGap = 5;
+    private const double LegClearance = 6;
     private const double SameColumn = 120;
     private const double MaxSpread = 40;
     private const double StackedActivityHeight = 200;
@@ -597,15 +606,26 @@ public sealed class MapLayout
             return (group.Side is null ? 0 : side) + (group.Columns.Count * column) + (Math.Max(count - 1, 0) * columnGap);
         }
 
-        var natural = ContentTop + ContentBottom + groups.Select(group => Math.Max(
-            TopHeight(context, group, column) + group.Columns.Select(list => list.Sum(node => CardHeight(context, node, column) + CardGap) - CardGap).DefaultIfEmpty(0).Max(),
-            group.Side is { } node ? CardHeight(context, node, side) + (node.Id == host ? CardGap + MinActivityHeight : 0) : 0)
-            + group.Below.Sum(each => SubZoneGap + SubZoneHeight(context, each, column, columnGap, Inner(group)))).DefaultIfEmpty(0).Max();
+        double Span(Group group) => (group.Columns.Count * column) + (Math.Max(group.Columns.Count - 1, 0) * columnGap);
+
+        // What stands below a zone leaves the column of the notebook free and stands below the machines alone, as long
+        // as every card there stays at least as wide as a narrow column.
+        bool Beside(Group group) => group.Side is not null && group.Columns.Count > 0 && group.Below.Count > 0
+            && group.Below.All(each => (Span(group) - ((each.Nodes.Count - 1) * columnGap)) / each.Nodes.Count >= MinColumnWidth);
+        double Room(Group group) => Beside(group) ? Span(group) : Inner(group);
+        double Taken(Group group) => group.Below.Sum(each => SubZoneGap + SubZoneHeight(context, each, column, columnGap, Room(group)));
+
+        var natural = ContentTop + ContentBottom + groups.Select(group =>
+        {
+            var machines = TopHeight(context, group, column) + group.Columns.Select(list => list.Sum(node => CardHeight(context, node, column) + CardGap) - CardGap).DefaultIfEmpty(0).Max();
+            var own = group.Side is { } node ? CardHeight(context, node, side) + (node.Id == host ? CardGap + MinActivityHeight : 0) : 0;
+            return Beside(group) ? Math.Max(machines + Taken(group), own) : Math.Max(machines, own) + Taken(group);
+        }).DefaultIfEmpty(0).Max();
         var height = Math.Max(natural, minHeight);
         foreach (var group in groups)
         {
             // What stands below the zone is taken from its height.
-            var taken = group.Below.Sum(each => SubZoneGap + SubZoneHeight(context, each, column, columnGap, Inner(group)));
+            var (beside, taken) = (Beside(group), Taken(group));
             var bottom = height - ContentBottom - taken;
             var left = x + ZonePad;
             if (group.Side is { } home)
@@ -614,13 +634,14 @@ public sealed class MapLayout
                 if (home.Id == host)
                 {
                     var top = ContentTop + own + CardGap;
-                    PlaceActivity(context, activity, nodes, new Box(left, top, side, Math.Max(bottom - top, MinActivityHeight)));
+                    var end = beside ? height - ContentBottom : bottom;
+                    PlaceActivity(context, activity, nodes, new Box(left, top, side, Math.Max(end - top, MinActivityHeight)));
                 }
 
                 left += side + (group.Columns.Count > 0 ? columnGap : 0);
             }
 
-            var span = (group.Columns.Count * column) + (Math.Max(group.Columns.Count - 1, 0) * columnGap);
+            var span = Span(group);
             var bus = group.Columns.Count > 1 ? left + column + (columnGap / 2) : left + (span / 2);
             var y = ContentTop;
             foreach (var node in group.Top)
@@ -644,18 +665,33 @@ public sealed class MapLayout
             }
 
             var right = left + span + ZonePad;
-            if (group.Zone is { } zone)
+
+            // Beside the column of the notebook, the frame above reaches down around it and the frames below start after it.
+            var (legRight, frameLeft) = (0d, x);
+            if (beside)
             {
-                context.Parts.Zones.Add(new MapZone(zone, new Box(x, ZoneTop, right - x, height - ZoneTop - 4 - taken)));
+                legRight = left - columnGap + Math.Min(ZonePad, columnGap * 0.35);
+                frameLeft = Math.Max(left - ZonePad, legRight + LegClearance);
             }
 
             var next = height - 4 - taken;
+            if (group.Zone is { } zone)
+            {
+                context.Parts.Zones.Add(new MapZone(zone, new Box(x, ZoneTop, right - x, next - ZoneTop))
+                {
+                    Leg = beside ? new Box(x, next, legRight - x, taken) : null,
+                });
+            }
+
             foreach (var each in group.Below)
             {
-                var frame = new Box(x, next + SubZoneGap, right - x, SubZoneHeight(context, each, column, columnGap, Inner(group)));
+                var frame = new Box(frameLeft, next + SubZoneGap, right - frameLeft, SubZoneHeight(context, each, column, columnGap, Room(group)));
                 context.Parts.Zones.Add(new MapZone(each.Zone, frame));
-                var widths = each.Nodes.Select(node => SubCardWidth(node, each, column, columnGap, Inner(group))).ToList();
-                var cardX = x + ((frame.Width - widths.Sum() - ((widths.Count - 1) * columnGap)) / 2);
+                var widths = each.Nodes.Select(node => SubCardWidth(node, each, column, columnGap, Room(group))).ToList();
+                var all = widths.Sum() + ((widths.Count - 1) * columnGap);
+
+                // In line with the machines above where the frame stands below them alone.
+                var cardX = beside ? left + ((span - all) / 2) : x + ((frame.Width - all) / 2);
                 for (var index = 0; index < each.Nodes.Count; index++)
                 {
                     PlaceCard(context, each.Nodes[index], cardX, frame.Y + ContentTop - ZoneTop, widths[index]);
