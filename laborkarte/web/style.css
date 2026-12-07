@@ -310,3 +310,23 @@ body.narrow .jobs{max-height:104px}
 .vdc.up{border-color:#2f8f68;background:#0b2a20} .vdc.up small,.vdc.up>svg{color:#7ee7b8}
 .vdc.silent{border-color:#8a6a1e;background:#2b230c} .vdc.silent small,.vdc.silent>svg{color:#f3d27a}
 body.simple .node.wide,.node.wide{width:620px}
+
+/* Bereich als L (neben ihm steht der zweite Standort): Rahmen und Flaeche zeichnet ein Pfad */
+.zone.ell{border:0;background:none}
+.zone>svg{position:absolute;left:0;top:0;overflow:visible}
+.zone>svg path{stroke:color-mix(in srgb,var(--zc) 38%,transparent);stroke-width:1.5;stroke-dasharray:4.5 3}
+.zone>svg stop{stop-color:var(--zc);stop-opacity:.09} .zone>svg stop+stop{stop-opacity:.02}
+
+/* zweiter Standort im breiten Fenster: flache Karte, links der Rechner, rechts Zustand und Testgeraete */
+body:not(.narrow) .node.wide{width:780px;display:grid;grid-template-columns:340px minmax(0,1fr);align-items:start}
+body:not(.simple):not(.narrow) .node.wide{width:740px}
+body:not(.narrow) .node.wide .n-t small{white-space:normal}
+body.simple:not(.narrow) .node.wide .n-head{gap:12px;padding-right:6px}
+body.simple:not(.narrow) .node.wide .n-ico{width:48px;height:48px}
+body:not(.narrow) .node.wide>.n-body{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;column-gap:18px;min-width:0;padding-top:14px}
+body:not(.narrow) .node.wide.node>.n-body{padding-left:4px;padding-right:14px}
+body:not(.narrow) .node.wide>.n-body>:is(.vd,.figs,.stn,.bar,.msg){flex:0 0 100%;min-width:0}
+body:not(.narrow) .node.wide>.n-body>.msg{white-space:normal}
+body:not(.narrow) .node.wide>.n-body>.vd{margin-top:0}
+body:not(.narrow) .node.wide .vdc{gap:5px;padding-left:5px;padding-right:4px}
+body:not(.narrow) .node.wide>.n-more{grid-column:1/-1}

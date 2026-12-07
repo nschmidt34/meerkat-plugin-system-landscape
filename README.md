@@ -230,8 +230,8 @@ with openbox, not a real desktop) with an empty home folder. On `v2.4.1` the but
 after the confirmation, the map appeared, and after `uninstall.sh` the offer came back. That container had no
 systemd: `systemctl` was a small stand-in, so this does not show how the scripts behave with a real one.
 
-**Real use:** an earlier state, before the setup button and under another name, has been running in Meerkat on the
-author's Linux desktop.
+**Real use:** version 1.0.1 has been installed and loaded in Meerkat on the author's Linux desktop (KDE Plasma,
+Wayland). The setup button has not been used there, as a Laborkarte of the author's own already runs.
 
 **Not tried:** a light theme, a small panel by eye (tests only), an access key with a real keyring, other Linux
 desktops, and Windows.

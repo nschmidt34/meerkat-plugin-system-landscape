@@ -84,14 +84,15 @@ const headH = n => n.small ? 40 : 84;
 const anchor = id => (S.lay && S.lay[id]) || nodePos(id);
 function cardItem(n) {
   const el = $('#n-' + n.id), more = el.classList.contains('open') && $('.n-more', el);
-  return { n, el, w: baseW(n), h: el.offsetHeight - (more ? more.offsetHeight : 0) };     // aufgeklappte Karten legen sich bewusst darueber
+  return { n, el, w: n.wide ? el.offsetWidth : baseW(n), h: el.offsetHeight - (more ? more.offsetHeight : 0) };     // aufgeklappte Karten legen sich bewusst darueber
 }
 function putCard(it, x, top) {
   it.el.style.left = x + 'px'; it.el.style.top = top + 'px'; S.lay[it.n.id] = [x + it.w / 2, top + headH(it.n)];
 }
 /* Breites Fenster: die Welt bekommt genau das Seitenverhaeltnis des Fensters. Erst wird der kleinste Platzbedarf gemessen,
    dann der Rest als Abstand und Rahmenbreite verteilt – Karten und Schrift werden dabei nie verzerrt.
-   Im Labor steht das Notebook (mit Claude Code) in einer eigenen Spalte, darunter "Was gerade passiert". */
+   Im Labor steht das Notebook (mit Claude Code) in einer eigenen Spalte, darunter "Was gerade passiert". Diese Spalte reicht
+   bis zum unteren Rand; ein zweiter Standort belegt nur die Ecke rechts daneben, der Bereich darueber wird zum L. */
 function layoutWide() {
   const TOP = 18, HEAD = 36, FOOT = 14, PAD = 20, COLGAP = 40, ZGAP = 18, SIDE = 4, TICKER_MIN = 220, JOBS_MIN = 150;
   const tk = $('#ticker'), ticker = !tk.classList.contains('hidden'), nb = $('#n-' + S.home), jobs = $('#jobs');
@@ -112,7 +113,13 @@ function layoutWide() {
     const items = S.topo.nodes.filter(n => n.zone === z.id).map(cardItem);
     return { id: z.id, under: z.under, items, w: PAD * 2 + items.reduce((s, a) => s + a.w + COLGAP, -COLGAP), h: HEAD + Math.max(0, ...items.map(a => a.h)) + FOOT };
   });
-  zones.forEach(z => { const s = subs.find(x => x.under === z.id); if (s) { z.sub = s; z.h += s.h + GAP + 6; z.w = Math.max(z.w, s.w); } });
+  zones.forEach(z => {
+    const s = subs.find(x => x.under === z.id); if (!s) return;
+    z.sub = s;
+    if (!z.side) { z.h += s.h + GAP + 6; z.w = Math.max(z.w, s.w); return; }
+    z.h = Math.max(z.h, HEAD + z.head.reduce((v, a) => v + a.h + GAP, 0) + Math.max(0, ...z.cols.map(c => c.reduce((v, a) => v + a.h + GAP, -GAP))) + FOOT + s.h + GAP + 6);
+    z.w = Math.max(z.w, PAD * 2 + z.side.w + ZGAP + s.w);
+  });
   const minW = SIDE * 2 + zones.reduce((s, z) => s + z.w + ZGAP, -ZGAP), minH = TOP + Math.max(...zones.map(z => z.h)) + SIDE;
   const aspect = Math.max(1, view.clientWidth - EDGE * 2) / Math.max(1, view.clientHeight - EDGE * 2);
   const W = Math.round(Math.max(minW, minH * aspect)), H = Math.round(Math.max(minH, minW / aspect));
@@ -125,21 +132,22 @@ function layoutWide() {
     let left = x + PAD, y = TOP + HEAD, spare = width - z.w;
     const zBottom = z.sub ? bottom - z.sub.h - GAP - 6 : bottom;
     byId[z.id] = [x, TOP, width, zBottom - TOP];
-    if (z.sub) {                                                      // Bereich darunter: gleiche Breite
-      const top = zBottom + GAP + 6, s = z.sub;
-      byId[s.id] = [x, top, width, bottom - top];
-      let cx2 = x + (width - s.items.reduce((v, a) => v + a.w + COLGAP, -COLGAP)) / 2;
+    const wider = z.side ? Math.min(spare * .3, 140) : 0, cw = z.side ? z.side.w + wider : 0; spare -= wider;
+    if (z.sub) {                                                      // zweiter Standort: rechts neben der Notebook-Spalte
+      const top = zBottom + GAP + 6, s = z.sub, strip = z.side ? PAD * 2 + cw : 0, sx = x + (strip ? strip + ZGAP : 0), sw = x + width - sx;
+      byId[s.id] = [sx, top, sw, bottom - top];
+      if (strip) byId[z.id] = [x, TOP, width, bottom - TOP, [strip, zBottom - TOP]];     // [..., Ausschnitt unten rechts]
+      let cx2 = sx + (sw - s.items.reduce((v, a) => v + a.w + COLGAP, -COLGAP)) / 2;
       s.items.forEach(a => { putCard(a, cx2, top + HEAD - 8); cx2 += a.w + COLGAP; });
       S.dropX = x + width + ZGAP / 2;
     }
     if (z.side) {
-      const wider = Math.min(spare * .3, 140), cw = z.side.w + wider; spare -= wider;
       nb.style.width = cw + 'px';
-      const free = Math.max(0, zBottom - FOOT - y - (ticker ? GAP + TICKER_MIN : 0) - nb.offsetHeight);      // Platz ueber das Mindestmass hinaus
+      const free = Math.max(0, (ticker ? zBottom - GAP - TICKER_MIN : bottom) - FOOT - y - nb.offsetHeight);      // Platz ueber das Mindestmass hinaus
       jobs.style.maxHeight = JOBS_MIN + free * (ticker ? .6 : 1) + 'px';
       z.side.w = cw; z.side.h = nb.offsetHeight; putCard(z.side, left, y);
       const ty = y + z.side.h + GAP;
-      Object.assign(tk.style, { left: left + 'px', top: ty + 'px', width: cw + 'px', height: Math.max(TICKER_MIN, zBottom - FOOT - ty) + 'px' });
+      Object.assign(tk.style, { left: left + 'px', top: ty + 'px', width: cw + 'px', height: Math.max(TICKER_MIN, bottom - FOOT - ty) + 'px' });
       left += cw + COLGAP;
     }
     const cx = left + (z.devW + spare) / 2, gapX = COLGAP + spare / 2;           // Spalten etwa auf ein und drei Viertel
@@ -180,6 +188,18 @@ function layoutNarrow() {                                        // schmales Fen
   const tk = $('#ticker'); tk.style.left = (NARROW_W - 600) / 2 + 'px'; tk.style.top = y - 20 + 'px';
   return { size: [NARROW_W, y + tk.offsetHeight + 10], zones };
 }
+/* Bereich mit Ausschnitt unten rechts (r[4] = [Breite links, Hoehe oben]): ein Rechteck-Rahmen kann das nicht, daher als Pfad. */
+function shapeZone(el, r) {
+  const cut = r[4]; let svg = el.querySelector('svg'); el.classList.toggle('ell', !!cut);
+  if (!cut) { if (svg) svg.remove(); return; }
+  const [, , w, h] = r, [nx, ny] = cut, R = 40.8, gid = 'zg-' + [...el.parentNode.querySelectorAll('.zone')].indexOf(el);
+  if (!svg) {
+    el.insertAdjacentHTML('beforeend', `<svg><linearGradient id="${gid}" x1="0" y1="0" x2=".35" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient><path fill="url(#${gid})"/></svg>`);
+    svg = el.querySelector('svg');
+  }
+  svg.setAttribute('width', w); svg.setAttribute('height', h);
+  svg.querySelector('path').setAttribute('d', `M${R},0H${w - R}A${R},${R} 0 0 1 ${w},${R}V${ny - R}A${R},${R} 0 0 1 ${w - R},${ny}H${nx + R}A${R},${R} 0 0 0 ${nx},${ny + R}V${h - R}A${R},${R} 0 0 1 ${nx - R},${h}H${R}A${R},${R} 0 0 1 0,${h - R}V${R}A${R},${R} 0 0 1 ${R},0Z`);
+}
 function hideCoveredLabels() {                // Leitungsbeschriftungen, die halb unter einer Karte laegen, ganz weglassen
   const cards = [...document.querySelectorAll('.node')].map(e => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]);
   document.querySelectorAll('#gLinks .lbl').forEach(t => { const b = t.getBBox(); if (cards.some(c => b.x < c[2] && c[0] < b.x + b.width && b.y < c[3] && c[1] < b.y + b.height)) t.remove(); });
@@ -190,7 +210,7 @@ function layout() {
   const narrow = isNarrow(), changed = narrow !== document.body.classList.contains('narrow');
   document.body.classList.toggle('narrow', narrow); S.lay = {};
   const L = narrow ? layoutNarrow() : layoutWide();
-  document.querySelectorAll('.zone').forEach((el, i) => { const r = L.zones[i]; if (r) Object.assign(el.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px' }); });
+  document.querySelectorAll('.zone').forEach((el, i) => { const r = L.zones[i]; if (r) { Object.assign(el.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px' }); shapeZone(el, r); } });
   const resized = !S.size || Math.abs(S.size[0] - L.size[0]) > 2 || Math.abs(S.size[1] - L.size[1]) > 2;
   S.size = L.size;
   if (resized) { world.style.width = L.size[0] + 'px'; world.style.height = L.size[1] + 'px'; $('#edges').setAttribute('viewBox', `0 0 ${L.size[0]} ${L.size[1]}`); }
