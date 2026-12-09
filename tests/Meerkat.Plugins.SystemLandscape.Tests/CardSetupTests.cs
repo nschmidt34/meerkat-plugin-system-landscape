@@ -197,7 +197,7 @@ public class CardSetupTests
                 File.WriteAllText(file, content);
             }
 
-            Assert.Equal(expected, new BashCardInstaller(folder, isLinux: true, configFile: file).Port);
+            Assert.Equal(expected, new CardInstaller(folder, CardSystem.Linux, configFile: file).Port);
         }
         finally
         {
@@ -256,15 +256,71 @@ public class CardSetupTests
     });
 
     [Fact]
-    public void Script_IsTheOneNextToThePlugin_AndOnlyOnLinux()
+    public void Script_IsTheOneNextToThePlugin_ForTheSystemItRunsOn()
     {
         var folder = Path.GetDirectoryName(typeof(InfrastructureWidget).Assembly.Location)!;
-        var script = Path.Combine(folder, "laborkarte", "deploy", "install.sh");
+        var shell = Path.Combine(folder, "laborkarte", "deploy", "install.sh");
+        var powershell = Path.Combine(folder, "laborkarte", "deploy", "install.ps1");
 
-        Assert.Equal(script, new BashCardInstaller(folder, isLinux: true).Script);
-        Assert.Null(new BashCardInstaller(folder, isLinux: false).Script);
-        Assert.Null(new BashCardInstaller(Path.Combine(folder, "nowhere"), isLinux: true).Script);
-        Assert.Null(new BashCardInstaller(string.Empty, isLinux: true).Script);
+        Assert.Equal(shell, new CardInstaller(folder, CardSystem.Linux).Script);
+        Assert.Equal(powershell, new CardInstaller(folder, CardSystem.Windows).Script);
+        Assert.Null(new CardInstaller(folder, CardSystem.Other).Script);
+        Assert.False(new CardInstaller(folder, CardSystem.Other).Supported);
+        Assert.True(new CardInstaller(folder, CardSystem.Windows).Supported);
+        Assert.Null(new CardInstaller(Path.Combine(folder, "nowhere"), CardSystem.Linux).Script);
+        Assert.Null(new CardInstaller(string.Empty, CardSystem.Windows).Script);
+    }
+
+    [Fact]
+    public void Command_SaysWhatIsStarted_WithTheArgumentsThatAreUsed()
+    {
+        var folder = Path.GetDirectoryName(typeof(InfrastructureWidget).Assembly.Location)!;
+
+        Assert.Equal($"bash {Path.Combine(folder, "laborkarte", "deploy", "install.sh")}", new CardInstaller(folder, CardSystem.Linux).Command);
+        Assert.Equal(
+            $"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {Path.Combine(folder, "laborkarte", "deploy", "install.ps1")}",
+            new CardInstaller(folder, CardSystem.Windows).Command);
+        Assert.Equal(string.Empty, new CardInstaller(string.Empty, CardSystem.Windows).Command);
+    }
+
+    [Fact]
+    public async Task Question_OnWindows_NamesTheFoldersAndTheTaskOfWindows()
+    {
+        var setup = NoCard();
+        setup.Installer.Places = CardPlaces.Windows;
+        setup.Installer.Script = @"C:\plugins\laborkarte\deploy\install.ps1";
+        var card = await OfferedAsync(setup);
+
+        card.AskCommand.Execute(null);
+
+        foreach (var text in new[] { @"%LOCALAPPDATA%\laborkarte (bei jeder", @"%APPDATA%\laborkarte\topology.json", "geplante Aufgabe „laborkarte“", "Port 8790", @"%USERPROFILE%\.claude\projects", "uninstall.ps1", @"C:\plugins\laborkarte\deploy\install.ps1" })
+        {
+            Assert.Contains(text, card.Question, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("~/", card.Question, StringComparison.Ordinal);
+        Assert.DoesNotContain("systemd", card.Question, StringComparison.Ordinal);
+        Assert.DoesNotContain("Benutzerdienst", card.Question, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Failure_OnWindows_PointsToTheLogAndTheFoldersOfWindows()
+    {
+        var setup = NoCard();
+        setup.Installer.Places = CardPlaces.Windows;
+        var card = await OfferedAsync(setup);
+        setup.Installer.Result = new CardInstallResult(6, string.Empty);
+        card.AskCommand.Execute(null);
+
+        await card.InstallCommand.ExecuteAsync(null);
+        Assert.Contains(@"%LOCALAPPDATA%\laborkarte-log\laborkarte.log", card.ResultText, StringComparison.Ordinal);
+        card.CloseCommand.Execute(null);
+
+        setup.Installer.Result = new CardInstallResult(4, string.Empty);
+        card.AskCommand.Execute(null);
+        await card.InstallCommand.ExecuteAsync(null);
+        Assert.Contains(@"%APPDATA%\laborkarte\config.json", card.ResultText, StringComparison.Ordinal);
+        Assert.DoesNotContain("journalctl", card.ResultText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -275,7 +331,7 @@ public class CardSetupTests
         Assert.Equal(7, result.ExitCode);
         Assert.False(result.Succeeded);
         var lines = result.Output.Split('\n');
-        Assert.Equal(BashCardInstaller.KeptLines, lines.Length);
+        Assert.Equal(CardInstaller.KeptLines, lines.Length);
         Assert.Contains("line 20", lines);
         Assert.Contains("nobody to ask", lines);
         Assert.Equal("on the other channel", result.Errors);
@@ -315,10 +371,28 @@ public class CardSetupTests
             exit 7
             """);
 
-        var result = await new BashCardInstaller(plugin.Path, isLinux: true).RunAsync();
+        var result = await new CardInstaller(plugin.Path, CardSystem.Linux).RunAsync();
 
         Assert.Equal(7, result.ExitCode);
         Assert.Equal("nobody to ask", result.Output);
+        Assert.Equal("on the other channel", result.Errors);
+    }
+
+    // The real PowerShell, only where there is one to rely on: a Windows system.
+    [WindowsFact]
+    public async Task PowerShell_RunsTheScript_WithoutInput_AndKeepsTheNonAsciiLetters()
+    {
+        using var plugin = new FakePluginFolder("""
+            [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+            if ($null -eq [Console]::In.ReadLine()) { [Console]::Out.WriteLine('nobody to ask, läuft') } else { [Console]::Out.WriteLine('somebody answered') }
+            [Console]::Error.WriteLine('on the other channel')
+            exit 7
+            """, "install.ps1");
+
+        var result = await new CardInstaller(plugin.Path, CardSystem.Windows).RunAsync();
+
+        Assert.Equal(7, result.ExitCode);
+        Assert.Equal("nobody to ask, läuft", result.Output);
         Assert.Equal("on the other channel", result.Errors);
     }
 
@@ -334,7 +408,7 @@ public class CardSetupTests
         Assert.False(setup.CardSetup.IsOffered);
         Assert.True(setup.CardSetup.IsHinted);
         Assert.True(setup.CardSetup.IsShown);
-        Assert.Contains("Linux-Rechner", setup.CardSetup.Hint, StringComparison.Ordinal);
+        Assert.Contains("Linux- oder Windows-Rechner", setup.CardSetup.Hint, StringComparison.Ordinal);
         setup.CardSetup.AskCommand.Execute(null);
         await setup.CardSetup.InstallCommand.ExecuteAsync(null);
         Assert.False(setup.CardSetup.IsAsking);
@@ -393,11 +467,11 @@ public class CardSetupTests
 
     private sealed class FakePluginFolder : IDisposable
     {
-        public FakePluginFolder(string script)
+        public FakePluginFolder(string script, string name = "install.sh")
         {
             Path = Directory.CreateTempSubdirectory("system-landscape-test-").FullName;
             var deploy = Directory.CreateDirectory(System.IO.Path.Combine(Path, "laborkarte", "deploy")).FullName;
-            File.WriteAllText(System.IO.Path.Combine(deploy, "install.sh"), script.ReplaceLineEndings("\n") + "\n");
+            File.WriteAllText(System.IO.Path.Combine(deploy, name), script.ReplaceLineEndings("\n") + "\n", new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: name.EndsWith(".ps1", StringComparison.Ordinal)));
         }
 
         public string Path { get; }

@@ -13,6 +13,18 @@ internal static class TestTool
     public static ProcessStartInfo Start(string command) => new(Path) { ArgumentList = { command } };
 }
 
+/// <summary>A test that needs a Windows system, such as one that runs the real PowerShell. It is skipped, and said to be, anywhere else.</summary>
+internal sealed class WindowsFactAttribute : FactAttribute
+{
+    public WindowsFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip = "Needs Windows.";
+        }
+    }
+}
+
 /// <summary>A test that needs a Linux system, such as one that runs bash. It is skipped, and said to be, anywhere else.</summary>
 internal sealed class LinuxFactAttribute : FactAttribute
 {

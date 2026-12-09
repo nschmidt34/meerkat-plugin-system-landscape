@@ -12,7 +12,7 @@ namespace Meerkat.Plugins.SystemLandscape;
 /// <summary>What the widget reaches outside of Meerkat with; tests put their own in its place.</summary>
 internal sealed record InfrastructureEnvironment(ILaborkarteApi Api, TimeProvider TimeProvider, ICardInstaller Installer)
 {
-    public static InfrastructureEnvironment OfThisComputer() => new(new HttpLaborkarteApi(), TimeProvider.System, BashCardInstaller.OfThisPlugin());
+    public static InfrastructureEnvironment OfThisComputer() => new(new HttpLaborkarteApi(), TimeProvider.System, CardInstaller.OfThisPlugin());
 }
 
 /// <summary>
