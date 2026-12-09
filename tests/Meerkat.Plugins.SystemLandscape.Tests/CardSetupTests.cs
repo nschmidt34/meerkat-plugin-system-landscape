@@ -106,7 +106,7 @@ public class CardSetupTests
         await card.InstallCommand.ExecuteAsync(null);
         card.AskCommand.Execute(null);
         Assert.True(card.IsAsking);
-        Assert.Contains("~/.local/opt/laborkarte", card.Question, StringComparison.Ordinal);
+        Assert.Contains("~/.local/opt/laborkarte (bei jeder Einrichtung ganz ersetzt), der Befehl laborkarte-kiosk nach ~/.local/bin.", card.Question, StringComparison.Ordinal);
         Assert.Contains("~/.claude/projects", card.Question, StringComparison.Ordinal);
         Assert.Contains("8790", card.Question, StringComparison.Ordinal);
         Assert.Contains("bash /somewhere/laborkarte/deploy/install.sh", card.Question, StringComparison.Ordinal);
@@ -293,7 +293,7 @@ public class CardSetupTests
 
         card.AskCommand.Execute(null);
 
-        foreach (var text in new[] { @"%LOCALAPPDATA%\laborkarte (bei jeder", @"%APPDATA%\laborkarte\topology.json", "geplante Aufgabe „laborkarte“", "Port 8790", @"%USERPROFILE%\.claude\projects", "uninstall.ps1", @"C:\plugins\laborkarte\deploy\install.ps1" })
+        foreach (var text in new[] { @"%LOCALAPPDATA%\laborkarte (bei jeder", @"%APPDATA%\laborkarte\topology.json", "geplante Aufgabe „laborkarte“", "Eintrag „Laborkarte Vollbild“ ins Startmenü", "Port 8790", @"%USERPROFILE%\.claude\projects", "uninstall.ps1", @"C:\plugins\laborkarte\deploy\install.ps1" })
         {
             Assert.Contains(text, card.Question, StringComparison.Ordinal);
         }

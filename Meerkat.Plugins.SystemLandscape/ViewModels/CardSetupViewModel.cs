@@ -75,9 +75,8 @@ public sealed partial class CardSetupViewModel : ObservableObject
         get
         {
             var at = _installer.Places;
-            var kiosk = at == CardPlaces.Linux ? ", der Befehl laborkarte-kiosk nach ~/.local/bin" : string.Empty;
             return "Laborkarte auf diesem Rechner einrichten? Das passiert:\n"
-                + $"• Das Programm kommt nach {at.Program} (bei jeder Einrichtung ganz ersetzt){kiosk}.\n"
+                + $"• Das Programm kommt nach {at.Program} (bei jeder Einrichtung ganz ersetzt), {at.Kiosk}.\n"
                 + $"• Gibt es noch keine Beschreibung deiner Rechner, wird {at.InSetup("topology.json")} angelegt; eigene Dateien werden nie überschrieben.\n"
                 + $"• {at.Service}\n"
                 + $"• Er lauscht auf Port {_installer.Port}, ohne eigene Einstellung nur auf diesem Rechner.\n"

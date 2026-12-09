@@ -65,7 +65,8 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
     `~/.config/laborkarte/` if there is none; sets up, enables and starts the systemd **user service** `laborkarte`. It
     **runs only while you are logged in** (`loginctl enable-linger` would keep it running; the plugin does not do that).
   - **Windows:** copies the Laborkarte to `%LOCALAPPDATA%\laborkarte` (replaced as a whole in the same way); puts a first
-    topology into `%APPDATA%\laborkarte\` if there is none; registers and starts the Task Scheduler task `laborkarte` for
+    topology into `%APPDATA%\laborkarte\` if there is none; puts the entry "Laborkarte Vollbild" into your Start menu
+    (the full-screen view in Edge, Chrome or Firefox); registers and starts the Task Scheduler task `laborkarte` for
     your user, which starts the Laborkarte without a window at every logon with the Python it finds (3.9 or newer, which
     has to be installed already).
   - Files of your own are never overwritten. It changes nothing and says so if another installation lies there or another
@@ -274,8 +275,10 @@ no access key was stored.
 **The Laborkarte on Windows** (Windows 11, Python 3.12, one computer): `install.ps1` set up the Task Scheduler task,
 the service answered on the loopback address and measured the computer (CPU, memory, uptime, network, disk, a
 `process` check, ping, an HTTPS check), and the client of the plugin read all four answers from it. The runner of
-the plugin ran `install.ps1` through the real PowerShell with the arguments given above and ended with code 0. The exit
-codes 2, 3, 4 and 7 of `install.ps1` and `uninstall.ps1` (also from the installed copy) were tried. Not tried on Windows: the button inside Meerkat, the start of the task at a real logon, checking a
+the plugin ran `install.ps1` through the real PowerShell with the arguments given above and ended with code 0. The Start menu entry
+"Laborkarte Vollbild" opened Edge in app mode on the page of the service (window titled "Laborkarte"), and the removal took
+the entry and the browser profile away. The component `nb.laborkarte` showed "up". The exit
+codes 2, 3, 4 and 7 of `install.ps1` and `uninstall.ps1` (also from the installed copy) were tried. Not tried on Windows: the full-screen view with Chrome or Firefox, the button inside Meerkat, the start of the task at a real logon, checking a
 Linux computer over `ssh` from Windows, the `docker` check, and a second user or a computer without Python.
 
 **Loaded by Meerkat:** the zip of version 1.0.0, built with the steps of the release workflow and unpacked by

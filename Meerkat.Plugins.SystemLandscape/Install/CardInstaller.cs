@@ -29,19 +29,21 @@ public enum CardSystem
 /// scripts <c>install.sh</c> and <c>install.ps1</c> of the Laborkarte: keep them true to the scripts.
 /// </summary>
 /// <param name="Program">Where the program is copied to, replaced as a whole at every setup.</param>
+/// <param name="Kiosk">What is put in place for the full-screen view.</param>
 /// <param name="Setup">The folder of the user's own files, where the first topology is put if there is none.</param>
 /// <param name="Service">What is set up so that the Laborkarte runs, and when.</param>
 /// <param name="Transcripts">The Claude Code logs the Laborkarte reads.</param>
 /// <param name="Remove">How the Laborkarte is removed again.</param>
 /// <param name="Logs">Where to look when the service does not answer.</param>
 /// <param name="Prerequisites">What the setup needs, in the words of the message when it is missing.</param>
-public sealed record CardPlaces(string Program, string Setup, string Service, string Transcripts, string Remove, string Logs, string Prerequisites)
+public sealed record CardPlaces(string Program, string Kiosk, string Setup, string Service, string Transcripts, string Remove, string Logs, string Prerequisites)
 {
     /// <summary>A file in the folder of the user's own files, written the way this system writes paths.</summary>
     public string InSetup(string file) => Setup + (Setup.Contains('\\', StringComparison.Ordinal) ? '\\' : '/') + file;
 
     public static CardPlaces Linux { get; } = new(
         "~/.local/opt/laborkarte",
+        "der Befehl laborkarte-kiosk nach ~/.local/bin",
         "~/.config/laborkarte",
         "Der Benutzerdienst „laborkarte“ wird eingerichtet und gestartet; er läuft künftig, solange du angemeldet bist.",
         "~/.claude/projects",
@@ -51,6 +53,7 @@ public sealed record CardPlaces(string Program, string Setup, string Service, st
 
     public static CardPlaces Windows { get; } = new(
         "%LOCALAPPDATA%\\laborkarte",
+        "dazu kommt der Eintrag „Laborkarte Vollbild“ ins Startmenü",
         "%APPDATA%\\laborkarte",
         "Eine geplante Aufgabe „laborkarte“ wird für deinen Benutzer eingerichtet (ohne Administratorrechte) und gestartet; sie läuft künftig nach jeder Anmeldung.",
         "%USERPROFILE%\\.claude\\projects",
