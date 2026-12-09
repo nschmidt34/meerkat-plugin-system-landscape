@@ -39,6 +39,7 @@ Assert-NotForeign
 Stop-Card
 if ($task) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
 Remove-Item -LiteralPath $LogDir -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) "$Name-run") -Recurse -Force -ErrorAction SilentlyContinue
 if (Test-Path -LiteralPath $Dst) { Remove-Item -LiteralPath $Dst -Recurse -Force }
 
 Say 'Laborkarte entfernt.'

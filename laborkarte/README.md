@@ -280,7 +280,7 @@ with `STATE` such as `RUNNING`, `PREPARE`, `PAUSE`, `FINISH`, `IDLE`. No such pr
   over SSH as on Linux.
 
 It only reads. It writes the access key file (LAN mode), the log file on Windows, and temporary files and SSH control
-sockets in `$XDG_RUNTIME_DIR` (Windows: your temporary folder, without SSH control sockets).
+sockets in `$XDG_RUNTIME_DIR` (Windows: the folder `laborkarte-run` in your temporary folder, without SSH control sockets).
 
 ## Privacy and security
 

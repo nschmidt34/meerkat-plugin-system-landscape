@@ -75,7 +75,12 @@ def runtime_dir():
     """Nur fuer den eigenen Benutzer lesbares Verzeichnis fuer Zwischendateien und SSH-Steuersockets."""
     global _runtime
     if _runtime is None:
-        _runtime = os.environ.get("XDG_RUNTIME_DIR") or tempfile.mkdtemp(prefix="laborkarte-")
+        _runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if not _runtime and sys.platform == "win32":
+            # Der Temp-Ordner gehoert unter Windows dem Benutzer allein; ein fester Name haeuft bei jedem Start nichts an.
+            _runtime = os.path.join(tempfile.gettempdir(), "laborkarte-run")
+            os.makedirs(_runtime, exist_ok=True)
+        _runtime = _runtime or tempfile.mkdtemp(prefix="laborkarte-")
     return _runtime
 
 
