@@ -148,7 +148,13 @@ internal sealed class FakeApi : ILaborkarteApi
 /// <summary>Stands in for the setup script: no test runs the real one.</summary>
 internal sealed class FakeInstaller : ICardInstaller
 {
+    public bool Supported { get; set; } = true;
+
     public string? Script { get; set; }
+
+    public string Command => Script is null ? string.Empty : $"bash {Script}";
+
+    public CardPlaces Places { get; set; } = CardPlaces.Linux;
 
     public int Port { get; set; } = 8790;
 

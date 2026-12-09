@@ -1,13 +1,17 @@
 """Rechner-Sammler: CPU/RAM/GPU/Last/Netz/Platte/Temperatur/Prozesse + Dienstpruefungen.
 Ist eine Ping-Adresse angegeben, wird erst gepingt. SSH laeuft ohne ProxyCommand/ProxyJump aus der SSH-Konfiguration
-(damit z. B. ein Aufweck-Proxy keinen schlafenden Rechner startet), ausser der Knoten setzt "proxy": true."""
+(damit z. B. ein Aufweck-Proxy keinen schlafenden Rechner startet), ausser der Knoten setzt "proxy": true.
+Unter Windows misst der Knoten "local" ueber winstats (Standardbibliothek); entfernte Rechner bleiben Linux (ssh, bash)."""
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 
-from .util import clamp, runtime_dir
+from . import winstats
+from .probes import ping_ms
+from .util import clamp, no_window, runtime_dir
 
 _NAME_OK = re.compile(r"^[A-Za-z0-9_.@:|][A-Za-z0-9_.@:|\-]*$")
 
@@ -64,17 +68,24 @@ class HostMonitor(threading.Thread):
         self.prev_cpu = None
         self.prev_net = None
         self.tick = 0
-        self.extra = build_extra(node.get("components", []))
+        self.windows_local = self.probe.get("type") == "local" and sys.platform == "win32"
+        self.win = winstats.WindowsLocal() if self.windows_local else None
+        if self.windows_local:
+            self.extra = "x" if winstats.wants_extra(node.get("components", [])) else ""      # nur: gibt es etwas zu pruefen
+        else:
+            self.extra = build_extra(node.get("components", []))
         self.stop = threading.Event()
 
     # --- Aufrufe ------------------------------------------------------------------------------------------------
     def _ssh_opts(self):
         rt = runtime_dir()
-        opts = ["-oBatchMode=yes", "-oConnectTimeout=3", "-oControlMaster=auto", f"-oControlPath={rt}/lk-%C", "-oControlPersist=300"]
+        opts = ["-oBatchMode=yes", "-oConnectTimeout=3"]
+        if sys.platform != "win32":      # unter Windows ohne gemeinsame Verbindung (nicht ausprobiert): jede Abfrage meldet sich neu an
+            opts += ["-oControlMaster=auto", f"-oControlPath={rt}/lk-%C", "-oControlPersist=300"]
         if not self.probe.get("proxy"):
             opts.append("-oProxyCommand=none")
         agent = os.path.expanduser(self.cfg.get("ssh_agent") or "")
-        if not agent and not os.environ.get("SSH_AUTH_SOCK"):
+        if not agent and not os.environ.get("SSH_AUTH_SOCK") and sys.platform != "win32":
             agent = os.path.join(rt, "openssh_agent")          # als Dienst gestartet: Standard-Socket mancher Distributionen
         if agent and os.path.exists(agent):
             opts.append(f"-oIdentityAgent={agent}")
@@ -86,21 +97,23 @@ class HostMonitor(threading.Thread):
         try:
             with open(out, "wb") as fo:
                 kw = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
-                p = subprocess.run(argv, stdout=fo, stderr=subprocess.DEVNULL, timeout=timeout, **kw)
+                p = subprocess.run(argv, stdout=fo, stderr=subprocess.DEVNULL, timeout=timeout, **no_window(), **kw)
             with open(out, "r", errors="replace") as f:
                 return p.returncode, f.read()
         except Exception:
             return 255, ""
 
     def _ping(self, addr):
-        try:
-            return subprocess.run(["ping", "-c1", "-W1", addr], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3).returncode == 0
-        except Exception:
-            return False
+        return ping_ms(addr) is not None
 
     def fetch(self, with_extra):
         t = self.probe.get("type")
         script = BASE_SCRIPT + (self.extra if with_extra else "")
+        if t == "local" and self.windows_local:
+            try:
+                return 0, self.win.collect(self.node.get("components", []) if with_extra else None)
+            except Exception:
+                return 255, ""
         if t == "local":
             return self._run(["bash", "-s"], stdin=script.encode(), timeout=6)
         if t == "ssh":
@@ -180,7 +193,9 @@ class HostMonitor(threading.Thread):
         for c in self.node.get("components", []):
             ch = c.get("check") or {}
             t, cid = ch.get("type"), c["id"]
-            if t in ("systemd", "systemd-user", "process"):
+            if t == "self" and self.probe.get("type") == "local":
+                out[cid] = "up"            # die Karte selbst: laeuft, solange sie Messwerte liefert (auf jedem System gleich)
+            elif t in ("systemd", "systemd-user", "process"):
                 if cid in chk:
                     out[cid] = "up" if chk[cid] == "active" else ("down" if chk[cid] in ("inactive", "failed", "activating", "deactivating") else "unknown")
             elif t == "docker" and have_extra:

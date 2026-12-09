@@ -14,23 +14,30 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "deploy"))
 import portcheck
+from lk import paths
 from lk.topology import Topology
+
+
+def home_env(home):
+    """Heimordner und Ordner fuer Programmdaten so setzen, dass die Karte unter Linux wie unter Windows nur dort liest."""
+    return {"HOME": home, "USERPROFILE": home, "APPDATA": os.path.join(home, "AppData", "Roaming"),
+            "LOCALAPPDATA": os.path.join(home, "AppData", "Local")}
 
 
 def check(*args, home):
     return subprocess.run([sys.executable, "-B", os.path.join(ROOT, "laborkarte.py"), "--check", *args],
-                          capture_output=True, text=True, timeout=30, env={**os.environ, "HOME": home})
+                          capture_output=True, text=True, timeout=30, env={**os.environ, **home_env(home)})
 
 
 class CheckTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.conf = os.path.join(self.tmp.name, ".config", "laborkarte")
+        self.conf = paths.config_dir(environ=home_env(self.tmp.name), home=self.tmp.name)
         os.makedirs(self.conf)
 
     def write(self, name, text):
-        with open(os.path.join(self.conf, name), "w") as f:
+        with open(os.path.join(self.conf, name), "w", encoding="utf-8") as f:
             f.write(text)
 
     def test_defaults(self):
@@ -73,10 +80,11 @@ class ReadmeExamples(unittest.TestCase):
         full["nodes"] += nodes
         full["edges"] += [{"a": "nb", "b": n["id"]} for n in nodes]
         next(n for n in full["nodes"] if n["id"] == "vm")["components"] += comps
-        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-            json.dump(full, f)
-            f.flush()
-            topo = Topology(f.name)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "topology.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(full, f)
+            topo = Topology(path)
         self.assertEqual(topo.hosts_in_command("ssh server uptime"), ["vm"])
 
 

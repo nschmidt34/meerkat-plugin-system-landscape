@@ -47,7 +47,7 @@ def write_log(path, age, prompt, command, waiting=False, title=None):
         lines.append({"type": "user", "timestamp": stamp(used - 5), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t-" + key, "content": "ok"}]}})
     if title:
         lines.insert(0, {"type": "ai-title", "aiTitle": title})
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("".join(json.dumps(x) + "\n" for x in lines))
 
 
@@ -65,7 +65,7 @@ def demo_projects(root):
         if up:
             meta["parentAgentId"] = up
         write_log(os.path.join(sub, f"agent-{aid}.jsonl"), 500 - n * 20, desc, cmd, waiting)
-        with open(os.path.join(sub, f"agent-{aid}.meta.json"), "w") as f:
+        with open(os.path.join(sub, f"agent-{aid}.meta.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f)
 
 

@@ -12,7 +12,7 @@ _ID_OK = re.compile(r"^[A-Za-z0-9_.\-]+$")
 
 class Topology:
     def __init__(self, path):
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             self.raw = json.load(f)
         self.nodes = {n["id"]: n for n in self.raw["nodes"]}
         self.edges = self.raw["edges"]

@@ -19,10 +19,12 @@ This is a private hobby project made public, not a product. It is not affiliated
 
 ## Requirements
 
-* Linux (reads `/proc`; hosts checked over SSH must be Linux with `bash`).
+* Linux or Windows, from the same code. Hosts checked over SSH must be Linux with `bash`, whichever system the map runs on.
 * Python 3.9 or newer, standard library only.
-* For installing as a service: `systemd` user services (any current desktop distribution).
+* For installing as a service: `systemd` user services on Linux (any current desktop distribution); the Task Scheduler on
+  Windows (no administrator rights needed).
 * A current browser. Optional: Claude Code on the same machine, `ssh`, `ping`, `docker` on the checked hosts.
+* Windows was run on Windows 11 only. Checking other machines needs the OpenSSH client (`ssh.exe`) in the path.
 
 ## Try it without any setup
 
@@ -32,28 +34,49 @@ Demo mode shows invented machines and agents. It runs no SSH, ping or web checks
 
 ## Install
 
+On Linux:
+
     bash deploy/install.sh
+
+On Windows (PowerShell; the script asks nothing and needs no administrator rights):
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File deploy\install.ps1
 
 Then open <http://127.0.0.1:8790/>. The script asks nothing and can be run again at any time to update.
 
-| What | Where |
-|---|---|
-| Program | `~/.local/opt/laborkarte` (replaced on every install; do not edit files there) |
-| Service | systemd user service `laborkarte`, port 8790, this computer only |
-| Your setup | `~/.config/laborkarte/` (a start topology is created if there is none; never overwritten) |
-| Full screen | `laborkarte-kiosk` in `~/.local/bin` |
+| What | Linux | Windows |
+|---|---|---|
+| Program | `~/.local/opt/laborkarte` (replaced on every install; do not edit files there) | `%LOCALAPPDATA%\laborkarte` (same) |
+| Service | systemd user service `laborkarte`, port 8790, this computer only | Task Scheduler task `laborkarte` for your user, started at logon, port 8790, this computer only |
+| Your setup | `~/.config/laborkarte/` | `%APPDATA%\laborkarte\` |
+| Messages of the service | `journalctl --user -u laborkarte` | `%LOCALAPPDATA%\laborkarte-log\laborkarte.log` (rewritten at every start) |
+| Full screen | `laborkarte-kiosk` in `~/.local/bin` | Start menu entry "Laborkarte Vollbild" (runs `deploy\laborkarte-kiosk.ps1`) |
 
-The service runs while you are logged in. To keep it running after logout: `loginctl enable-linger`.
+Your setup is a start topology that is created if there is none, and never overwritten. The service runs while you are
+logged in. To keep it running after logout on Linux: `loginctl enable-linger`. On Windows the task starts at logon and runs
+without a window (`pythonw.exe` of the Python it was installed with); it is restarted after a crash.
+
+Full screen: `laborkarte-kiosk [address]` (Windows: the Start menu entry, or `deploy\laborkarte-kiosk.ps1 [address]` with
+`powershell -NoProfile -ExecutionPolicy Bypass -File`) opens `?kiosk=1` of the address, default `http://127.0.0.1:8790/`, in
+the app window of Chrome or Chromium, else Firefox kiosk mode (Linux), or of Edge, else Chrome, else Firefox (Windows). The
+Windows script finds the browser through its entry in the registry or its usual folder. It downloads
+nothing; the browser profile it uses is `~/.cache/laborkarte-kiosk` (Windows: `%LOCALAPPDATA%\laborkarte-kiosk`) and goes
+with the uninstall.
+
+On Windows the key file of the LAN mode (`key` in the folder of your setup) is protected only by the permissions of your
+user profile; Linux sets it readable for you alone.
 
 Without your own entries you see this computer, its Claude Code sessions and whether the Anthropic API answers. For
 that the start topology pings `1.1.1.1` and requests `https://api.anthropic.com/` about every 45 seconds; remove those
 `probe` entries if you do not want that.
 
-Remove program and service (your setup in `~/.config/laborkarte/` is kept):
+Remove program and service (your setup is kept):
 
     bash ~/.local/opt/laborkarte/deploy/uninstall.sh
 
-Exit codes, for programs that call the scripts:
+    powershell -NoProfile -ExecutionPolicy Bypass -File %LOCALAPPDATA%\laborkarte\deploy\uninstall.ps1
+
+Exit codes, for programs that call the scripts (the same for `install.sh` and `install.ps1`):
 
 | Code | Meaning |
 |---|---|
@@ -62,15 +85,18 @@ Exit codes, for programs that call the scripts:
 | 2 | Unknown argument; nothing changed |
 | 3 | Something else is already installed under this name (folder, service or command); nothing changed |
 | 4 | Another program uses the port; nothing changed |
-| 5 | Prerequisite missing (Linux, Python, systemd user manager, complete package); nothing changed |
-| 6 | Installed, but the service does not answer: `journalctl --user -u laborkarte` |
+| 5 | Prerequisite missing (Linux or Windows, Python, systemd user manager or Task Scheduler, complete package); nothing changed |
+| 6 | Installed, but the service does not answer: `journalctl --user -u laborkarte`, on Windows the log file above |
 | 7 | Your own configuration or topology has an error; nothing changed |
 
-Without systemd you can simply run `python3 laborkarte.py` instead of installing.
+Without systemd (or on Windows without installing) you can simply run `python3 laborkarte.py` (`python laborkarte.py`).
 
 ## Add your own machines, step by step
 
 ### 1. Let this computer log in to the other machine without a password
+
+(On Windows use the same commands in PowerShell with the OpenSSH client; your `~` is `C:\Users\<you>`. On Windows the options that share one SSH connection between the checks are left out, so each check logs in
+anew; whether OpenSSH for Windows would accept them has not been tried.)
 
 Use a separate key and, if possible, a separate user without administrator rights on the other machine: the key has no
 passphrase because the service has to use it unattended. Replace `user` and `192.0.2.20` with your values.
@@ -89,7 +115,8 @@ Connect once by hand (this also stores the host key): `ssh server true`
 
 ### 2. Describe your machines
 
-Replace the content of `~/.config/laborkarte/topology.json` with this and adjust names and addresses. It shows this
+Replace the content of `topology.json` in the folder of your setup (`~/.config/laborkarte/` on Linux, `%APPDATA%\laborkarte\`
+on Windows) with this and adjust names and addresses. It shows this
 computer, one server that is always on and one website. The words `server` and `192.0.2.20` are placeholders.
 
 ```json
@@ -142,6 +169,8 @@ the column and the order of the cards within an area.
     python3 ~/.local/opt/laborkarte/laborkarte.py --check
     systemctl --user restart laborkarte
 
+On Windows: `python %LOCALAPPDATA%\laborkarte\laborkarte.py --check`, then `schtasks /End /TN laborkarte` and `schtasks /Run /TN laborkarte`.
+
 `--check` says which file it read, or what is wrong in it. Reload the page in the browser afterwards.
 
 ### 4. Add more
@@ -180,7 +209,7 @@ shown with its last run) and a user service:
 |---|---|
 | "Anmeldung/Abfrage fehlgeschlagen" | `ssh -o BatchMode=yes server true` must work without any question |
 | The SSH alias uses `ProxyJump` or `ProxyCommand` | add `"proxy": true` to the node's `probe` |
-| The service does not start | `python3 ~/.local/opt/laborkarte/laborkarte.py --check`, then `journalctl --user -u laborkarte` |
+| The service does not start | `python3 ~/.local/opt/laborkarte/laborkarte.py --check`, then `journalctl --user -u laborkarte` (Windows: the log file named above) |
 
 A larger example with two sites, a printer and a cloud server is in `config/topology.example.json`.
 
@@ -211,7 +240,7 @@ can be moved (remembered in the browser).
 
 | Type | What it does |
 |---|---|
-| `local` | Metrics of this computer |
+| `local` | Metrics of this computer; on Windows fewer, see "What it reads" |
 | `ssh` | Metrics over SSH. `alias`: a host from your `~/.ssh/config`. `ping`: address to ping first (set it for machines that may be off). `proxy: true`: allow `ProxyCommand`/`ProxyJump` from your SSH config (off by default, so that for example a wake-on-LAN proxy is never triggered) |
 | `ping` | `addr` |
 | `https` | `url`, `expect` (list of good status codes); also warns before the certificate expires |
@@ -223,13 +252,18 @@ can be moved (remembered in the browser).
 SSH uses key authentication in batch mode; connect once by hand first so the host key is known.
 
 **Components** of a node: `id` (letters, digits, `_ . -`), `label`, `note`, `check` (`type`: `systemd`,
-`systemd-user`, `process`, `docker`, `timer`, `none`, plus `name`), `match` (patterns in commands), `probe` (`url`,
+`systemd-user`, `process`, `docker`, `timer`, `self`, `none`, plus `name`), `match` (patterns in commands), `probe` (`url`,
 `expect`), `optional`, `group`, `pl` (plain name), `sg` (group in the simple view; `Dienste` and `Bauteile` are not
 shown as groups on the card), `backup` (show the last run next to the group), `link`.
 
+`self` is the Laborkarte itself: the component is up while the card delivers values for its own computer (a `local`
+probe), on every system alike; the start topology uses it for `nb.laborkarte`. On a Windows computer the `local` node can
+also check `process` (by program name, with or without `.exe`) and `docker`; `systemd`, `systemd-user` and `timer`
+checks show no state there.
+
 ## Configuration file
 
-`~/.config/laborkarte/config.json`, all keys optional (see `config/config.example.json`): `port`, `bind`, `topology`,
+`config.json` in the folder of your setup (`~/.config/laborkarte/` on Linux, `%APPDATA%\laborkarte\` on Windows), all keys optional (see `config/config.example.json`): `port`, `bind`, `topology`,
 `claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`.
 
 `sources` maps a name to a command given as a list (run without a shell, as your user):
@@ -245,13 +279,17 @@ with `STATE` such as `RUNNING`, `PREPARE`, `PAUSE`, `FINISH`, `IDLE`. No such pr
 
 ## What it reads
 
-* `~/.claude/projects/*/*.jsonl` and `.../subagents/agent-*.jsonl` (plus `*.meta.json`): the Claude Code transcripts of
-  the current user. This is an internal format of Claude Code and may change without notice.
+* `~/.claude/projects/*/*.jsonl` and `.../subagents/agent-*.jsonl` (plus `*.meta.json`; on Windows
+  `%USERPROFILE%\.claude\projects`): the Claude Code transcripts of the current user. This is an internal format of Claude Code and may change without notice.
 * On this computer and on `ssh` hosts: CPU, memory, GPU, load, network counters, disk usage, temperatures, the names of
   the five busiest processes, number of logins, and the state of the services, containers and timers you list.
+  On Windows, this computer is measured without extra programs: CPU, memory, uptime, network counters (all interfaces
+  except loopback), usage of the system drive, and the `process` and `docker` checks. Windows has no load average, and
+  swap, GPU, temperature, busiest processes and logins are left out rather than guessed. Other computers are measured
+  over SSH as on Linux.
 
-It only reads. It writes the access key file (LAN mode) and temporary files and SSH control sockets in
-`$XDG_RUNTIME_DIR`.
+It only reads. It writes the access key file (LAN mode), the log file on Windows, and temporary files and SSH control
+sockets in `$XDG_RUNTIME_DIR` (Windows: the folder `laborkarte-run` in your temporary folder, without SSH control sockets).
 
 ## Privacy and security
 
@@ -263,7 +301,7 @@ replies, shell commands, file paths and the beginning of tool results.
 * Requests are only accepted with a loopback `Host` header (`127.0.0.1`, `localhost`, `::1`, or names in
   `allowed_hosts`) or a valid key. This stops foreign web pages from reading it through DNS rebinding. No CORS headers
   are sent, and the page cannot be framed.
-* `--lan` (or `"bind": "0.0.0.0"`) makes other computers need the key in `~/.config/laborkarte/key` (`?key=...` once,
+* `--lan` (or `"bind": "0.0.0.0"`) makes other computers need the key in `key` in the folder of your setup (`?key=...` once,
   then a cookie). It is **plain HTTP without TLS**: the key and everything shown can be read on the network, and the
   `?key=` address stays in the browser history. Only use it in a network you trust; better use an SSH tunnel. There is
   no protection against someone flooding the service.
@@ -299,6 +337,10 @@ topology uses all of them; keep them if you want to use the plugin:
 ## Tests
 
     python3 -m unittest discover -s tests
+
+(`python -m unittest discover -s tests` on Windows.) A few tests ask Windows itself and are skipped elsewhere; one needs `bash` and is skipped on Windows.
+
+( on Windows.) A few tests ask Windows itself and are skipped elsewhere; one needs  and is skipped on Windows.
 
 ## License
 

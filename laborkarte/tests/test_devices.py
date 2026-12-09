@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -39,10 +40,11 @@ class OwnCommands(unittest.TestCase):
     def test_printer_status_file(self):
         state = mock.Mock()
         state.nodes = {"p": {"metrics": {}}}
-        with tempfile.NamedTemporaryFile("w") as f:
-            f.write("an|RUNNING|48|1|2|30|220|220|60|60|teil.3mf|0")
-            f.flush()
-            ProbeRunner(mock.Mock(), state, {"printer_status_file": f.name}).node_printer("p", {})
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "drucker.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("an|RUNNING|48|1|2|30|220|220|60|60|teil.3mf|0")
+            ProbeRunner(mock.Mock(), state, {"printer_status_file": path}).node_printer("p", {})
         state.set_state.assert_called_with("p", "on", "druckt 48 %")
         ProbeRunner(mock.Mock(), state, {}).node_printer("p", {})
         state.set_state.assert_called_with("p", "unknown", "keine Druckerdaten")

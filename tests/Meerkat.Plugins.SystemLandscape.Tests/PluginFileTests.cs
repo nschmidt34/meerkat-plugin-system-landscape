@@ -29,7 +29,7 @@ public class PluginFileTests
     {
         var card = Path.Combine(AppContext.BaseDirectory, "laborkarte");
 
-        foreach (var file in new[] { "laborkarte.py", "LICENSE", "README.md", "deploy/install.sh", "deploy/uninstall.sh", "deploy/common.sh", "deploy/portcheck.py", "deploy/laborkarte.service", "deploy/laborkarte-kiosk", "lk/main.py", "lk/server.py", "web/index.html", "config/topology.json" })
+        foreach (var file in new[] { "laborkarte.py", "LICENSE", "README.md", "deploy/install.sh", "deploy/uninstall.sh", "deploy/common.sh", "deploy/install.ps1", "deploy/uninstall.ps1", "deploy/common.ps1", "deploy/laborkarte-kiosk.ps1", "deploy/portcheck.py", "lk/paths.py", "lk/winstats.py", "deploy/laborkarte.service", "deploy/laborkarte-kiosk", "lk/main.py", "lk/server.py", "web/index.html", "config/topology.json" })
         {
             Assert.True(File.Exists(Path.Combine(card, file)), file);
         }

@@ -1,16 +1,31 @@
-"""Hilfe fuer install.sh.
+"""Hilfe fuer install.sh und install.ps1.
   portcheck.py PORT PID          0 = Port frei oder nur von PID belegt, 1 = ein anderes Programm lauscht dort
   portcheck.py --wait PORT BIND  0 = die Karte antwortet (wartet bis zu 15 s), 1 = keine Antwort
 """
 import os
+import subprocess
 import sys
 import time
 from http.client import HTTPConnection
 
 
-def listeners(port, tables=("/proc/net/tcp", "/proc/net/tcp6")):
-    """Kennungen (inodes) aller Sockets, die auf diesem Port lauschen."""
+def netstat_listeners(text, port):
+    """Prozesskennungen (PID) aller Programme, die laut "netstat -ano" auf diesem Port lauschen. Die Spalte mit dem Zustand
+    ist uebersetzt ("LISTENING", "ABHOEREN" ...) und wird nicht gelesen: ein Lauscher hat als Gegenseite immer Port 0."""
     found = set()
+    for row in text.splitlines():
+        p = row.split()
+        if len(p) == 5 and p[0].upper() == "TCP" and p[2].endswith(":0") and p[1].rsplit(":", 1)[-1] == str(port) and p[4].isdigit():
+            found.add(p[4])
+    return found
+
+
+def listeners(port, tables=("/proc/net/tcp", "/proc/net/tcp6")):
+    """Kennungen aller Sockets, die auf diesem Port lauschen: unter Linux die inodes, unter Windows die Prozesskennungen."""
+    found = set()
+    if sys.platform == "win32":
+        r = subprocess.run(["netstat", "-ano"], capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        return netstat_listeners(r.stdout.decode("utf-8", "replace"), port)
     for table in tables:
         try:
             with open(table) as f:
@@ -26,6 +41,8 @@ def listeners(port, tables=("/proc/net/tcp", "/proc/net/tcp6")):
 
 def sockets_of(pid):
     out = set()
+    if sys.platform == "win32":
+        return {str(pid)}
     try:
         for fd in os.listdir(f"/proc/{pid}/fd"):
             try:
@@ -46,7 +63,9 @@ def answers(port, bind, seconds=15.0):
         try:
             c = HTTPConnection(host, port, timeout=3)
             c.request("GET", "/healthz")
-            server = c.getresponse().getheader("Server", "")
+            r = c.getresponse()
+            server = r.getheader("Server", "")
+            r.read()
             c.close()
             if server.startswith("laborkarte/"):
                 return True
