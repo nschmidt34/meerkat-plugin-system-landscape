@@ -17,6 +17,9 @@ public sealed record CardInstallResult(int? ExitCode, string Output, string Erro
 /// <summary>Sets up the Laborkarte that comes with the plugin. Only ever called after the user confirmed it.</summary>
 public interface ICardInstaller
 {
+    /// <summary>Whether this operating system can set up the Laborkarte at all. The service needs Linux and systemd.</summary>
+    bool Supported { get; }
+
     /// <summary>The setup script, or null where it cannot be used: not on Linux, or it did not come with this build.</summary>
     string? Script { get; }
 
@@ -45,9 +48,12 @@ public sealed class BashCardInstaller : ICardInstaller
     {
         _configFile = configFile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "laborkarte", "config.json");
         var script = Path.Combine(pluginFolder, "laborkarte", "deploy", "install.sh");
+        Supported = isLinux;
         Script = isLinux && Path.IsPathRooted(script) && File.Exists(script) ? script : null;
         _limit = limit ?? TimeSpan.FromMinutes(2);
     }
+
+    public bool Supported { get; }
 
     public string? Script { get; }
 

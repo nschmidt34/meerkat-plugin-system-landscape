@@ -17,7 +17,8 @@ public enum SetupStage
 /// <summary>
 /// The offer to set up the Laborkarte that comes with the plugin, shown on the page and on the settings page alike.
 /// It is made only while nothing answers at the address of the settings and that is the address the setup serves.
-/// Nothing runs before the user has asked for it and then confirmed what will happen.
+/// Nothing runs before the user has asked for it and then confirmed what will happen. Where the setup cannot work at
+/// all (the Laborkarte needs Linux), there is no offer, only a hint where to run it and where to say so here.
 /// </summary>
 public sealed partial class CardSetupViewModel : ObservableObject
 {
@@ -56,7 +57,15 @@ public sealed partial class CardSetupViewModel : ObservableObject
 
     public bool IsFinished => Stage == SetupStage.Finished;
 
-    public bool IsShown => IsOffered || Stage != SetupStage.Idle;
+    /// <summary>Nothing answers, and this system cannot set the Laborkarte up: say where it can run.</summary>
+    public bool IsHinted => Stage == SetupStage.Idle && _missing && !_installer.Supported;
+
+    public bool IsShown => IsOffered || IsHinted || Stage != SetupStage.Idle;
+
+    public string Hint =>
+        "Unter dieser Adresse antwortet keine Laborkarte. Dieses Plugin richtet sie nur unter Linux ein. "
+        + "Betreibe die Laborkarte auf einem Linux-Rechner und trage dessen Adresse hier in den Einstellungen ein "
+        + "(bei einer Adresse im Netz auch den Zugriffsschlüssel).";
 
     public bool HasResultDetails => ResultDetails.Length > 0;
 
@@ -91,7 +100,7 @@ public sealed partial class CardSetupViewModel : ObservableObject
     public async Task ProbeAsync()
     {
         var address = _source.Current.BaseAddress;
-        SetMissing(CanServe(address) && !await AnswersAsync(address!));
+        SetMissing((CanServe(address) || (!_installer.Supported && address is not null)) && !await AnswersAsync(address!));
     }
 
     [RelayCommand]
@@ -211,6 +220,7 @@ public sealed partial class CardSetupViewModel : ObservableObject
     private void Announce()
     {
         OnPropertyChanged(nameof(IsOffered));
+        OnPropertyChanged(nameof(IsHinted));
         OnPropertyChanged(nameof(IsAsking));
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(IsFinished));

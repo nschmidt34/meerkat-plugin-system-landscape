@@ -322,6 +322,73 @@ public class CardSetupTests
         Assert.Equal("on the other channel", result.Errors);
     }
 
+    [Fact]
+    public async Task OtherSystems_GetNoOffer_ButAHintWhereTheLaborkarteCanRun()
+    {
+        var setup = new Setup();
+        setup.Installer.Supported = false;
+        setup.Api.Fail(ApiFailure.Unreachable);
+
+        await setup.CardSetup.ProbeAsync();
+
+        Assert.False(setup.CardSetup.IsOffered);
+        Assert.True(setup.CardSetup.IsHinted);
+        Assert.True(setup.CardSetup.IsShown);
+        Assert.Contains("Linux-Rechner", setup.CardSetup.Hint, StringComparison.Ordinal);
+        setup.CardSetup.AskCommand.Execute(null);
+        await setup.CardSetup.InstallCommand.ExecuteAsync(null);
+        Assert.False(setup.CardSetup.IsAsking);
+        Assert.Equal(0, setup.Installer.Runs);
+    }
+
+    [Theory]
+    [InlineData(ApiFailure.Unreachable, "http://127.0.0.1:8790/", true)]
+    [InlineData(ApiFailure.TimedOut, "https://lab.example/", true)]
+    [InlineData(ApiFailure.Unauthorized, "http://127.0.0.1:8790/", false)]
+    [InlineData(ApiFailure.ServerError, "https://lab.example/", false)]
+    public async Task Hint_IsGivenOnlyWhileNothingAnswers(ApiFailure failure, string url, bool hinted)
+    {
+        var setup = new Setup();
+        setup.Installer.Supported = false;
+        setup.Api.Fail(failure);
+        setup.Source.Update(settings => settings.BaseUrl = url);
+
+        await setup.CardSetup.ProbeAsync();
+
+        Assert.Equal(hinted, setup.CardSetup.IsHinted);
+        Assert.False(setup.CardSetup.IsOffered);
+    }
+
+    [Fact]
+    public async Task Hint_IsNotGivenWhereTheSetupWorks_OrWhereACardRuns()
+    {
+        var setup = NoCard();
+        await setup.CardSetup.ProbeAsync();
+        Assert.True(setup.CardSetup.IsOffered);
+        Assert.False(setup.CardSetup.IsHinted);
+
+        var running = new Setup();
+        running.Installer.Supported = false;
+        running.Api.Answer(Samples.Summary);
+        await running.CardSetup.ProbeAsync();
+        Assert.False(running.CardSetup.IsShown);
+    }
+
+    [Fact]
+    public Task Page_ShowsTheHint_WhereTheSetupCannotRun() => Headless.Run(async () =>
+    {
+        var setup = new Setup();
+        setup.Installer.Supported = false;
+        setup.Api.Fail(ApiFailure.Unreachable);
+        var widget = await setup.StartAsync();
+        var window = Headless.Show(widget.View, 900);
+        await Headless.Until(() => widget.CardSetup.IsHinted, "the hint");
+
+        Assert.True(window.Classed<TextBlock>("setupHint").IsEffectivelyVisible);
+        Assert.DoesNotContain(window.All<Button>(), button => button.Name == "SetupButton" && button.IsEffectivelyVisible);
+        await widget.StopAsync(CancellationToken.None);
+    });
+
     private static Button Button(Window window, string name) => window.All<Button>().Single(button => button.Name == name);
 
     private sealed class FakePluginFolder : IDisposable
