@@ -1,6 +1,7 @@
 # System-Landscape-Plugin
 
-A plugin for [Meerkat](https://github.com/dominique-boerner/meerkat) 2.x that shows the machines and cloud services
+A plugin for [Meerkat](https://github.com/dominique-boerner/meerkat) 2.x, from one code base for Linux and Windows,
+that shows the machines and cloud services
 of your own infrastructure and the Claude Code sessions and agents that work on them: a chip in the status bar, its
 alarms as cards, and a map drawn in Meerkat itself. The tab is called "Infrastruktur"; the assembly is
 `Meerkat.Plugins.SystemLandscape`, the id of the widget `system-landscape`.
@@ -8,8 +9,9 @@ alarms as cards, and a map drawn in Meerkat itself. The tab is called "Infrastru
 **It comes with the Laborkarte.** The plugin does not look at any machine itself. The looking is done by the
 Laborkarte ("Labor" = lab), a small Python service in the folder [`laborkarte/`](laborkarte/README.md) of this
 repository and of every release. It runs on your computer, watches what you describe in a file you write, and has a
-web page of its own. You can set it up with a button of the plugin or by hand, see
-[Set up the Laborkarte](#set-up-the-laborkarte).
+web page of its own. **The Laborkarte runs on Linux only.** There you can set it up with a button of the plugin or
+by hand; on Windows the plugin is a client alone: the Laborkarte runs on a Linux computer and the plugin is told its
+address. See [Set up the Laborkarte](#set-up-the-laborkarte).
 
 **The texts of the widget and of the Laborkarte are German.**
 
@@ -40,14 +42,16 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
     panel the zones stand below each other and the page scrolls.
 - **Header and action search:** whether all is well and how many helpers Claude has, and a button that opens the
   web page of the Laborkarte.
-- **Setup:** where no Laborkarte runs on this computer yet, the page and the settings offer to set up the one that
-  came with the plugin.
+- **Setup:** on Linux, where no Laborkarte runs on this computer yet, the page and the settings offer to set up the
+  one that came with the plugin. Where the setup cannot work (Windows), they say so instead, and that the Laborkarte
+  has to run on a Linux computer and its address goes into the settings.
 - **Settings:** address, optional access key, and how often to ask.
 
 ## What it can change, send and store
 
 - **In normal use it changes nothing** on any machine or on the service: it only reads.
-- **One button changes your computer: "Laborkarte einrichten".** It is offered only on Linux, only while nothing
+- **One button changes your computer: "Laborkarte einrichten".** On Windows and every system but Linux there is no
+  such button, and the plugin starts no program at all. On Linux it is offered only while nothing
   answers at the address of the settings, and only if that address is the one the setup serves (`http`, `127.0.0.1`
   or `localhost`, port 8790 or the `port` of `~/.config/laborkarte/config.json`). It first says what will happen and
   runs only after "Jetzt einrichten". It then runs
@@ -79,12 +83,15 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
 ## Requirements
 
 - **Meerkat 2.0.0 or later** (widget contracts 2.x); an earlier Meerkat does not load this plugin.
-- **Linux only, as far as it was tried.** The widget has nothing meant for Linux alone, but it was never built into
-  or run in Meerkat on Windows. The Laborkarte needs Linux.
-- For the Laborkarte: Linux, Python 3.9 or newer, a systemd user session, and what
-  [its README](laborkarte/README.md#requirements) names.
+- **Linux or Windows**, from one code base and one assembly; where the systems differ, the plugin asks the system at
+  run time. The widget, the map and the settings are the same on both. The automated tests run on both and are green
+  there, see [What is tested and what is not](#what-is-tested-and-what-is-not). It was not yet loaded by Meerkat on
+  Windows, and the file that tells Meerkat about the plugin (`Platforms`) names Linux only until it was.
+- **The Laborkarte needs Linux**: Linux, Python 3.9 or newer, a systemd user session, and what
+  [its README](laborkarte/README.md#requirements) names. It reads `/proc` and is checked over `ssh` and `bash`. On
+  Windows the plugin is a client alone: it reads a Laborkarte on a Linux computer, at the address you set.
 - The .NET 10 SDK, to build it yourself.
-- For an access key only: a secret store that works, on Linux a keyring that offers the Secret Service.
+- For an access key only: a secret store of Meerkat that works (on Linux a keyring that offers the Secret Service).
 
 ## Build
 
@@ -96,13 +103,14 @@ cd meerkat-plugin-system-landscape
 dotnet test Meerkat.Plugins.SystemLandscape.slnx -c Release
 ```
 
-To build against a source tree of Meerkat instead, give `-p:MeerkatSource=/full/path/to/meerkat`, or put a file
+To build against a source tree of Meerkat instead, give `-p:MeerkatSource=/full/path/to/meerkat` (on Windows
+`-p:MeerkatSource=C:\full\path\to\meerkat`), or put a file
 `Local.props` next to this README (kept out of git):
 
 ```xml
 <Project>
   <PropertyGroup>
-    <MeerkatSource>/full/path/to/meerkat</MeerkatSource>
+    <MeerkatSource>/full/path/to/meerkat</MeerkatSource>   <!-- on Windows C:\full\path\to\meerkat -->
   </PropertyGroup>
 </Project>
 ```
@@ -114,7 +122,8 @@ With a source whose contracts are newer than 2.0 the plugin only loads in a Meer
 
 **From a release:** unpack `Meerkat.Plugins.SystemLandscape.zip` into a folder named
 `Meerkat.Plugins.SystemLandscape` in the plugins folder of Meerkat (on Linux
-`~/.local/share/Meerkat/plugins`, below `$XDG_DATA_HOME` where that is set), then restart Meerkat. The folder holds
+`~/.local/share/Meerkat/plugins`, below `$XDG_DATA_HOME` where that is set; on Windows
+`%LocalAppData%\Meerkat\plugins`), then restart Meerkat. The folder holds
 the assembly and the folder `laborkarte/`.
 
 **From source:** quit Meerkat (its tray menu), run in the folder of this repository, and start Meerkat again:
@@ -123,7 +132,8 @@ the assembly and the folder `laborkarte/`.
 dotnet build Meerkat.Plugins.SystemLandscape/Meerkat.Plugins.SystemLandscape.csproj -c Release -t:InstallPlugin
 ```
 
-This replaces the folder `Meerkat.Plugins.SystemLandscape` in the plugins folder, or below `-p:PluginsDirectory=…`.
+This replaces the folder `Meerkat.Plugins.SystemLandscape` in the plugins folder (on Windows the one below
+`%LocalAppData%`), or below `-p:PluginsDirectory=…`.
 
 **No approval step.** Meerkat loads plugins from that folder **without asking**. A plugin runs inside Meerkat
 with all your rights, and Meerkat's secret store does not separate plugins from each other. Read the code, or
@@ -131,12 +141,18 @@ trust whoever you got it from.
 
 ## Set up the Laborkarte
 
-**With the button:** open the tab "Infrastruktur" or its settings. While no Laborkarte answers, press
+**On Windows** there is no button and no script to run: the Laborkarte needs Linux. Run it on a Linux computer
+(with the steps below), and in the settings of the plugin set the address of that computer, such as
+`http://<computer>:8790/`, and its access key. The page and the settings say this where nothing answers. The Laborkarte
+listens on its own computer only unless its configuration says otherwise; how to open it to the network, and what the
+access key is for, is in [its README](laborkarte/README.md).
+
+**With the button (Linux):** open the tab "Infrastruktur" or its settings. While no Laborkarte answers, press
 "Laborkarte einrichten", read what will happen and confirm. The plugin shows how it ended and, if it failed, what
 the script said went wrong. A newer version of the plugin does not update an installed Laborkarte by itself: run the
 command below again.
 
-**By hand**, from a clone of this repository or from the folder of the installed plugin:
+**By hand** (Linux), from a clone of this repository or from the folder of the installed plugin:
 
 ```sh
 bash laborkarte/deploy/install.sh
@@ -148,8 +164,8 @@ privacy notes are in [laborkarte/README.md](laborkarte/README.md). Just to look 
 
 ## Remove
 
-Remove the plugin in Meerkat, or quit Meerkat and delete its folder. **The Laborkarte stays and keeps running**
-until you remove it too:
+Remove the plugin in Meerkat, or quit Meerkat and delete its folder. On Linux, **a Laborkarte set up from the plugin
+stays and keeps running** until you remove it too:
 
 ```sh
 bash ~/.local/opt/laborkarte/deploy/uninstall.sh
@@ -221,8 +237,16 @@ answers hold the names and titles of your own setup: keep them out of the reposi
 
 **Automated tests** run without a display and reach no machine. The Laborkarte, the settings, the secret store,
 the clock and the setup script are stand-ins; two tests of the HTTP client talk to a socket of their own on the
-loopback address, and two tests run small scripts of their own through `bash`. The Laborkarte has tests of its own
-in `laborkarte/tests`.
+loopback address. The tests of the process that runs the setup start a small program of their own
+(`tests/Meerkat.Plugins.SystemLandscape.TestTool`), which is the same on Linux and Windows and is built with them;
+one more test runs a small script through the real `bash` and is skipped, and said to be, where there is no Linux.
+The Laborkarte has tests of its own in `laborkarte/tests`, which were not run on Windows.
+
+**On Windows** (Windows 11) the automated tests of the plugin were run with the .NET 10 SDK, against the package of
+the contracts, and passed. Against a source tree of Meerkat with newer contracts only the test
+`Contracts_AreTheFirstOfTheirMajorVersion` fails, as it should (see [Build](#build)). Only the tests were run
+there: the plugin was not yet loaded by Meerkat on Windows, nothing was set up, no Laborkarte was read from, and
+no access key was stored.
 
 **Loaded by Meerkat:** the zip of version 1.0.0, built with the steps of the release workflow and unpacked by
 Meerkat's own installer, was loaded by Meerkat built from the tags `v2.0.0` and `v2.4.1` on a virtual X server (Xvfb
@@ -234,7 +258,8 @@ systemd: `systemctl` was a small stand-in, so this does not show how the scripts
 Wayland). The setup button has not been used there, as a Laborkarte of the author's own already runs.
 
 **Not tried:** a light theme, a small panel by eye (tests only), an access key with a real keyring, other Linux
-desktops, and Windows.
+desktops, and everything of Windows but the automated tests: Meerkat loading the plugin there, the secret store, and
+opening the page in the browser.
 
 **Known limit:** with many zones, a second site and many helpers the map needs more height, and is drawn down to
 0.7 times its natural size.
