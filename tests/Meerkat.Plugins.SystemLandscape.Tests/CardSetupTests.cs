@@ -268,21 +268,9 @@ public class CardSetupTests
     }
 
     [Fact]
-    public async Task Bash_RunsTheScript_WithoutInput_AndKeepsItsLastLines()
+    public async Task Runner_RunsTheProgram_WithoutInput_AndKeepsItsLastLines()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
-        using var plugin = new FakePluginFolder("""
-            for i in $(seq 1 20); do echo "line $i"; done
-            if read -r answer; then echo "somebody answered"; else echo "nobody to ask"; fi
-            echo "on the other channel" >&2
-            exit 7
-            """);
-
-        var result = await new BashCardInstaller(plugin.Path, isLinux: true).RunAsync();
+        var result = await ProcessCapture.RunAsync(TestTool.Start("script"), TimeSpan.FromMinutes(2));
 
         Assert.Equal(7, result.ExitCode);
         Assert.False(result.Succeeded);
@@ -294,24 +282,44 @@ public class CardSetupTests
     }
 
     [Fact]
-    public async Task Bash_DoesNotWaitForeverForTheScript_OrForWhatItLeftRunning()
+    public async Task Runner_DoesNotWaitForeverForTheProgram_OrForWhatItLeftRunning()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
-        using var hanging = new FakePluginFolder("echo started\nsleep 60");
-        var aborted = await new BashCardInstaller(hanging.Path, isLinux: true, TimeSpan.FromSeconds(1)).RunAsync();
+        var aborted = await ProcessCapture.RunAsync(TestTool.Start("hang"), TimeSpan.FromSeconds(1));
         Assert.Null(aborted.ExitCode);
         Assert.Contains("Abgebrochen", aborted.Errors, StringComparison.Ordinal);
         Assert.Equal("started", aborted.Output);
 
-        using var leaving = new FakePluginFolder("sleep 5 &\necho left something behind");
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var done = await new BashCardInstaller(leaving.Path, isLinux: true).RunAsync();
+        var done = await ProcessCapture.RunAsync(TestTool.Start("leave"), TimeSpan.FromMinutes(2));
         Assert.True(done.Succeeded);
+        Assert.Equal("left something behind", done.Output);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), $"took {watch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task Runner_SaysSoWhenTheProgramCannotBeStarted()
+    {
+        var result = await ProcessCapture.RunAsync(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "no-such-program")), TimeSpan.FromMinutes(2));
+
+        Assert.Null(result.ExitCode);
+        Assert.Contains("konnte nicht gestartet werden", result.Output, StringComparison.Ordinal);
+    }
+
+    // The real bash, only where there is one to rely on: a Linux system. Elsewhere the setup is not offered at all.
+    [LinuxFact]
+    public async Task Bash_RunsTheScript_WithoutInput()
+    {
+        using var plugin = new FakePluginFolder("""
+            if read -r answer; then echo "somebody answered"; else echo "nobody to ask"; fi
+            echo "on the other channel" >&2
+            exit 7
+            """);
+
+        var result = await new BashCardInstaller(plugin.Path, isLinux: true).RunAsync();
+
+        Assert.Equal(7, result.ExitCode);
+        Assert.Equal("nobody to ask", result.Output);
+        Assert.Equal("on the other channel", result.Errors);
     }
 
     private static Button Button(Window window, string name) => window.All<Button>().Single(button => button.Name == name);

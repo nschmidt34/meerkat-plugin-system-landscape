@@ -33,8 +33,7 @@ public interface ICardInstaller
 /// </summary>
 public sealed class BashCardInstaller : ICardInstaller
 {
-    internal const int KeptLines = 12;
-    private const int KeptLineLength = 300;
+    internal const int KeptLines = ProcessCapture.KeptLines;
 
     private const int DefaultPort = 8790;
     private const int MaxConfigBytes = 64 * 1024;
@@ -85,28 +84,31 @@ public sealed class BashCardInstaller : ICardInstaller
     public static BashCardInstaller OfThisPlugin() =>
         new(Path.GetDirectoryName(typeof(BashCardInstaller).Assembly.Location) ?? string.Empty, OperatingSystem.IsLinux());
 
-    public async Task<CardInstallResult> RunAsync()
-    {
-        if (Script is null)
-        {
-            return new CardInstallResult(null, "Das Einrichtungsskript fehlt.");
-        }
+    public Task<CardInstallResult> RunAsync() =>
+        Script is null
+            ? Task.FromResult(new CardInstallResult(null, "Das Einrichtungsskript fehlt."))
+            : ProcessCapture.RunAsync(new ProcessStartInfo("bash") { ArgumentList = { Script } }, _limit);
+}
 
+/// <summary>
+/// Runs one program to its end without a shell, without anything to read, and keeps the last lines it wrote. The
+/// same on every system: it starts what it is given, so that the tests can give it a stand-in program.
+/// </summary>
+internal static class ProcessCapture
+{
+    internal const int KeptLines = 12;
+    private const int KeptLineLength = 300;
+
+    public static async Task<CardInstallResult> RunAsync(ProcessStartInfo start, TimeSpan limit)
+    {
         var written = new LastLines();
         var complaints = new LastLines();
-        using var process = new Process
-        {
-            StartInfo = new ProcessStartInfo("bash")
-            {
-                ArgumentList = { Script },
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            },
-            EnableRaisingEvents = true,
-        };
+        start.RedirectStandardInput = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         process.Exited += (_, _) => exited.TrySetResult();
         process.OutputDataReceived += (_, e) => written.Add(e.Data);
@@ -117,7 +119,7 @@ public sealed class BashCardInstaller : ICardInstaller
         }
         catch (Win32Exception)
         {
-            return new CardInstallResult(null, "bash konnte nicht gestartet werden.");
+            return new CardInstallResult(null, $"{start.FileName} konnte nicht gestartet werden.");
         }
 
         process.StandardInput.Close();
@@ -125,7 +127,7 @@ public sealed class BashCardInstaller : ICardInstaller
         process.BeginErrorReadLine();
         try
         {
-            await exited.Task.WaitAsync(_limit).ConfigureAwait(false);
+            await exited.Task.WaitAsync(limit).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

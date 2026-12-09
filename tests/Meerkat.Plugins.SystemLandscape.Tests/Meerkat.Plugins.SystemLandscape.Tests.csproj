@@ -16,6 +16,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Meerkat.Plugins.SystemLandscape/Meerkat.Plugins.SystemLandscape.csproj" />
+    <!-- The stand-in program that the tests of the setup start instead of bash; built next to the tests. -->
+    <ProjectReference Include="../Meerkat.Plugins.SystemLandscape.TestTool/Meerkat.Plugins.SystemLandscape.TestTool.csproj" />
   </ItemGroup>
   <!-- The contracts once more, with their libraries: no Meerkat brings them to the tests. -->
   <ItemGroup Condition="'$(MeerkatSource)' == ''">
