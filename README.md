@@ -85,8 +85,8 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
 - **Meerkat 2.0.0 or later** (widget contracts 2.x); an earlier Meerkat does not load this plugin.
 - **Linux or Windows**, from one code base and one assembly; where the systems differ, the plugin asks the system at
   run time. The widget, the map and the settings are the same on both. The automated tests run on both and are green
-  there, see [What is tested and what is not](#what-is-tested-and-what-is-not). It was not yet loaded by Meerkat on
-  Windows, and the file that tells Meerkat about the plugin (`Platforms`) names Linux only until it was.
+  there, see [What is tested and what is not](#what-is-tested-and-what-is-not). Meerkat 2.7.0 on
+  Windows has loaded it and shown its tab, and the file that tells Meerkat about the plugin (`Platforms`) names both systems.
 - **The Laborkarte needs Linux**: Linux, Python 3.9 or newer, a systemd user session, and what
   [its README](laborkarte/README.md#requirements) names. It reads `/proc` and is checked over `ssh` and `bash`. On
   Windows the plugin is a client alone: it reads a Laborkarte on a Linux computer, at the address you set.
@@ -245,7 +245,8 @@ The Laborkarte has tests of its own in `laborkarte/tests`, which were not run on
 **On Windows** (Windows 11) the automated tests of the plugin were run with the .NET 10 SDK, against the package of
 the contracts, and passed. Against a source tree of Meerkat with newer contracts only the test
 `Contracts_AreTheFirstOfTheirMajorVersion` fails, as it should (see [Build](#build)). Only the tests were run
-there: the plugin was not yet loaded by Meerkat on Windows, nothing was set up, no Laborkarte was read from, and
+there: Meerkat 2.7.0 on Windows loaded the plugin, as it was before this change, listed it as active and showed its tab and its
+chip in the bar ("not reachable", as no Laborkarte answered there); nothing was set up, no Laborkarte was read from, and
 no access key was stored.
 
 **Loaded by Meerkat:** the zip of version 1.0.0, built with the steps of the release workflow and unpacked by
