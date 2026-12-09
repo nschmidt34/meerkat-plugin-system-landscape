@@ -101,7 +101,7 @@ def parse_tasklist(text):
 
 
 def wants_extra(components):
-    return any((c.get("check") or {}).get("type") in ("process", "docker") for c in components)
+    return any((c.get("check") or {}).get("type") in ("process", "docker", "self") for c in components)
 
 
 # ---------------------------------------------------------------- Aufrufe von Windows

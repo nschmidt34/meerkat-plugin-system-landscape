@@ -151,6 +151,22 @@ class WindowsMeasurementTests(unittest.TestCase):
         self.assertTrue(winstats.wants_extra(comps))
         self.assertFalse(winstats.wants_extra([comps[3]]))
 
+    def test_self_check_is_up_on_the_local_node_only(self):
+        comps = [{"id": "nb.self", "check": {"type": "self"}}]
+        local = HostMonitor("nb", {"probe": {"type": "local"}, "components": comps}, mock.Mock(), {})
+        remote = HostMonitor("vm", {"probe": {"type": "ssh", "alias": "demo"}, "components": comps}, mock.Mock(), {})
+        self.assertEqual(local.comp_states({}, {}, {}, True)[0], {"nb.self": "up"})
+        self.assertEqual(remote.comp_states({}, {}, {}, True)[0], {})
+        self.assertTrue(winstats.wants_extra(comps))
+
+    def test_start_topology_uses_no_check_that_only_one_system_has_for_the_card_itself(self):
+        import json
+        for name in ("topology.json", "topology.example.json"):
+            with open(os.path.join(ROOT, "config", name), encoding="utf-8") as f:
+                topo = json.load(f)
+            own = [c for n in topo["nodes"] for c in n.get("components", []) if c["id"] == "nb.laborkarte"]
+            self.assertEqual([c["check"] for c in own], [{"type": "self"}], name)
+
     def test_on_windows_the_local_node_uses_the_windows_measurement_and_ssh_shares_no_connection(self):
         with mock.patch.object(sys, "platform", "win32"):
             local = self.monitor()
@@ -194,6 +210,21 @@ Aktive Verbindungen
   TCP    127.0.0.1:18790        0.0.0.0:0              LISTENING       999
   UDP    0.0.0.0:8790           *:*                                    555
 """
+
+
+class ScriptFileTests(unittest.TestCase):
+    def test_powershell_scripts_start_with_a_byte_order_mark(self):
+        # Windows PowerShell 5.1 reads a script without one as ANSI and garbles the umlauts of the messages.
+        folder = os.path.join(ROOT, "deploy")
+        scripts = [n for n in os.listdir(folder) if n.endswith(".ps1")]
+        self.assertTrue({"install.ps1", "uninstall.ps1", "common.ps1", "laborkarte-kiosk.ps1"} <= set(scripts))
+        for name in scripts:
+            with open(os.path.join(folder, name), "rb") as f:
+                self.assertEqual(f.read(3), b"\xef\xbb\xbf", name)
+            with open(os.path.join(folder, name), encoding="utf-8-sig") as f:
+                text = f.read()
+            # PowerShell 5.1 takes typographic quotes for quotes of its own: they end a string in the middle.
+            self.assertEqual([c for c in text if c in "\u201e\u201c\u201d\u2018\u2019\u201a"], [], name)
 
 
 class PortTests(unittest.TestCase):

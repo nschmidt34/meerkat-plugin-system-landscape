@@ -80,7 +80,7 @@ class HostMonitor(threading.Thread):
     def _ssh_opts(self):
         rt = runtime_dir()
         opts = ["-oBatchMode=yes", "-oConnectTimeout=3"]
-        if sys.platform != "win32":      # OpenSSH fuer Windows teilt Verbindungen nicht: dort meldet sich jede Abfrage neu an
+        if sys.platform != "win32":      # unter Windows ohne gemeinsame Verbindung (nicht ausprobiert): jede Abfrage meldet sich neu an
             opts += ["-oControlMaster=auto", f"-oControlPath={rt}/lk-%C", "-oControlPersist=300"]
         if not self.probe.get("proxy"):
             opts.append("-oProxyCommand=none")
@@ -193,7 +193,9 @@ class HostMonitor(threading.Thread):
         for c in self.node.get("components", []):
             ch = c.get("check") or {}
             t, cid = ch.get("type"), c["id"]
-            if t in ("systemd", "systemd-user", "process"):
+            if t == "self" and self.probe.get("type") == "local":
+                out[cid] = "up"            # die Karte selbst: laeuft, solange sie Messwerte liefert (auf jedem System gleich)
+            elif t in ("systemd", "systemd-user", "process"):
                 if cid in chk:
                     out[cid] = "up" if chk[cid] == "active" else ("down" if chk[cid] in ("inactive", "failed", "activating", "deactivating") else "unknown")
             elif t == "docker" and have_extra:

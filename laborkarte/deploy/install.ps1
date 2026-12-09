@@ -20,7 +20,7 @@ if ($args.Count -gt 0) {
 
 # ---------------------------------------------------------------- 1. pruefen, ohne etwas zu aendern
 if ([Environment]::OSVersion.Platform -ne 'Win32NT') { Die $E_PREREQ 'Dieses Skript läuft nur unter Windows (unter Linux: deploy/install.sh).' }
-foreach ($f in 'laborkarte.py', 'lk\main.py', 'web\index.html', 'config\topology.json', 'deploy\common.ps1', 'deploy\uninstall.ps1', 'deploy\portcheck.py') {
+foreach ($f in 'laborkarte.py', 'lk\main.py', 'web\index.html', 'config\topology.json', 'deploy\common.ps1', 'deploy\uninstall.ps1', 'deploy\portcheck.py', 'deploy\laborkarte-kiosk.ps1') {
     if (-not (Test-Path -LiteralPath (Join-Path $Src $f))) { Die $E_PREREQ "Paket unvollständig, es fehlt $(Join-Path $Src $f)" }
 }
 
@@ -120,6 +120,16 @@ if ($OwnTopo -eq '0' -and -not (Test-Path -LiteralPath $Topo)) {
     Say "Start-Topologie angelegt: $Topo"
 }
 
+# Vollbild-Anzeige: ein Eintrag im Startmenue des Benutzers (Gegenstueck zu laborkarte-kiosk unter Linux).
+$shell = New-Object -ComObject WScript.Shell
+$link = $shell.CreateShortcut($Shortcut)
+$link.TargetPath = (Get-Process -Id $PID).Path
+$link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $Dst 'deploy\laborkarte-kiosk.ps1')`""
+$link.WorkingDirectory = $env:SystemRoot
+$link.WindowStyle = 7
+$link.Description = "$Mark`: Laborkarte im Vollbild"
+$link.Save()
+
 # Start bei der Anmeldung, ohne Administratorrechte, nur fuer diesen Benutzer. Neustart nach einem Absturz.
 $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute $Pyw -Argument "-I `"$(Join-Path $Dst 'laborkarte.py')`"" -WorkingDirectory $env:SystemRoot
@@ -146,5 +156,6 @@ if ($answers -ne 0) {
 
 Say "Laborkarte läuft: http://127.0.0.1:$Port/"
 Say "Eigene Rechner eintragen: $Topo  (Anleitung: $(Join-Path $Dst 'README.md')), danach: schtasks /End /TN $TaskName  und  schtasks /Run /TN $TaskName"
+Say "Vollbild-Anzeige: Startmenü, Eintrag 'Laborkarte Vollbild'"
 Say "Entfernen: powershell -NoProfile -ExecutionPolicy Bypass -File $(Join-Path $Dst 'deploy\uninstall.ps1')"
 exit 0

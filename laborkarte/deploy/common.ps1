@@ -7,6 +7,8 @@ $Dst = Join-Path $env:LOCALAPPDATA $Name
 $ConfDir = Join-Path $env:APPDATA $Name
 $LogDir = Join-Path $env:LOCALAPPDATA "$Name-log"
 $TaskName = $Name
+$Shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Laborkarte Vollbild.lnk'
+$KioskProfile = Join-Path $env:LOCALAPPDATA "$Name-kiosk"
 
 $E_OTHER = 1; $E_USAGE = 2; $E_FOREIGN = 3; $E_PORT = 4; $E_PREREQ = 5; $E_START = 6; $E_CONFIG = 7
 
@@ -34,6 +36,10 @@ function Test-Ours([string]$File) {
     return ((Get-Content -LiteralPath $File -Raw -ErrorAction SilentlyContinue) -like "*$Mark*")
 }
 
+function Get-ShortcutDescription([string]$File) {
+    (New-Object -ComObject WScript.Shell).CreateShortcut($File).Description
+}
+
 # Bricht ab, wenn irgendwo unter unserem Namen etwas liegt, das nicht aus diesem Paket stammt. Aendert nichts.
 function Assert-NotForeign {
     $item = Get-Item -LiteralPath $Dst -Force -ErrorAction SilentlyContinue
@@ -43,6 +49,9 @@ function Assert-NotForeign {
         if ($link -or -not $item.PSIsContainer -or ($filled -and -not (Test-Ours (Join-Path $Dst ".$Mark")))) {
             Die $E_FOREIGN "In $Dst liegt bereits etwas, das nicht von diesem Paket stammt.", 'Es wurde nichts geändert.'
         }
+    }
+    if ((Test-Path -LiteralPath $Shortcut) -and ("$(Get-ShortcutDescription $Shortcut)" -notlike "*$Mark*")) {
+        Die $E_FOREIGN "$Shortcut stammt nicht von diesem Paket.", 'Es wurde nichts geändert.'
     }
     if (Test-Scheduler) {
         $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue

@@ -50,11 +50,18 @@ Then open <http://127.0.0.1:8790/>. The script asks nothing and can be run again
 | Service | systemd user service `laborkarte`, port 8790, this computer only | Task Scheduler task `laborkarte` for your user, started at logon, port 8790, this computer only |
 | Your setup | `~/.config/laborkarte/` | `%APPDATA%\laborkarte\` |
 | Messages of the service | `journalctl --user -u laborkarte` | `%LOCALAPPDATA%\laborkarte-log\laborkarte.log` (rewritten at every start) |
-| Full screen | `laborkarte-kiosk` in `~/.local/bin` | not offered |
+| Full screen | `laborkarte-kiosk` in `~/.local/bin` | Start menu entry "Laborkarte Vollbild" (runs `deploy\laborkarte-kiosk.ps1`) |
 
 Your setup is a start topology that is created if there is none, and never overwritten. The service runs while you are
 logged in. To keep it running after logout on Linux: `loginctl enable-linger`. On Windows the task starts at logon and runs
 without a window (`pythonw.exe` of the Python it was installed with); it is restarted after a crash.
+
+Full screen: `laborkarte-kiosk [address]` (Windows: the Start menu entry, or `deploy\laborkarte-kiosk.ps1 [address]` with
+`powershell -NoProfile -ExecutionPolicy Bypass -File`) opens `?kiosk=1` of the address, default `http://127.0.0.1:8790/`, in
+the app window of Chrome or Chromium, else Firefox kiosk mode (Linux), or of Edge, else Chrome, else Firefox (Windows). The
+Windows script finds the browser through its entry in the registry or its usual folder. It downloads
+nothing; the browser profile it uses is `~/.cache/laborkarte-kiosk` (Windows: `%LOCALAPPDATA%\laborkarte-kiosk`) and goes
+with the uninstall.
 
 On Windows the key file of the LAN mode (`key` in the folder of your setup) is protected only by the permissions of your
 user profile; Linux sets it readable for you alone.
@@ -88,8 +95,8 @@ Without systemd (or on Windows without installing) you can simply run `python3 l
 
 ### 1. Let this computer log in to the other machine without a password
 
-(On Windows use the same commands in PowerShell with the OpenSSH client; your `~` is `C:\Users\<you>`. Windows does not
-share one SSH connection between the checks, so each check logs in anew.)
+(On Windows use the same commands in PowerShell with the OpenSSH client; your `~` is `C:\Users\<you>`. On Windows the options that share one SSH connection between the checks are left out, so each check logs in
+anew; whether OpenSSH for Windows would accept them has not been tried.)
 
 Use a separate key and, if possible, a separate user without administrator rights on the other machine: the key has no
 passphrase because the service has to use it unattended. Replace `user` and `192.0.2.20` with your values.
@@ -245,12 +252,14 @@ can be moved (remembered in the browser).
 SSH uses key authentication in batch mode; connect once by hand first so the host key is known.
 
 **Components** of a node: `id` (letters, digits, `_ . -`), `label`, `note`, `check` (`type`: `systemd`,
-`systemd-user`, `process`, `docker`, `timer`, `none`, plus `name`), `match` (patterns in commands), `probe` (`url`,
+`systemd-user`, `process`, `docker`, `timer`, `self`, `none`, plus `name`), `match` (patterns in commands), `probe` (`url`,
 `expect`), `optional`, `group`, `pl` (plain name), `sg` (group in the simple view; `Dienste` and `Bauteile` are not
 shown as groups on the card), `backup` (show the last run next to the group), `link`.
 
-On a Windows computer the `local` node can check `process` (by program name, with or without `.exe`) and `docker`; `systemd`,
-`systemd-user` and `timer` checks show no state there (the start topology has one such component, `nb.laborkarte`).
+`self` is the Laborkarte itself: the component is up while the card delivers values for its own computer (a `local`
+probe), on every system alike; the start topology uses it for `nb.laborkarte`. On a Windows computer the `local` node can
+also check `process` (by program name, with or without `.exe`) and `docker`; `systemd`, `systemd-user` and `timer`
+checks show no state there.
 
 ## Configuration file
 

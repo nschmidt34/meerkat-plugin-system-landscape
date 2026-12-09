@@ -30,7 +30,7 @@ if ($Here.TrimEnd('\').StartsWith($Dst.TrimEnd('\'), [StringComparison]::Ordinal
 
 if (-not (Test-Scheduler)) { Die $E_PREREQ 'Die Aufgabenplanung von Windows ist nicht erreichbar (Get-ScheduledTask fehlt).', 'Es wurde nichts geändert.' }
 $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-if (-not (Test-Path -LiteralPath $Dst) -and -not $task) {
+if (-not (Test-Path -LiteralPath $Dst) -and -not $task -and -not (Test-Path -LiteralPath $Shortcut)) {
     Say 'Die Laborkarte ist nicht installiert. Nichts zu tun.'
     exit 0
 }
@@ -38,6 +38,8 @@ Assert-NotForeign
 
 Stop-Card
 if ($task) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
+Remove-Item -LiteralPath $Shortcut -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $KioskProfile -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $LogDir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) "$Name-run") -Recurse -Force -ErrorAction SilentlyContinue
 if (Test-Path -LiteralPath $Dst) { Remove-Item -LiteralPath $Dst -Recurse -Force }

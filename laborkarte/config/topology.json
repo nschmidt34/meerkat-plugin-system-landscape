@@ -105,8 +105,7 @@
      "label": "Laborkarte",
      "note": "diese Seite",
      "check": {
-      "type": "systemd-user",
-      "name": "laborkarte.service"
+      "type": "self"
      },
      "pl": "Diese Karte",
      "sg": "Dienste",
