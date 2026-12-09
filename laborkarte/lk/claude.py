@@ -10,6 +10,7 @@ import time
 from collections import deque
 from datetime import datetime
 
+from .paths import expand
 from .util import clean, redact, short
 
 SESSION_ACTIVE_S = 30 * 60      # Sitzung gilt 30 min nach der letzten Zeile als sichtbar
@@ -37,7 +38,7 @@ def split_name(desc, meta_name=None):
 
 def read_meta(path):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8-sig") as f:
             m = json.load(f)
         return m if isinstance(m, dict) else {}
     except Exception:
@@ -146,7 +147,7 @@ class ClaudeWatcher(threading.Thread):
     def __init__(self, topo, bus, cfg):
         super().__init__(daemon=True, name="claude-watch")
         self.topo, self.bus = topo, bus
-        self.root = os.path.expanduser(cfg.get("claude_projects", "~/.claude/projects"))
+        self.root = expand(cfg.get("claude_projects", "~/.claude/projects"))
         self.lock = threading.RLock()
         self.jobs = {}
         self.files = {}       # pfad -> {off, ino, buf, job}
@@ -224,7 +225,8 @@ class ClaudeWatcher(threading.Thread):
 
     def discover(self):
         now = time.time()
-        paths = glob.glob(self.root + "/*/*.jsonl") + glob.glob(self.root + "/*/*/subagents/agent-*.jsonl")
+        base = glob.escape(self.root)
+        paths = glob.glob(os.path.join(base, "*", "*.jsonl")) + glob.glob(os.path.join(base, "*", "*", "subagents", "agent-*.jsonl"))
         for p in paths:
             if p in self.files:
                 continue
@@ -232,7 +234,7 @@ class ClaudeWatcher(threading.Thread):
                 st = os.stat(p)
             except OSError:
                 continue
-            is_agent = "/subagents/" in p
+            is_agent = os.sep + "subagents" + os.sep in p
             if now - st.st_mtime > (AGENT_ACTIVE_S if is_agent else SESSION_ACTIVE_S):
                 continue
             self.track(p, st, is_agent)
@@ -307,7 +309,7 @@ class ClaudeWatcher(threading.Thread):
                     if job.finished and st.st_mtime > ms.st_mtime + 5:
                         job.finished = False        # fortgesetzt: schreibt wieder, nachdem er fertig war
                     elif ms.st_mtime >= st.st_mtime - 5 and not job.finished:
-                        with open(meta) as mf:
+                        with open(meta, encoding="utf-8-sig") as mf:
                             fin = json.load(mf).get("finished")
                         if fin:
                             job.finished = True

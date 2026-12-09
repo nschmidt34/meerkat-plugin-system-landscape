@@ -10,6 +10,7 @@ from . import __version__
 from .bus import Bus
 from .claude import ClaudeWatcher
 from .hosts import HostMonitor
+from .paths import default_config, default_key, expand, log_file, user_topology
 from .probes import ProbeRunner
 from .server import App, serve
 from .state import State
@@ -20,34 +21,34 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DEFAULTS = {"port": 8790, "bind": "127.0.0.1", "claude_projects": "~/.claude/projects", "allowed_hosts": [],
             "ssh_agent": "", "sources": {}, "printer_status_file": ""}
-USER_TOPOLOGY = "~/.config/laborkarte/topology.json"
 
 
 def load_cfg(path):
     cfg = dict(DEFAULTS)
-    p = os.path.expanduser(path)
+    p = expand(path)
     if os.path.exists(p):
-        with open(p, encoding="utf-8") as f:
+        with open(p, encoding="utf-8-sig") as f:         # -sig: der Windows-Editor schreibt manchmal eine Bytefolge am Anfang
             cfg.update(json.load(f))
     return cfg
 
 
 def topology_path(explicit):
-    """Eigene Datei, sonst ~/.config/laborkarte/topology.json, sonst die mitgelieferte Grundausstattung."""
+    """Eigene Datei, sonst topology.json im Einrichtungsordner (siehe paths.py), sonst die mitgelieferte Grundausstattung."""
     if explicit:
-        return os.path.expanduser(explicit)
-    own = os.path.expanduser(USER_TOPOLOGY)
+        return expand(explicit)
+    own = user_topology()
     return own if os.path.exists(own) else os.path.join(HERE, "config", "topology.json")
 
 
 def ensure_key(path):
-    p = os.path.expanduser(path)
+    p = expand(path)
     if os.path.exists(p):
-        return open(p).read().strip()
+        with open(p, encoding="utf-8") as f:
+            return f.read().strip()
     os.makedirs(os.path.dirname(p), exist_ok=True)
     k = secrets.token_urlsafe(24)
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(k + "\n")
     return k
 
@@ -72,9 +73,18 @@ def check(a):
     print(f"listen={bind} {port} {1 if cfg.get('topology') else 0}")
 
 
+def log_without_console():
+    """Ohne Konsole (pythonw unter Windows) gibt es weder stdout noch stderr: Meldungen und Fehler kommen in eine Datei."""
+    path = log_file()
+    if path and (sys.stdout is None or sys.stderr is None):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        sys.stdout = sys.stderr = open(path, "w", buffering=1, encoding="utf-8", errors="replace")
+
+
 def main():
+    log_without_console()
     ap = argparse.ArgumentParser(prog="laborkarte")
-    ap.add_argument("--config", default="~/.config/laborkarte/config.json")
+    ap.add_argument("--config", default=default_config())
     ap.add_argument("--topology", default=None)
     ap.add_argument("--port", type=int)
     ap.add_argument("--lan", action="store_true", help="im LAN erreichbar (0.0.0.0, Zugriff nur mit Schluessel)")
@@ -102,15 +112,17 @@ def main():
     bus = Bus()
     state = State(topo, bus)
     claude = ClaudeWatcher(topo, bus, cfg)
-    cfg["_key"] = ensure_key(cfg.get("key_file", "~/.config/laborkarte/key")) if cfg["bind"] not in ("127.0.0.1", "localhost") else None
+    cfg["_key"] = ensure_key(cfg.get("key_file") or default_key()) if cfg["bind"] not in ("127.0.0.1", "localhost") else None
     for nid, n in topo.nodes.items():
         if n.get("probe", {}).get("type") in ("local", "ssh"):
             HostMonitor(nid, n, state, cfg).start()
     ProbeRunner(topo, state, cfg).start()
     claude.start()
     app = App(topo, state, bus, claude, cfg)
-    print(f"laborkarte {__version__}: http://{cfg['bind']}:{cfg['port']}/" + (f"  (Schluessel: siehe {cfg.get('key_file', '~/.config/laborkarte/key')})" if cfg["_key"] else ""), flush=True)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    print(f"laborkarte {__version__}: http://{cfg['bind']}:{cfg['port']}/" + (f"  (Schluessel: siehe {cfg.get('key_file') or default_key()})" if cfg["_key"] else ""), flush=True)
+    for name in ("SIGTERM", "SIGBREAK"):          # SIGBREAK nur unter Windows
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
     serve(app, cfg["bind"], cfg["port"])
 
 

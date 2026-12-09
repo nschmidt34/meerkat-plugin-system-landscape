@@ -5,6 +5,7 @@ import os
 import queue
 import secrets
 import socket
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import CookieError, SimpleCookie
@@ -218,8 +219,14 @@ def make_handler(app):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # Unter Windows erlaubt SO_REUSEADDR, einen Port zu teilen, an dem schon ein anderes Programm lauscht.
+    allow_reuse_address = os.name != "nt"
     address_family = socket.AF_INET
+
+    def handle_error(self, request, client_address):
+        # Ein Browser, der mitten in der Antwort schliesst, ist kein Fehler des Dienstes (unter Windows meldet das ConnectionResetError).
+        if not isinstance(sys.exc_info()[1], (ConnectionError, socket.timeout)):
+            super().handle_error(request, client_address)
 
 
 def serve(app, bind, port):

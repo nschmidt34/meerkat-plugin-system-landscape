@@ -92,10 +92,11 @@ class TopologyTests(unittest.TestCase):
         base = {"zones": [{"id": "z"}], "edges": [], "world": [1, 1], "nodes": [node]}
 
         def load(data):
-            with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-                json.dump(data, f)
-                f.flush()
-                return Topology(f.name)
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "topology.json")
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+                return Topology(path)
 
         load(base)
         for bad in ({**base, "home": "x"}, {**base, "nodes": [{**node, "components": [{"id": "a b"}]}]},
@@ -133,6 +134,7 @@ class HostParseTests(unittest.TestCase):
                   {"id": "x;reboot", "check": {"type": "systemd", "name": "a"}}, {"id": "x", "check": {"type": "timer", "name": "$(reboot)"}}):
             self.assertNotIn("reboot", build_extra([c]).replace("rm -rf /", "reboot"))
 
+    @unittest.skipIf(sys.platform == "win32", "das Skript ist fuer bash auf Linux-Rechnern")
     def test_timer_script_runs(self):
         script = build_extra([{"id": "t", "check": {"type": "timer", "name": "gibt-es-nicht"}}])
         out = subprocess.run(["bash", "-s"], input=script, capture_output=True, text=True, timeout=20).stdout
@@ -155,7 +157,7 @@ class ClaudeTests(unittest.TestCase):
                     {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ssh gpubox uptime", "description": "Laufzeit pruefen"}}]}},
                 {"type": "user", "timestamp": now, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "up 3 days"}]}},
             ]
-            with open(os.path.join(proj, "abcd1234.jsonl"), "w") as f:
+            with open(os.path.join(proj, "abcd1234.jsonl"), "w", encoding="utf-8") as f:
                 f.write("\n".join(json.dumps(x) for x in lines) + "\n")
             with open(os.path.join(sub, "agent-xyz.jsonl"), "w") as f:
                 f.write(json.dumps({"type": "user", "timestamp": now, "message": {"role": "user", "content": "Du heisst Otto"}}) + "\n")

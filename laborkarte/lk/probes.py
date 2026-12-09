@@ -1,15 +1,18 @@
 """Erreichbarkeitspruefungen: HTTPS (Latenz, Zertifikat), DNS, Ping, Drucker-Statusdatei sowie eigene Befehle
 ("sources" der Konfiguration) fuer Plattenbelegung und Testgeraete. Die Netzpruefungen senden keine Zugangsdaten."""
 import os
+import re
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 from http.client import HTTPSConnection
 from urllib.parse import urlparse
 
-from .util import runtime_dir
+from .paths import expand
+from .util import no_window, runtime_dir
 
 
 def https_probe(url, timeout=6):
@@ -48,12 +51,32 @@ def dns_probe(name):
         return {"ok": False, "error": type(e).__name__}
 
 
+def ping_argv(addr, platform=None):
+    """Ein Ping, eine Sekunde Wartezeit. Windows: -n Anzahl, -w Millisekunden; Linux: -c Anzahl, -W Sekunden."""
+    if (platform or sys.platform) == "win32":
+        return ["ping", "-n", "1", "-w", "1000", addr]
+    return ["ping", "-c1", "-W1", addr]
+
+
+_PING_TIME = re.compile(r"[=<]\s*(\d+(?:[.,]\d+)?)\s*ms", re.I)
+
+
+def parse_ping(returncode, text, platform=None):
+    """Antwortzeit in ms, None ohne Antwort. Windows meldet auch "Zielhost nicht erreichbar" mit Rueckgabewert 0, eine
+    echte Antwort erkennt man dort an "TTL=" (in jeder Sprache gleich); "<1ms" zaehlt als 0.5."""
+    win = (platform or sys.platform) == "win32"
+    if returncode != 0 or (win and "ttl=" not in text.lower()):
+        return None
+    m = _PING_TIME.search(text)
+    if not m:
+        return 0.0
+    return 0.5 if text[m.start()] == "<" else float(m.group(1).replace(",", "."))
+
+
 def ping_ms(addr):
     try:
-        r = subprocess.run(["ping", "-c1", "-W1", addr], capture_output=True, text=True, timeout=3)
-        if r.returncode == 0 and "time=" in r.stdout:
-            return float(r.stdout.split("time=")[1].split()[0])
-        return None if r.returncode else 0.0
+        r = subprocess.run(ping_argv(addr), capture_output=True, timeout=3, stdin=subprocess.DEVNULL, **no_window())
+        return parse_ping(r.returncode, r.stdout.decode("utf-8", "replace"))
     except Exception:
         return None
 
@@ -114,8 +137,8 @@ class ProbeRunner(threading.Thread):
             return None
         out = os.path.join(runtime_dir(), f"laborkarte.src.{os.getpid()}.{threading.get_ident()}")
         with open(out, "wb") as fo:
-            subprocess.run([os.path.expanduser(str(a)) for a in argv], stdout=fo, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=timeout)
-        with open(out, errors="replace") as f:
+            subprocess.run([os.path.expanduser(str(a)) for a in argv], stdout=fo, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=timeout, **no_window())
+        with open(out, encoding="utf-8", errors="replace") as f:
             return f.read()
 
     # --- Testgeraete ------------------------------------------------------------------------------------------
@@ -232,9 +255,9 @@ class ProbeRunner(threading.Thread):
 
     def node_printer(self, nid, n):
         # Eine Zeile, die ein eigenes Programm schreibt (Format siehe README), oder "aus" bzw. "fehler"
-        path = os.path.expanduser(self.cfg.get("printer_status_file") or "")
+        path = expand(self.cfg.get("printer_status_file") or "")
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8", errors="replace") as f:
                 raw = f.read().strip()
             age = time.time() - os.stat(path).st_mtime
         except OSError:

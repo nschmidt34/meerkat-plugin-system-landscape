@@ -1,6 +1,8 @@
 """Kleine Helfer: Schwaerzen von Geheimnissen, Kuerzen, privates Laufzeitverzeichnis."""
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import time
 
@@ -75,6 +77,11 @@ def runtime_dir():
     if _runtime is None:
         _runtime = os.environ.get("XDG_RUNTIME_DIR") or tempfile.mkdtemp(prefix="laborkarte-")
     return _runtime
+
+
+def no_window():
+    """Zusatzangaben fuer subprocess: unter Windows ohne aufblitzendes Konsolenfenster (der Dienst laeuft ohne Konsole)."""
+    return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
 
 
 def now():
