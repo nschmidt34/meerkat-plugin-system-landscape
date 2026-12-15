@@ -20,7 +20,6 @@ public sealed class CityView : UserControl
 
     public CityView()
     {
-        Foreground = (IBrush?)Application.Current?.FindResource("Overlay.Text");
         _city.Bind(CityControl.TopologyProperty, new Binding(nameof(InfrastructureViewModel.Topology)));
         _city.Bind(CityControl.SummaryProperty, new Binding(nameof(InfrastructureViewModel.Summary)));
         _city.Bind(CityControl.StateProperty, new Binding(nameof(InfrastructureViewModel.State)));
