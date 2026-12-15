@@ -528,8 +528,8 @@ function stepCamera(dt) {
     if (fx || fz) { const l = Math.hypot(fx, fz), c = Math.cos(goal.yaw), s = Math.sin(goal.yaw); goal.tx += (fx * c + fz * s) / l * sp * dt; goal.tz += (-fx * s + fz * c) / l * sp * dt; flight = null; }
     if (keys.KeyQ) goal.yaw -= dt * 1.4; if (keys.KeyE) goal.yaw += dt * 1.4;
     if (keys.PageUp) goal.pitch = clamp(goal.pitch + dt, .25, 1.5); if (keys.PageDown) goal.pitch = clamp(goal.pitch - dt, .25, 1.5);
-    if (fx || fz || keys.KeyQ || keys.KeyE || mouse.dragging) lastInput = performance.now();
-    if (cfg.spin && !mouse.dragging && performance.now() - lastInput > 2500) goal.yaw += dt * .14;
+    const nowMs = performance.now(); if (Object.keys(keys).length || mouse.dragging) lastInput = nowMs;       // nur Tasten und Ziehen zaehlen (Randscrollen im Vollbild nicht)
+    if (cfg.spin && nowMs - lastInput > 2500) goal.yaw += dt * .14;
     const [x0, z0, x1, z1] = city ? city.bounds : [0, 0, 400, 240]; goal.tx = clamp(goal.tx, x0 - 40, x1 + 40); goal.tz = clamp(goal.tz, z0 - 40, z1 + 40);
   } else if (!flight) {
     const fast = keys.ShiftLeft || keys.ShiftRight ? 3 : 1, sp = 26 * cfg.speed * free.speedMul * fast, fwd = new V3(-Math.sin(free.yaw) * Math.cos(free.pitch), Math.sin(free.pitch), -Math.cos(free.yaw) * Math.cos(free.pitch)), rgt = new V3(Math.cos(free.yaw), 0, -Math.sin(free.yaw));
@@ -581,7 +581,7 @@ function bindInput() {
     mouse.dragging = { sx: e.clientX, sy: e.clientY, btn: e.button, sel: pickAt(e.clientX, e.clientY) }; cv.setPointerCapture(e.pointerId);
   });
   cv.addEventListener('pointermove', e => {
-    mouse.inside = true;
+    mouse.inside = true; if (mouse.dragging && e.buttons === 0) mouse.dragging = null;      // verpasstes Loslassen darf die Drehung nicht blockieren
     if (locked) { const dx = clamp(e.movementX, -250, 250), dy = clamp(e.movementY, -250, 250), s = .0022 * cfg.sens * (cfg.invertY ? -1 : 1); free.yaw -= dx * .0022 * cfg.sens; free.pitch = clamp(free.pitch - dy * s, -1.55, 1.55); flight = null; return; }
     const dr = mouse.dragging, dx = e.clientX - mouse.x, dy = e.clientY - mouse.y; mouse.x = e.clientX; mouse.y = e.clientY;
     if (!dr) return; mouse.moved += Math.abs(dx) + Math.abs(dy);
@@ -684,7 +684,7 @@ function syncHud() {
   $q('#s-sens').value = cfg.sens; $q('#v-sens').textContent = '×' + (+cfg.sens).toFixed(2); $q('#s-speed').value = cfg.speed; $q('#v-speed').textContent = '×' + (+cfg.speed).toFixed(2);
   $q('#s-fov').value = cfg.fov; $q('#v-fov').textContent = cfg.fov + '°'; $q('#s-inv').checked = cfg.invertY; $q('#s-edge').checked = cfg.edge; $q('#s-lbl').checked = cfg.labels; $q('#s-shd').checked = cfg.shadows; $q('#s-orb').checked = cfg.spin;
   if (camera) { camera.fov = cfg.fov; camera.updateProjectionMatrix(); }
-  if (renderer && syncHud.sh !== cfg.shadows) { syncHud.sh = cfg.shadows; renderer.shadowMap.enabled = cfg.shadows; sun.castShadow = cfg.shadows; scene.traverse(o => { if (o.material) { const m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach(q => q.needsUpdate = true); } }); }
+  const shOn = cfg.shadows && autoLevel < 1; if (renderer && syncHud.sh !== shOn) { syncHud.sh = shOn; renderer.shadowMap.enabled = shOn; sun.castShadow = shOn; scene.traverse(o => { if (o.material) { const m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach(q => q.needsUpdate = true); } }); }
 }
 function bindHud() {
   const on = (s, ev, f) => $q(s).addEventListener(ev, f);
@@ -879,10 +879,20 @@ function stepWork(dt) {
 }
 
 /* ================================================================== Hauptschleife */
+// Laeuft die Ansicht auf einem langsamen Rechner (Software-Rendering, viel Last), wird sie von selbst leichter: erst ohne Schatten, dann mit weniger Pixeln.
+let autoLevel = 0, emaMs = 16, emaN = 0, pixelBase = 0;
+function autoQuality(raw) {
+  if (raw > .5) return;                                                       // Pause (anderer Tab) zaehlt nicht
+  emaMs = emaMs * .93 + raw * 1000 * .07; emaN++;
+  if (emaN < 90 || emaMs < 45 || autoLevel >= 3) return;
+  autoLevel++; emaN = 0; emaMs = 16;
+  if (autoLevel === 1) syncHud();
+  else { pixelBase = pixelBase || Math.min(devicePixelRatio || 1, 2); renderer.setPixelRatio(autoLevel === 2 ? Math.min(pixelBase, 1) : .7); resize(); }
+}
 let sun, hemi;
 function frame(ts) {
   raf = requestAnimationFrame(frame); if (!active || !city) return;
-  const t = ts / 1000, dt = Math.min(.05, t - lastT || .016); lastT = t; clock += dt;
+  const t = ts / 1000, raw = t - lastT || .016, dt = Math.min(.25, raw); lastT = t; clock += dt; autoQuality(raw);
   stepCamera(dt); stepFx(dt); stepLanes(dt); stepWork(dt);
   Object.values(city.nodes).forEach(o => {
     o.ctx.anims.forEach(a => a(clock, dt, o.rt)); o.flash = Math.max(0, o.flash - dt * 1.6);

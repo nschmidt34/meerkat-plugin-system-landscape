@@ -1,0 +1,12 @@
+{
+ "port": 8790,
+ "bind": "127.0.0.1",
+ "claude_projects": "~/.claude/projects",
+ "allowed_hosts": [],
+ "ssh_agent": "",
+ "printer_status_file": "",
+ "sources": {
+  "backup": ["ssh", "backup-host", "df", "-Pm", "."],
+  "devices": ["ssh", "cloud-vm", "/usr/local/bin/list-devices"]
+ }
+}

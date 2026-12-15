@@ -1,0 +1,10 @@
+#!/bin/bash
+# laborkarte-package: von deploy/install.sh angelegt
+# Oeffnet die Karte als Vollbild-Anzeige (Bildschirmmodus). Adresse optional als Argument, z.B. fuer ein Display im LAN:
+#   laborkarte-kiosk "http://mein-rechner.local:8790/?key=..."
+URL="${1:-http://127.0.0.1:8790/}"
+case "$URL" in *\?*) URL="$URL&kiosk=1";; *) URL="$URL?kiosk=1";; esac
+for b in google-chrome chromium chromium-browser; do
+  if command -v $b >/dev/null; then exec $b --app="$URL" --start-fullscreen --user-data-dir="$HOME/.cache/laborkarte-kiosk" --no-first-run; fi
+done
+exec firefox --kiosk "$URL"

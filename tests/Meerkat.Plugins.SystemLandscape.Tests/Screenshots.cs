@@ -244,10 +244,11 @@ public class Screenshots
         }
 
         Directory.CreateDirectory(Folder);
-        var topology = Model.LabJson.ParseTopology(CityTests.RichTopology());
-        var summary = Model.LabJson.ParseSummary(Samples.Summary);
+        var real = Environment.GetEnvironmentVariable("CITY_REAL");
+        var topology = Model.LabJson.ParseTopology(real is null ? CityTests.RichTopology() : File.ReadAllText(Path.Combine(real, "topology.json")));
+        var summary = Model.LabJson.ParseSummary(real is null ? Samples.Summary : File.ReadAllText(Path.Combine(real, "summary.json")));
         var lines = new List<string>();
-        foreach (var (name, mode, skip) in new[] { ("map all", City.CameraMode.Map, 0), ("no activity+markers", City.CameraMode.Map, 64), ("no labels", City.CameraMode.Map, 128), ("no hud", City.CameraMode.Map, 256), ("no board", City.CameraMode.Map, 512), ("no hud at all", City.CameraMode.Map, 8) })
+        foreach (var (name, mode, skip) in new[] { ("warm", City.CameraMode.Map, 0), ("map all", City.CameraMode.Map, 0), ("map nohud", City.CameraMode.Map, 8), ("fly all", City.CameraMode.Fly, 0) })
         {
             CityControl.Skip = skip;
             var city = new CityControl { Topology = topology, Summary = summary, Width = 1100, Height = 680 };
@@ -281,7 +282,12 @@ public class Screenshots
 
             times.Sort();
             whole.Sort();
-            lines.Add($"{name}: faces={city.FaceCount} windows={city.WindowCount} record median={times[times.Count / 2]:F1} ms max={times[^1]:F1} | record+raster median={whole[whole.Count / 2]:F1} ms");
+            lines.Add($"{name}: {city.Phases} faces={city.FaceCount} windows={city.WindowCount} record median={times[times.Count / 2]:F1} ms max={times[^1]:F1} | record+raster median={whole[whole.Count / 2]:F1} ms");
+            if (name == "map all" && real is not null)
+            {
+                Save(window, "real-map");
+            }
+
             window.Close();
         }
 

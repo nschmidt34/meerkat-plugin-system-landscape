@@ -488,4 +488,6 @@ new ResizeObserver(() => requestAnimationFrame(drawAssign)).observe($('#view'));
 document.addEventListener('click', e => { const b = e.target.closest('.tk-f button'); if (b) { S.tkFilter = b.dataset.f; renderTicker(); } }, true);
 setInterval(renderTicker, 15000);
 S.kiosk = /[?&]kiosk=1/.test(location.search);
-requestAnimationFrame(frame); connect();
+requestAnimationFrame(frame);
+/* Den Datenstrom erst starten, wenn alle Skripte (agents.js, simple.js ...) geladen sind; sonst kann die erste Nachricht vor ihnen eintreffen und den Aufbau abbrechen. */
+if (document.readyState === 'complete') connect(); else addEventListener('load', connect);

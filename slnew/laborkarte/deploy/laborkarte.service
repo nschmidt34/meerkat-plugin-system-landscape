@@ -1,0 +1,13 @@
+# laborkarte-package: von deploy/install.sh angelegt, wird bei jeder Installation ueberschrieben
+[Unit]
+Description=Laborkarte (live map of your infrastructure and Claude Code agents)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/opt/laborkarte/laborkarte.py
+Restart=on-failure
+RestartSec=3
+Nice=5
+
+[Install]
+WantedBy=default.target

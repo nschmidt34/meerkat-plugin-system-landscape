@@ -182,6 +182,15 @@ public class CityViewTests
         window.MouseMove(middle + new Point(60, 0), RawInputModifiers.None);
         Assert.NotEqual(yaw, city.Camera.FlyYaw);
 
+        // A pointer that rests away from the middle does not keep turning the view.
+        yaw = city.Camera.FlyYaw;
+        for (var i = 0; i < 4; i++)
+        {
+            window.MouseMove(middle + new Point(60, 0), RawInputModifiers.None);
+        }
+
+        Assert.Equal(yaw, city.Camera.FlyYaw);
+
         // Esc gives the mouse back: moving no longer turns the view.
         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);

@@ -66,7 +66,6 @@ public sealed class CityControl : Control
     private readonly Dictionary<uint, SolidColorBrush> _brushes = [];
     private readonly Dictionary<uint, Pen> _edgePens = [];
     private Pen? _gridPen;
-    private readonly Dictionary<(string, double, bool), FormattedText> _texts = [];
     private readonly Dictionary<string, CityObject> _crewObjects = [];
     private readonly Dictionary<(Rgb, bool), List<Face>> _figures = [];
     private readonly List<Drawn> _frame = [];
@@ -97,6 +96,8 @@ public sealed class CityControl : Control
     private double _lastInput;
     private bool _lookArmed;
     private bool _warpWorks = true;
+    private bool _warpExpected;
+    private bool _lookFresh = true;
     private int _warpMisses;
     private Point _lookLast;
     private const double IdleBeforeRotation = 2.5;
@@ -311,6 +312,8 @@ public sealed class CityControl : Control
             _camera.SetMode(Mode);
             _hintUntil = _lastSeconds + 7;
             _lookArmed = Mode == CameraMode.Fly;
+            _lookFresh = true;
+            _warpExpected = false;
             if (!_lookArmed)
             {
                 Cursor = new Cursor(StandardCursorType.Arrow);
@@ -469,7 +472,8 @@ public sealed class CityControl : Control
             if (!_lookArmed)
             {
                 _lookArmed = true;
-                _lookLast = click.Position;
+                _lookFresh = true;
+                _warpExpected = false;
             }
             else if (click.Properties.IsLeftButtonPressed)
             {
@@ -541,7 +545,10 @@ public sealed class CityControl : Control
         }
     }
 
-    /// <summary>The view follows the mouse without a button, and the pointer goes back to the middle where the system lets it.</summary>
+    /// <summary>
+    /// The view follows the mouse without a button. Only the distance the pointer really moved between two events turns the view;
+    /// where the system lets us, the pointer is set back to the middle when it has strayed, and the jump that this causes is not turning.
+    /// </summary>
     private void LookWith(Point position)
     {
         if (!IsFocused)
@@ -552,44 +559,49 @@ public sealed class CityControl : Control
         Cursor = new Cursor(StandardCursorType.None);
         _hovered = null;
         var centre = new Point(Bounds.Width / 2, Bounds.Height / 2);
-        var from = _warpWorks ? centre : _lookLast;
-        var (dx, dy) = (position.X - from.X, position.Y - from.Y);
+        var nearCentre = Math.Abs(position.X - centre.X) <= 4 && Math.Abs(position.Y - centre.Y) <= 4;
+        var (dx, dy) = (position.X - _lookLast.X, position.Y - _lookLast.Y);
+        var fresh = _lookFresh;
+        _lookFresh = false;
         _lookLast = position;
-        if (Math.Abs(dx) + Math.Abs(dy) < 0.01)
+        if (fresh)
         {
             return;
         }
 
-        // The jump of the very first move (the pointer comes from somewhere else) and the jump back after setting it are no turning.
-        if (Math.Abs(dx) < Bounds.Width / 2 && Math.Abs(dy) < Bounds.Height / 2)
+        if (_warpExpected)
+        {
+            _warpExpected = false;
+            if (nearCentre)
+            {
+                // The pointer came back to the middle as asked: this move is the jump, not the hand.
+                _warpMisses = 0;
+                return;
+            }
+
+            if (++_warpMisses > 5)
+            {
+                // The system does not take the pointer; then the view turns by the distance moved, as far as the screen reaches.
+                _warpWorks = false;
+            }
+        }
+
+        if (Math.Abs(dx) + Math.Abs(dy) >= 0.01 && Math.Abs(dx) < Bounds.Width / 2 && Math.Abs(dy) < Bounds.Height / 2)
         {
             _camera.Look(dx, dy, Sensitivity, InvertY);
             _lastInput = _clock.Elapsed.TotalSeconds;
         }
 
-        if (!_warpWorks)
+        if (_warpWorks && (Math.Abs(position.X - centre.X) > Bounds.Width / 4 || Math.Abs(position.Y - centre.Y) > Bounds.Height / 4))
         {
-            return;
-        }
-
-        // If the pointer does not come back to the middle, the system does not allow setting it: then turn by the distance moved.
-        if (Math.Abs(position.X - centre.X) > 3 || Math.Abs(position.Y - centre.Y) > 3)
-        {
-            if (++_warpMisses > 6)
+            if (PointerWarp.To(this.PointToScreen(centre)))
+            {
+                _warpExpected = true;
+            }
+            else
             {
                 _warpWorks = false;
-                _lookLast = position;
-                return;
             }
-        }
-        else
-        {
-            _warpMisses = 0;
-        }
-
-        if (!PointerWarp.To(this.PointToScreen(centre)))
-        {
-            _warpWorks = false;
         }
     }
 
@@ -754,6 +766,15 @@ public sealed class CityControl : Control
 
     internal static int Skip { get; set; }
 
+    private (double Ground, double Build, double Sort, double Draw) _phases;
+    private Func<double>? _lap;
+    private double _tActivity;
+    private double _tLabels;
+    private double _tHud;
+    private double _tBoard;
+
+    internal string Phases => $"ground={_phases.Ground:F1} build={_phases.Build:F1} sort={_phases.Sort:F1} draw={_phases.Draw:F1} act={_tActivity:F1} labels={_tLabels:F1} hud={_tHud:F1} board={_tBoard:F1}";
+
     internal double RenderMs { get; private set; }
 
     internal int FaceCount { get; private set; }
@@ -835,6 +856,8 @@ public sealed class CityControl : Control
             _fitted = true;
         }
 
+        var phase = Stopwatch.GetTimestamp();
+        double Lap() { var now = Stopwatch.GetTimestamp(); var ms = Stopwatch.GetElapsedTime(phase, now).TotalMilliseconds; phase = now; return ms; }
         _projector.Set(_camera, width, height);
         _frame.Clear();
         _flat.Clear();
@@ -843,6 +866,7 @@ public sealed class CityControl : Control
             DrawGround(context, palette, seconds);
         }
 
+        var tGround = Lap();
         var items = new List<(double Depth, Drawn? Poly, Action? Custom)>(4096);
         var selected = SelectedObject();
         foreach (var node in _scene.Nodes)
@@ -862,7 +886,9 @@ public sealed class CityControl : Control
             AddClaude(context, items, seconds);
         }
 
+        var tBuild = Lap();
         items.Sort((a, b) => b.Depth.CompareTo(a.Depth));
+        var tSort = Lap();
         var windows = 0;
         foreach (var (_, poly, custom) in items)
         {
@@ -888,32 +914,41 @@ public sealed class CityControl : Control
             }
         }
 
+        var tDraw = Lap();
         FaceCount = _frame.Count;
         WindowCount = windows;
+        _phases = (tGround, tBuild, tSort, tDraw);
+        _lap = Lap;
         // The nearest is last, so picking walks the list from the end.
         _frame.Sort((a, b) => b.Depth.CompareTo(a.Depth));
         if ((Skip & 8) == 0)
         {
+            Lap();
             if ((Skip & 64) == 0 && _quality < 2)
             {
                 DrawActivity(context, seconds, rings: false);
                 DrawMarkers(context, palette, seconds);
             }
 
+            _tActivity = Lap();
             if ((Skip & 128) == 0)
             {
                 DrawLabels(context, palette, selected);
             }
 
+            _tLabels = Lap();
             if ((Skip & 256) == 0)
             {
                 DrawHud(context, palette, seconds);
             }
 
+            _tHud = Lap();
             if ((Skip & 512) == 0)
             {
                 DrawBoard(context, palette);
             }
+
+            _tBoard = Lap();
         }
         _ = context;
         void DrawCentered(DrawingContext c, string text, Palette p, double w, double h)
@@ -1128,6 +1163,23 @@ public sealed class CityControl : Control
         var owner = obj;
         var lift = obj == selected ? 0.25 : 0;
         var hover = obj == _hovered && obj != selected ? 0.12 : 0;
+        // Far away the details cannot be seen: a plain block does (the nearer, the more is drawn; slow machines switch earlier).
+        var pixels = Math.Max(Math.Max(obj.Width, obj.Depth), obj.Height) / Math.Max(near.Length, 1) * _projector.Focal;
+        var limit = (obj.Kind == CityKind.Node ? 34 : 46) * (1 + (_quality * 0.8));
+        if (pixels < limit && obj != selected && obj != _hovered)
+        {
+            foreach (var face in obj.SimpleFaces)
+            {
+                var drawn = _projector.Face(face, owner, zero, 0, zero);
+                if (drawn is not null)
+                {
+                    items.Add((drawn.Depth, WithLight(drawn, face, obj, lift + hover, seconds), null));
+                }
+            }
+
+            return;
+        }
+
         foreach (var face in obj.Faces)
         {
             var drawn = _projector.Face(face, owner, zero, 0, zero);
@@ -1635,13 +1687,7 @@ public sealed class CityControl : Control
         var active = Summary?.Active.Where(job => job.State == JobState.Run && !running.Contains(job)).ToList() ?? [];
         var all = running.Concat(active).Take(7).ToList();
         var title = Text(all.Count == 0 ? "Claude ruht gerade" : $"Claude arbeitet · {(Summary?.Active.Count(job => job.State == JobState.Run) ?? 0)} Aufträge", 11.5, palette.Text, FontWeight.SemiBold);
-        var lines = all.Select(job => Text(Crew.NameOf(job) + (job.Current.Length > 0 ? " · " + job.Current : string.Empty), 10.5, palette.Muted)).ToList();
-        foreach (var line in lines)
-        {
-            line.MaxTextWidth = 230;
-            line.MaxLineCount = 1;
-            line.Trimming = TextTrimming.CharacterEllipsis;
-        }
+        var lines = all.Select(job => Text(Crew.NameOf(job) + (job.Current.Length > 0 ? " · " + job.Current : string.Empty), 10.5, palette.Muted, FontWeight.Normal, 230, 1)).ToList();
 
         var w = Math.Min(Math.Max(title.Width, 120) + 40, 290);
         var h = title.Height + 10 + (lines.Sum(line => line.Height + 3));
@@ -1880,9 +1926,7 @@ public sealed class CityControl : Control
             var hint = fly
                 ? "Freiflug: Maus bewegen = umsehen · Klick = auswählen · W A S D fliegen · Leertaste hoch · Strg runter · Umschalt schnell · Rad = Tempo · Esc Maus freigeben · V Karte · H Hilfe aus"
                 : "Karte: links ziehen = verschieben · rechts ziehen = drehen · Rad = zoomen · W A S D · Q E drehen · Doppelklick = hinfliegen · V Freiflug · F Übersicht · H Hilfe aus";
-            var text = Text(hint, 11, palette.Text);
-            text.MaxTextWidth = Math.Max(Bounds.Width - side - 52, 120);
-            text.MaxLineCount = 3;
+            var text = Text(hint, 11, palette.Text, FontWeight.Normal, Math.Max(Bounds.Width - side - 52, 120));
             var box = new Rect(10, Bounds.Height - text.Height - 18, text.Width + 18, text.Height + 8);
             context.DrawRectangle(Brush(Color.FromRgb(10, 14, 28), 0.8), new Pen(palette.Border, 1), box, 8, 8);
             context.DrawText(text, new Point(box.X + 9, box.Y + 4));
@@ -1953,22 +1997,23 @@ public sealed class CityControl : Control
     private static Color Mix(Color a, Color b, double t) =>
         Color.FromRgb((byte)(a.R + ((b.R - a.R) * t)), (byte)(a.G + ((b.G - a.G) * t)), (byte)(a.B + ((b.B - a.B) * t)));
 
-    private FormattedText Text(string text, double size, IBrush brush, FontWeight weight = FontWeight.Normal)
+    // A text is made fresh for every picture and never kept: reusing a FormattedText over several pictures brought the whole program down
+    // (a crash in the text library while an older picture was still being drawn). The cost is small, as only the visible names are drawn.
+    private FormattedText Text(string text, double size, IBrush brush, FontWeight weight = FontWeight.Normal, double maxWidth = 0, int maxLines = 0)
     {
-        var key = (text, size, weight == FontWeight.Normal);
         var color = brush is ISolidColorBrush solid ? solid.Color : Colors.White;
-        if (_texts.TryGetValue(key, out var cached) && cached.GetHashCode() != 0 && _texts.Count < 600)
-        {
-            cached.SetForegroundBrush(Brush(color));
-            return cached;
-        }
-
-        if (_texts.Count > 600)
-        {
-            _texts.Clear();
-        }
-
         var made = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(_palette?.Font ?? FontFamily.Default, FontStyle.Normal, weight), size, Brush(color));
-        return _texts[key] = made;
+        if (maxWidth > 0)
+        {
+            made.MaxTextWidth = maxWidth;
+        }
+
+        if (maxLines > 0)
+        {
+            made.MaxLineCount = maxLines;
+            made.Trimming = TextTrimming.CharacterEllipsis;
+        }
+
+        return made;
     }
 }

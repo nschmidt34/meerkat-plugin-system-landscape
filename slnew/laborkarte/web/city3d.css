@@ -1,0 +1,63 @@
+/* 3D-Stadtansicht der Laborkarte */
+#vmode{margin-right:2px}
+#c3{position:fixed;inset:57.6px 0 0 0;z-index:20;background:#05080f;overflow:hidden;user-select:none;-webkit-user-select:none}
+#c3[hidden]{display:none}
+#c3cv{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;cursor:grab;touch-action:none}
+body.c3-hot #c3cv{cursor:pointer}
+body.c3-free #c3cv{cursor:crosshair}
+body.v3d #view{visibility:hidden}
+body.v3d-fs #bar{display:none}
+body.v3d-fs #c3{inset:0}
+body.v3d-fs #panel{top:0}
+#c3lbl{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.c3l{position:absolute;left:0;top:0;display:none;white-space:nowrap;font-size:17px;line-height:1.2;color:var(--txt);will-change:transform}
+.c3l.k-node{display:flex;align-items:center;gap:8px;padding:5px 12px 5px 10px;border-radius:999px;background:#0b1424e6;border:1px solid #2a3d63;box-shadow:0 4px 14px #0008;font-size:19px}
+.c3l.k-node b{font-weight:650} .c3l.k-node small{color:var(--dim);font-size:16px}
+.c3l.k-comp{display:flex;align-items:center;gap:6px;padding:2px 9px 2px 7px;border-radius:8px;background:#0b1424d9;border:1px solid #243452;font-size:15.5px}
+.c3l.k-edge{padding:1px 8px;border-radius:6px;background:#0b1424b0;color:var(--dim);font-size:14.5px}
+.c3l .dot{width:11px;height:11px;border-radius:50%;background:var(--unk);flex:none}
+.c3l .dot.on{background:var(--on);box-shadow:0 0 8px var(--on)} .c3l .dot.warn{background:var(--warn);box-shadow:0 0 8px var(--warn)} .c3l .dot.down{background:var(--down);box-shadow:0 0 8px var(--down)} .c3l .dot.off{background:var(--off)}
+.c3l.k-fig{display:flex;align-items:center;gap:6px;padding:2px 8px 2px 3px;border-radius:999px;background:#0b1424d9;border:1px solid #243452;font-size:15px}
+.c3l.k-fig .nm{display:none} .c3l.k-fig.c3full .nm{display:inline}
+.c3l.k-fig .mk,.c3l .mk{font-style:normal}
+body.c3-nolbl .c3l.k-comp,body.c3-nolbl .c3l.k-fig,body.c3-nolbl .c3l.k-edge{display:none!important}
+#c3hud{position:absolute;inset:0;pointer-events:none}
+#c3hud>*{pointer-events:auto}
+.c3bar{position:absolute;left:14px;top:12px;display:flex;gap:8px;align-items:center}
+#c3cam button{font-size:17px;padding:6px 16px}
+.c3b{display:flex;align-items:center;gap:7px;height:38px;padding:0 13px;border:1px solid var(--line);background:#0e1626e8;border-radius:10px;color:var(--dim);font-size:16.5px;backdrop-filter:blur(8px)}
+.c3b:hover,.c3b.on{color:var(--txt);border-color:#38527f}
+#c3cam{backdrop-filter:blur(8px)}
+#c3set{position:absolute;left:14px;top:62px;width:370px;padding:14px 18px 16px;border:1px solid var(--line);border-radius:14px;background:#0b1424f2;backdrop-filter:blur(12px);box-shadow:0 14px 40px #000a;font-size:17px}
+#c3set[hidden]{display:none}
+#c3set h4{margin:2px 0 8px;font-size:14.5px;text-transform:uppercase;letter-spacing:1px;color:var(--mute)} #c3set h4:not(:first-child){margin-top:14px}
+#c3set label{display:block;margin:0 0 11px;color:var(--dim)} #c3set label b{float:right;font-family:var(--mono);font-weight:600;color:var(--txt)}
+#c3set input[type=range]{display:block;width:100%;margin:6px 0 0;accent-color:#6ea0ff;height:22px}
+#c3set label.chk{display:flex;align-items:center;gap:10px;cursor:pointer;color:var(--txt);margin-bottom:9px} #c3set label.chk input{width:18px;height:18px;accent-color:#6ea0ff}
+#s-reset{margin-top:4px}
+#c3cross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:none!important}
+#c3cross[hidden]{display:none}
+#c3cross:before,#c3cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 4px #000}
+#c3cross:before{left:12px;top:0;width:2px;height:26px;clip-path:polygon(0 0,100% 0,100% 38%,0 38%,0 62%,100% 62%,100% 100%,0 100%)}
+#c3cross:after{top:12px;left:0;height:2px;width:26px;clip-path:polygon(0 0,38% 0,38% 100%,0 100%,62% 0,100% 0,100% 100%,62% 100%)}
+body.c3-hot #c3cross:before,body.c3-hot #c3cross:after{background:#6ee7a8}
+#c3tip{position:fixed;z-index:30;max-width:380px;padding:11px 15px 10px;border:1px solid #2f4570;border-radius:12px;background:#0a1222f2;box-shadow:0 10px 30px #000a;pointer-events:none!important;font-size:17px}
+#c3tip[hidden]{display:none}
+#c3tip b{font-size:19px;margin-right:9px} #c3tip p{margin:5px 0 0;color:var(--dim);font-size:15.5px} #c3tip p.mt{font-family:var(--mono);font-size:14.5px;color:#9fb4d8} #c3tip p.act{color:#8ab4ff;font-size:14.5px}
+#c3tip .st{font-size:14px;padding:1px 8px;border-radius:999px;background:#1c2740;color:var(--dim)} #c3tip .st.on{background:#0f3a2c;color:var(--on)} #c3tip .st.warn{background:#3e3410;color:var(--warn)} #c3tip .st.down{background:#431a22;color:var(--down)}
+#c3spd{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);padding:6px 16px;border-radius:999px;background:#0b1424e6;border:1px solid #2a3d63;font-family:var(--mono);font-size:16px;pointer-events:none!important}
+#c3spd[hidden]{display:none}
+#c3hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:center;max-width:min(1100px,calc(100vw - 740px));padding:10px 18px;border-radius:14px;background:#0b1424ea;border:1px solid #243452;color:var(--dim);font-size:15.5px;opacity:0;transition:opacity .5s;pointer-events:none!important}
+#c3hint.on{opacity:1} #c3hint b{color:var(--txt);margin-right:4px;font-weight:600}
+#c3click{position:absolute;left:50%;top:50%;transform:translate(-50%,60px);padding:10px 20px;border-radius:999px;background:#12305a;border:1px solid #3b6fc4;font-size:18px;pointer-events:none!important;box-shadow:0 0 30px #3b82f655}
+#c3click[hidden]{display:none}
+#c3map{position:absolute;left:14px;bottom:14px;width:300px;height:169px;border:1px solid #2a3d63;border-radius:12px;cursor:crosshair;box-shadow:0 8px 24px #0008}
+#c3map.hidden{display:none}
+/* Auftragsfluss in der 3D-Ansicht: links oben unter der Werkzeugleiste, kleiner und durchscheinend */
+body.v3d #c3 #ticker{position:absolute!important;left:auto!important;right:14px!important;top:12px!important;bottom:auto!important;width:430px!important;height:min(46vh,420px)!important;opacity:.94;z-index:25;transform:none!important}
+body.v3d.panel-open #c3 #ticker{display:none}
+body.v3d #c3 #ticker.hidden{display:none}
+.compcard{margin:12px 0 4px;padding:6px 14px 12px;border:1px solid color-mix(in srgb,var(--cc,#6b7a99) 55%,#22304a);border-left-width:4px;border-radius:12px;background:#0c1426}
+.compcard h3{margin-top:10px!important}
+body.v3d-fs #c3tip{font-size:17px}
+.c3l.k-node.c3far small{display:none}

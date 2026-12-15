@@ -54,6 +54,28 @@ internal sealed class CityObject
 
     public List<Face> Faces { get; } = [];
 
+    private List<Face>? _simple;
+
+    /// <summary>
+    /// The object as a plain block (plus the lamp of a part), for when it is so far away that its details cannot be seen.
+    /// Drawing a few faces instead of dozens is what keeps a city of many parts light.
+    /// </summary>
+    public IReadOnlyList<Face> SimpleFaces
+    {
+        get
+        {
+            if (_simple is null)
+            {
+                var m = new MeshBuilder();
+                m.Box(Center.X, Center.Y, Center.Z, Width, Height, Depth, Color);
+                _simple = m.Faces;
+                _simple.AddRange(Faces.Where(face => face.Role == FaceRole.Lamp));
+            }
+
+            return _simple;
+        }
+    }
+
     public List<Spinner> Spinners { get; } = [];
 
     public LabNode? Node { get; init; }
