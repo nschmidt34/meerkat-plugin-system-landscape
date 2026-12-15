@@ -71,6 +71,24 @@
             </StackPanel>
         </ScrollViewer>
 
+        <!-- The same page as a city in three dimensions; shown instead of the flat map. -->
+        <DockPanel x:Name="City3D" IsVisible="False">
+            <StackPanel DockPanel.Dock="Top" Spacing="6">
+                <Border Classes="problem3d"
+                        Background="{DynamicResource Overlay.WarningSurface}"
+                        BorderBrush="{DynamicResource Overlay.Warning}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="10,8"
+                        Margin="0,0,0,6"
+                        IsVisible="{Binding HasProblem}">
+                    <TextBlock Classes="problemText3d" Text="{Binding ConnectionText}" TextWrapping="Wrap" />
+                </Border>
+                <views:CardSetupView DataContext="{Binding CardSetup}" />
+            </StackPanel>
+            <views:CityView x:Name="City" MinHeight="280" />
+        </DockPanel>
+
         <Border Grid.Column="1"
                 x:Name="Detail"
                 Classes="detail"

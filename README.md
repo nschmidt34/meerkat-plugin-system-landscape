@@ -40,8 +40,22 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
     narrow panel), the technical ones at the end.
   - The page is seen as a whole in a large panel, drawn between 0.7 and 1.15 times its natural size; in a narrow
     panel the zones stand below each other and the page scrolls.
-- **Header and action search:** whether all is well and how many helpers Claude has, and a button that opens the
-  web page of the Laborkarte.
+- **3D city:** the button "3D" in the header turns the page into a city, drawn by the plugin itself (no web view, no
+  graphics library: software projection in Avalonia). Every machine is a building in its own shape, in its colour (grey
+  when it sleeps or does not answer, a lamp above it shows how it is doing), the parts of a machine are small houses
+  in front of it with a lamp for running or not, lines are streets (network) and cables (services), helpers are figures
+  at the machine they work on, and light runs along the streets for every running job. Two ways to look:
+  *Karte* like a strategy game (left button drags the ground, right button turns and tilts, wheel zooms, `W A S D`
+  move, `Q` `E` turn, double click flies to a building, `F` shows everything) and *Flug* like the spectator mode of a
+  shooter (hold a mouse button to look around, `W A S D` fly, `Space` up, `Ctrl` down, `Shift` faster, wheel sets the
+  speed, `V` switches). A click on a building, a part or a figure chooses it and opens the same column of details as on
+  the flat map. "Einstellungen" has sliders for the mouse sensitivity, the speed and the field of view; "Vollbild"
+  (`F11`) opens the city in a full screen window, `Esc` leaves it. A mini map in the corner shows where the camera
+  is and jumps where you click. Avalonia has no pointer lock, so the mouse is not captured: in flight the mouse
+  looks while a button is held. The choice of view and the settings are remembered. While the city is shown, the
+  browser button opens the 3D city of the web page (`?view=3d`; the bundled Laborkarte has it since 1.1.0).
+- **Header and action search:** whether all is well and how many helpers Claude has, a button for the other view
+  (2D or 3D), and a button that opens the web page of the Laborkarte.
 - **Setup:** on Linux and Windows, where no Laborkarte runs on this computer yet, the page and the settings offer to
   set up the one that came with the plugin. Where the setup cannot work (any other system), they say so instead, and
   that the Laborkarte has to run on a Linux or Windows computer and its address goes into the settings.
@@ -202,6 +216,7 @@ Your setup in `~/.config/laborkarte/` (Windows: `%APPDATA%\laborkarte\`) is kept
 | Access key | none | Only needed if the Laborkarte is reached over the network; from the same computer it lets everything in. Kept in the secret store, never in the settings file. |
 | Interval, panel closed | 15 s (5 to 600) | How often the status bar is brought up to date. |
 | Interval, panel open | 3 s (1 to 30) | How often the page is brought up to date. |
+| 3D (in `settings.json` only) | flat map | `View3D`, `Sensitivity3D` (0.1 to 4), `Speed3D` (0.1 to 5), `FieldOfView3D` (35 to 110), `InvertY3D`, `Labels3D`. The page writes them itself when you change the view or move a slider. |
 
 "Verbindung prüfen" reads the summary once with the stored settings and says what came back.
 

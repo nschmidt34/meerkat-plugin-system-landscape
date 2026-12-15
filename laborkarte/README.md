@@ -218,6 +218,18 @@ A larger example with two sites, a printer and a cloud server is in `config/topo
 `F` fit, `K` screen mode, `T` activity list, `Esc` clear selection. The mouse wheel zooms, dragging pans, card headers
 can be moved (remembered in the browser).
 
+## 3D city
+
+The `2D | 3D` switch at the top right (keys `2` and `3`, or the address parameter `?view=3d`) turns the map into a city:
+every machine is a building (windows light up only while it runs), its parts are small houses in front of it, every line
+is a street or a cable car, and every session or agent is a figure at the machine it works on. Light runs along the
+streets for running jobs. A click on a building, a part or a figure opens the same side panel as the flat map; a double
+click flies there. Two ways to look: *Strategy* (as in a strategy game: `WASD` moves, `Q`/`E` turn, wheel zooms, right
+button turns and tilts, left button pushes the ground, `F` shows everything) and *Free flight* (`V`; as the spectator of a
+shooter: a click captures the mouse, `WASD` flies, `Space`/`E` up, `Ctrl`/`C`/`Q` down, `Shift` faster, wheel sets the
+speed, `Esc` releases the mouse). The gear opens sliders for mouse sensitivity, speed and field of view; full screen
+is a button too. The 3D code is vendored (three.js r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
+
 ## Topology file
 
 | Key | Meaning |

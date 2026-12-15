@@ -50,7 +50,7 @@ public sealed class InfrastructureWidget : IOverlayWidget
         var source = new InfrastructureSettingsSource(settingsStore, secretStore);
         _controller = new InfrastructureController(source, environment.Api, overlayState, environment.TimeProvider);
         _cardSetup = new CardSetupViewModel(source, environment.Api, environment.Installer);
-        _viewModel = new InfrastructureViewModel(_controller, overlayCommands, _cardSetup);
+        _viewModel = new InfrastructureViewModel(_controller, overlayCommands, _cardSetup, source);
         _settingsPage = new InfrastructureSettingsPage(source, environment.Api, _cardSetup);
         _controller.Changed += (_, _) =>
         {

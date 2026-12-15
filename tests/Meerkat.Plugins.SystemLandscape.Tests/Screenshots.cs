@@ -154,4 +154,68 @@ public class Screenshots
             await widget.StopAsync(CancellationToken.None);
         }
     });
+
+    [Fact]
+    public Task City_Pictures() => Headless.Run(() =>
+    {
+        if (Folder is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Folder);
+        var topology = Model.LabJson.ParseTopology(CityTests.RichTopology());
+        var summary = Model.LabJson.ParseSummary(Samples.Summary);
+        foreach (var (name, mode, yaw, size) in new[] { ("06-city-map", City.CameraMode.Map, 0d, 720d), ("07-city-fly", City.CameraMode.Fly, 0.5, 720d), ("08-city-narrow", City.CameraMode.Map, 0d, 432d) })
+        {
+            var city = new CityControl { Topology = topology, Summary = summary, Width = size, Height = size * 0.62 };
+            var window = Page(city, size);
+            if (mode == City.CameraMode.Fly)
+            {
+                city.Mode = mode;
+                city.Camera.Place(new City.Vec3(110, 22, 140), yaw, -0.28);
+                city.Camera.Fov = 70;
+            }
+
+            city.SelectedId = name == "07-city-fly" ? "srv1" : null;
+            for (var i = 0; i < 3; i++)
+            {
+                city.InvalidateVisual();
+                Headless.Settle();
+            }
+
+            Save(window, name);
+        }
+    });
+
+    [Fact]
+    public Task CityPage_Pictures() => Headless.Run(async () =>
+    {
+        if (Folder is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Folder);
+        var setup = new Setup();
+        setup.Api.Topology = Api.ApiResult<Model.LabTopology>.Ok(Model.LabJson.ParseTopology(CityTests.RichTopology()));
+        var widget = setup.Create();
+        await widget.StartAsync(CancellationToken.None);
+        await Headless.Until(() => widget.Controller.Snapshot.Summary is not null, "the answer");
+        DockPanel.SetDock(widget.HeaderView!, Dock.Top);
+        var page = new Border { Padding = new(16, 12), Child = new DockPanel { Children = { widget.HeaderView!, widget.View } } };
+        page[!Border.BackgroundProperty] = new DynamicResourceExtension("Overlay.SurfaceSolid");
+        var window = new Window { Content = page, Width = 1100, Height = 720 };
+        window.Show();
+        widget.ViewModel.Is3D = true;
+        widget.ViewModel.SelectedId = "srv1";
+        widget.ViewModel.ShowCitySettings = true;
+        for (var i = 0; i < 4; i++)
+        {
+            Headless.Settle();
+        }
+
+        Save(window, "09-city-page");
+        await widget.StopAsync(CancellationToken.None);
+    });
 }

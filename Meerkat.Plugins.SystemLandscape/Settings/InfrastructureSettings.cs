@@ -22,6 +22,21 @@ public sealed class InfrastructureSettings
     /// <summary>How often the page is brought up to date while the panel is open.</summary>
     public int LiveIntervalSeconds { get; set; } = DefaultLiveSeconds;
 
+    /// <summary>The page shows the lab as a city in three dimensions instead of the flat map.</summary>
+    public bool View3D { get; set; }
+
+    /// <summary>How far the mouse turns the view of the city, as a factor.</summary>
+    public double Sensitivity3D { get; set; } = 1;
+
+    /// <summary>How fast the camera moves, as a factor.</summary>
+    public double Speed3D { get; set; } = 1;
+
+    public double FieldOfView3D { get; set; } = 62;
+
+    public bool InvertY3D { get; set; }
+
+    public bool Labels3D { get; set; } = true;
+
     [JsonIgnore]
     public TimeSpan StatusInterval => TimeSpan.FromSeconds(Math.Clamp(StatusIntervalSeconds, MinStatusSeconds, MaxStatusSeconds));
 
@@ -75,6 +90,9 @@ public sealed class InfrastructureSettings
     internal InfrastructureSettings Completed()
     {
         BaseUrl ??= DefaultBaseUrl;
+        Sensitivity3D = double.IsFinite(Sensitivity3D) ? Math.Clamp(Sensitivity3D, 0.1, 4) : 1;
+        Speed3D = double.IsFinite(Speed3D) ? Math.Clamp(Speed3D, 0.1, 5) : 1;
+        FieldOfView3D = double.IsFinite(FieldOfView3D) ? Math.Clamp(FieldOfView3D, 35, 110) : 62;
         return this;
     }
 }
@@ -116,6 +134,14 @@ public sealed class InfrastructureSettingsSource
         change(settings);
         _store.Save(InfrastructureWidget.WidgetId, settings);
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Saves a setting that does not change what is asked of the service (the way the page looks): nobody is told, nothing is fetched again.</summary>
+    public void UpdateQuietly(Action<InfrastructureSettings> change)
+    {
+        var settings = Current;
+        change(settings);
+        _store.Save(InfrastructureWidget.WidgetId, settings);
     }
 
     public void WriteKey(string key)

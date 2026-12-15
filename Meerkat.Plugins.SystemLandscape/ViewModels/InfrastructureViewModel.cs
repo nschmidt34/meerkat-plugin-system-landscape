@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using Meerkat.Abstractions;
 using Meerkat.Plugins.SystemLandscape.Map;
 using Meerkat.Plugins.SystemLandscape.Model;
+using Meerkat.Plugins.SystemLandscape.Settings;
 
 namespace Meerkat.Plugins.SystemLandscape.ViewModels;
 
@@ -20,6 +21,8 @@ public sealed partial class InfrastructureViewModel : ObservableObject
 
     private readonly InfrastructureController _controller;
     private readonly IOverlayCommands _commands;
+    private readonly InfrastructureSettingsSource? _settings;
+    private CancellationTokenSource? _saving;
 
     [ObservableProperty]
     private LabTopology? _topology;
@@ -87,16 +90,95 @@ public sealed partial class InfrastructureViewModel : ObservableObject
     [ObservableProperty]
     private string _detailMessage = string.Empty;
 
-    public InfrastructureViewModel(InfrastructureController controller, IOverlayCommands commands, CardSetupViewModel cardSetup)
+    public InfrastructureViewModel(InfrastructureController controller, IOverlayCommands commands, CardSetupViewModel cardSetup, InfrastructureSettingsSource? settings = null)
     {
         CardSetup = cardSetup;
         _controller = controller;
         _commands = commands;
+        _settings = settings;
+        if (settings is not null)
+        {
+            var saved = settings.Current;
+            _is3D = saved.View3D;
+            _sensitivity = saved.Sensitivity3D;
+            _moveSpeed = saved.Speed3D;
+            _fieldOfView = saved.FieldOfView3D;
+            _invertY = saved.InvertY3D;
+            _showLabels = saved.Labels3D;
+        }
+
         controller.Changed += (_, _) => Update();
         Update();
     }
 
     public CardSetupViewModel CardSetup { get; }
+
+    /// <summary>The page shows the city in three dimensions instead of the flat map.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ViewToggleText), nameof(ViewToggleTip), nameof(BrowserTip))]
+    private bool _is3D;
+
+    [ObservableProperty]
+    private City.CameraMode _cameraMode = City.CameraMode.Map;
+
+    [ObservableProperty]
+    private bool _isCityFullscreen;
+
+    [ObservableProperty]
+    private bool _showCitySettings;
+
+    /// <summary>How far the mouse turns the view, as a factor.</summary>
+    [ObservableProperty]
+    private double _sensitivity = 1;
+
+    [ObservableProperty]
+    private double _moveSpeed = 1;
+
+    [ObservableProperty]
+    private double _fieldOfView = 62;
+
+    [ObservableProperty]
+    private bool _invertY;
+
+    [ObservableProperty]
+    private bool _showLabels = true;
+
+    /// <summary>What the button in the header offers: the other view.</summary>
+    public string ViewToggleText => Is3D ? "2D" : "3D";
+
+    public string ViewToggleTip => Is3D ? "Zur flachen Karte" : "Als Stadt in 3D ansehen";
+
+    public string BrowserTip => Is3D ? "3D-Stadt im Browser öffnen" : "Karte im Browser öffnen";
+
+    public bool IsMapMode
+    {
+        get => CameraMode == City.CameraMode.Map;
+        set
+        {
+            if (value)
+            {
+                CameraMode = City.CameraMode.Map;
+            }
+        }
+    }
+
+    public bool IsFlyMode
+    {
+        get => CameraMode == City.CameraMode.Fly;
+        set
+        {
+            if (value)
+            {
+                CameraMode = City.CameraMode.Fly;
+            }
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleView() => Is3D = !Is3D;
+
+    [RelayCommand]
+    private void ToggleCitySettings() => ShowCitySettings = !ShowCitySettings;
 
     public ObservableCollection<string> DetailNotes { get; } = [];
 
@@ -144,7 +226,8 @@ public sealed partial class InfrastructureViewModel : ObservableObject
     {
         if (_controller.BaseAddress is { } address)
         {
-            _commands.OpenUrl(address);
+            // The page of the service opens the city by itself with this parameter; it is no secret and no setting.
+            _commands.OpenUrl(Is3D ? new UriBuilder(address) { Query = "view=3d" }.Uri : address);
         }
     }
 
@@ -162,6 +245,55 @@ public sealed partial class InfrastructureViewModel : ObservableObject
     }
 
     partial void OnSelectedIdChanged(string? value) => UpdateDetail();
+
+    partial void OnCameraModeChanged(City.CameraMode value)
+    {
+        OnPropertyChanged(nameof(IsMapMode));
+        OnPropertyChanged(nameof(IsFlyMode));
+    }
+
+    partial void OnIs3DChanged(bool value) => Remember();
+
+    partial void OnSensitivityChanged(double value) => Remember();
+
+    partial void OnMoveSpeedChanged(double value) => Remember();
+
+    partial void OnFieldOfViewChanged(double value) => Remember();
+
+    partial void OnInvertYChanged(bool value) => Remember();
+
+    partial void OnShowLabelsChanged(bool value) => Remember();
+
+    // Sliders send a value for every pixel; the file is written when they rest.
+    private void Remember()
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        _saving?.Cancel();
+        var source = _saving = new CancellationTokenSource();
+        _ = Task.Delay(600, source.Token).ContinueWith(
+            _ => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!source.IsCancellationRequested)
+                {
+                    _settings.UpdateQuietly(settings =>
+                    {
+                        settings.View3D = Is3D;
+                        settings.Sensitivity3D = Sensitivity;
+                        settings.Speed3D = MoveSpeed;
+                        settings.FieldOfView3D = FieldOfView;
+                        settings.InvertY3D = InvertY;
+                        settings.Labels3D = ShowLabels;
+                    });
+                }
+            }),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnRanToCompletion,
+            TaskScheduler.Default);
+    }
 
     partial void OnSummaryChanged(LabSummary? value) => OnPropertyChanged(nameof(HasMap));
 

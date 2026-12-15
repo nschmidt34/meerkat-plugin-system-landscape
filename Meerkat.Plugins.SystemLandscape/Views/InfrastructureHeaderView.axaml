@@ -31,9 +31,17 @@
     </UserControl.Styles>
     <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Classes="viewToggle"
+                    Theme="{DynamicResource Overlay.IconButton}"
+                    FontSize="11.5"
+                    FontWeight="SemiBold"
+                    Content="{Binding ViewToggleText}"
+                    ToolTip.Tip="{Binding ViewToggleTip}"
+                    IsEnabled="{Binding HasMap}"
+                    Command="{Binding ToggleViewCommand}" />
             <Button Classes="openBrowser"
                     Theme="{DynamicResource Overlay.IconButton}"
-                    ToolTip.Tip="Karte im Browser öffnen"
+                    ToolTip.Tip="{Binding BrowserTip}"
                     IsEnabled="{Binding CanOpenBrowser}"
                     Command="{Binding OpenBrowserCommand}">
                 <Path Data="M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"

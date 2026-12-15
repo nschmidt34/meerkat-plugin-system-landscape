@@ -54,6 +54,10 @@ standard library, `python3 -m unittest discover -s tests` in that folder) and go
   not a stream of alerts.
 - The map is drawn by `MapControl` itself, without a web view. Its geometry is in `Map/MapLayout.cs`, which
   has no Avalonia types, so that it is tested without a display.
+- The 3D city is drawn by `CityControl` itself, also without a web view or a graphics library. Scene, camera and
+  projection are in `City/` and have no Avalonia types (tested without a display); `CityView` lays the controls over
+  it. It reads the same model as the flat map and chooses through the same `SelectedId`. The 3D settings are saved
+  with `UpdateQuietly`: a setting of the look must not reset the snapshot.
 - Nothing about anybody's own setup (host names, addresses, paths, domains) belongs in this repository: samples
   and tests use invented machines; the only address in the code is the loopback default.
 - Do not change the id of the widget (`system-landscape`) or the key of the access key in the secret store.
