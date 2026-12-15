@@ -56,7 +56,7 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
   the flat map. "Einstellungen" has sliders for the mouse sensitivity, the speed and the field of view; "Vollbild"
   (`F11`) opens the city in a full screen window, `Esc` leaves it. A mini map in the corner shows where the camera
   is and jumps where you click. Avalonia has no pointer lock, so the mouse is not captured: in flight the mouse
-  looks while a button is held. The choice of view and the settings are remembered. While the city is shown, the
+  looks with the mouse alone, no button (the pointer is hidden and set back to the middle where the system allows it, otherwise the view turns by the distance moved; `Esc` gives the mouse back, a click takes it again). The choice of view and the settings are remembered. While the city is shown, the
   browser button opens the 3D city of the web page (`?view=3d`; the bundled Laborkarte has it since 1.1.0).
 - **Header and action search:** whether all is well and how many helpers Claude has, a button for the other view
   (2D or 3D), and a button that opens the web page of the Laborkarte.

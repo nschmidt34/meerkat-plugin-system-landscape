@@ -34,7 +34,7 @@ public sealed class CityView : UserControl
         _city.FullscreenRequested += (_, _) => FullscreenRequested?.Invoke(this, EventArgs.Empty);
 
         var map = Choice("Karte", "Von oben wie ein Strategiespiel: ziehen, drehen, zoomen", nameof(InfrastructureViewModel.IsMapMode));
-        var fly = Choice("Flug", "Freiflug wie im Zuschauermodus eines Shooters: Maus gedrückt halten zum Umsehen, W A S D zum Fliegen", nameof(InfrastructureViewModel.IsFlyMode));
+        var fly = Choice("Flug", "Freiflug wie im Zuschauermodus eines Shooters: Maus bewegen zum Umsehen, W A S D zum Fliegen, Esc gibt die Maus frei", nameof(InfrastructureViewModel.IsFlyMode));
         var overview = Action("Übersicht", "Die ganze Stadt zeigen (F)", () => _city.ShowOverview());
         var settings = Action("Einstellungen", "Maus-Empfindlichkeit und mehr", null);
         settings.Bind(Button.CommandProperty, new Binding(nameof(InfrastructureViewModel.ToggleCitySettingsCommand)));

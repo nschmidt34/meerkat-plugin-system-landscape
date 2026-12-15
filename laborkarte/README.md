@@ -226,8 +226,8 @@ is a street or a cable car, and every session or agent is a figure at the machin
 streets for running jobs. A click on a building, a part or a figure opens the same side panel as the flat map; a double
 click flies there. Two ways to look: *Strategy* (as in a strategy game: `WASD` moves, `Q`/`E` turn, wheel zooms, right
 button turns and tilts, left button pushes the ground, `F` shows everything) and *Free flight* (`V`; as the spectator of a
-shooter: a click captures the mouse, `WASD` flies, `Space`/`E` up, `Ctrl`/`C`/`Q` down, `Shift` faster, wheel sets the
-speed, `Esc` releases the mouse). The gear opens sliders for mouse sensitivity, speed and field of view; full screen
+shooter: the mouse is captured when you switch and turns the view directly, no button; `WASD` flies, `Space`/`E` up, `Ctrl`/`C`/`Q` down, `Shift` faster, wheel sets the
+speed, `Esc` releases the mouse, the next click takes it again; keys never stay stuck when the window loses focus). The city turns slowly by itself while nobody steers (switchable). Claude hovers as a crystal above the home machine; running jobs drive on their own coloured lanes of the streets, out and (paler) back, with sparks at the machines. The gear opens sliders for mouse sensitivity, speed and field of view; full screen
 is a button too. The 3D code is vendored (three.js r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
 
 ## Topology file

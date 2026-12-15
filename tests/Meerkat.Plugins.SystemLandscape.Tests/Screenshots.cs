@@ -234,4 +234,57 @@ public class Screenshots
         Save(window, "09-city-page");
         await widget.StopAsync(CancellationToken.None);
     });
+
+    [Fact]
+    public Task City_Speed() => Headless.Run(async () =>
+    {
+        if (Folder is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Folder);
+        var topology = Model.LabJson.ParseTopology(CityTests.RichTopology());
+        var summary = Model.LabJson.ParseSummary(Samples.Summary);
+        var lines = new List<string>();
+        foreach (var (name, mode, skip) in new[] { ("map all", City.CameraMode.Map, 0), ("no activity+markers", City.CameraMode.Map, 64), ("no labels", City.CameraMode.Map, 128), ("no hud", City.CameraMode.Map, 256), ("no board", City.CameraMode.Map, 512), ("no hud at all", City.CameraMode.Map, 8) })
+        {
+            CityControl.Skip = skip;
+            var city = new CityControl { Topology = topology, Summary = summary, Width = 1100, Height = 680 };
+            var window = Page(city, 1100);
+            if (mode == City.CameraMode.Fly)
+            {
+                city.Mode = mode;
+                city.Camera.Place(new City.Vec3(110, 22, 140), 0.5, -0.28);
+            }
+
+            for (var i = 0; i < 20; i++)
+            {
+                await Task.Delay(15);
+                Headless.Settle();
+                city.Advance();
+            }
+
+            var times = new List<double>();
+            var whole = new List<double>();
+            for (var i = 0; i < 25; i++)
+            {
+                city.Advance();
+                var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                city.InvalidateVisual();
+                Headless.Settle();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var frame = window.CaptureRenderedFrame();
+                whole.Add(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+                times.Add(city.RenderMs);
+            }
+
+            times.Sort();
+            whole.Sort();
+            lines.Add($"{name}: faces={city.FaceCount} windows={city.WindowCount} record median={times[times.Count / 2]:F1} ms max={times[^1]:F1} | record+raster median={whole[whole.Count / 2]:F1} ms");
+            window.Close();
+        }
+
+        File.WriteAllLines(Path.Combine(Folder!, "speed.txt"), lines);
+    });
 }

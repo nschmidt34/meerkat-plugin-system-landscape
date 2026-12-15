@@ -63,7 +63,9 @@ public sealed class CityControl : Control
     private readonly CityCamera _camera = new();
     private readonly CityProjector _projector = new();
     private readonly HashSet<Key> _keys = [];
-    private readonly Dictionary<string, SolidColorBrush> _brushes = [];
+    private readonly Dictionary<uint, SolidColorBrush> _brushes = [];
+    private readonly Dictionary<uint, Pen> _edgePens = [];
+    private Pen? _gridPen;
     private readonly Dictionary<(string, double, bool), FormattedText> _texts = [];
     private readonly Dictionary<string, CityObject> _crewObjects = [];
     private readonly Dictionary<(Rgb, bool), List<Face>> _figures = [];
@@ -93,6 +95,10 @@ public sealed class CityControl : Control
     private Rect _minimap;
     private double _hintUntil = 9;
     private double _lastInput;
+    private bool _lookArmed;
+    private bool _warpWorks = true;
+    private int _warpMisses;
+    private Point _lookLast;
     private const double IdleBeforeRotation = 2.5;
     private const double RotationSpeed = 0.14;
     private Palette? _palette;
@@ -102,7 +108,7 @@ public sealed class CityControl : Control
         Focusable = true;
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Arrow);
-        LostFocus += (_, _) => _keys.Clear();
+        LostFocus += (_, _) => ReleaseInput();
         ActualThemeVariantChanged += (_, _) =>
         {
             _palette = null;
@@ -253,11 +259,35 @@ public sealed class CityControl : Control
     {
         base.OnAttachedToVisualTree(e);
         StartTimer();
+        if (TopLevel.GetTopLevel(this) is Window window)
+        {
+            _window = window;
+            window.Deactivated += OnWindowDeactivated;
+        }
+    }
+
+    private Window? _window;
+
+    private void OnWindowDeactivated(object? sender, EventArgs e) => ReleaseInput();
+
+    /// <summary>Lets go of the keys and of the mouse: after a change of window no key stays pressed and the pointer is free again.</summary>
+    private void ReleaseInput()
+    {
+        _keys.Clear();
+        _lookArmed = false;
+        Cursor = new Cursor(StandardCursorType.Arrow);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        if (_window is not null)
+        {
+            _window.Deactivated -= OnWindowDeactivated;
+            _window = null;
+        }
+
+        ReleaseInput();
         _timer?.Stop();
         _timer = null;
     }
@@ -280,6 +310,11 @@ public sealed class CityControl : Control
         {
             _camera.SetMode(Mode);
             _hintUntil = _lastSeconds + 7;
+            _lookArmed = Mode == CameraMode.Fly;
+            if (!_lookArmed)
+            {
+                Cursor = new Cursor(StandardCursorType.Arrow);
+            }
         }
         else if (change.Property == FieldOfViewProperty)
         {
@@ -426,6 +461,25 @@ public sealed class CityControl : Control
     {
         base.OnPointerPressed(e);
         Focus();
+        SyncModifiers(e.KeyModifiers);
+        if (_camera.Mode == CameraMode.Fly)
+        {
+            // Like in a game: the first click takes the mouse, the next ones choose what the cross points at.
+            var click = e.GetCurrentPoint(this);
+            if (!_lookArmed)
+            {
+                _lookArmed = true;
+                _lookLast = click.Position;
+            }
+            else if (click.Properties.IsLeftButtonPressed)
+            {
+                Choose(PickAt(new Point(Bounds.Width / 2, Bounds.Height / 2)), e.ClickCount >= 2);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         var point = e.GetCurrentPoint(this);
         _pressAt = _last = point.Position;
         _pressed = point.Properties;
@@ -444,8 +498,15 @@ public sealed class CityControl : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        SyncModifiers(e.KeyModifiers);
         var point = e.GetCurrentPoint(this);
         var position = point.Position;
+        if (_camera.Mode == CameraMode.Fly && _lookArmed)
+        {
+            LookWith(position);
+            return;
+        }
+
         if (_pressed is null)
         {
             _hoverAt = position;
@@ -477,6 +538,74 @@ public sealed class CityControl : Control
         else
         {
             _camera.Look(dx, dy, Sensitivity, InvertY);
+        }
+    }
+
+    /// <summary>The view follows the mouse without a button, and the pointer goes back to the middle where the system lets it.</summary>
+    private void LookWith(Point position)
+    {
+        if (!IsFocused)
+        {
+            Focus();
+        }
+
+        Cursor = new Cursor(StandardCursorType.None);
+        _hovered = null;
+        var centre = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        var from = _warpWorks ? centre : _lookLast;
+        var (dx, dy) = (position.X - from.X, position.Y - from.Y);
+        _lookLast = position;
+        if (Math.Abs(dx) + Math.Abs(dy) < 0.01)
+        {
+            return;
+        }
+
+        // The jump of the very first move (the pointer comes from somewhere else) and the jump back after setting it are no turning.
+        if (Math.Abs(dx) < Bounds.Width / 2 && Math.Abs(dy) < Bounds.Height / 2)
+        {
+            _camera.Look(dx, dy, Sensitivity, InvertY);
+            _lastInput = _clock.Elapsed.TotalSeconds;
+        }
+
+        if (!_warpWorks)
+        {
+            return;
+        }
+
+        // If the pointer does not come back to the middle, the system does not allow setting it: then turn by the distance moved.
+        if (Math.Abs(position.X - centre.X) > 3 || Math.Abs(position.Y - centre.Y) > 3)
+        {
+            if (++_warpMisses > 6)
+            {
+                _warpWorks = false;
+                _lookLast = position;
+                return;
+            }
+        }
+        else
+        {
+            _warpMisses = 0;
+        }
+
+        if (!PointerWarp.To(this.PointToScreen(centre)))
+        {
+            _warpWorks = false;
+        }
+    }
+
+    private void SyncModifiers(KeyModifiers modifiers)
+    {
+        // A key whose release was missed (another window had the keyboard) must not go on steering.
+        if (!modifiers.HasFlag(KeyModifiers.Shift))
+        {
+            _keys.Remove(Key.LeftShift);
+            _keys.Remove(Key.RightShift);
+        }
+
+        if (!modifiers.HasFlag(KeyModifiers.Control))
+        {
+            _keys.Remove(Key.LeftCtrl);
+            _keys.Remove(Key.RightCtrl);
         }
     }
 
@@ -520,8 +649,19 @@ public sealed class CityControl : Control
     {
         base.OnKeyDown(e);
         _keys.Add(e.Key);
+        SyncModifiers(e.KeyModifiers);
+        // The keys that steer must not be taken by the focus (arrow keys, Tab, Space move it to other buttons and the flight would stop).
+        if (e.Key is Key.W or Key.A or Key.S or Key.D or Key.Q or Key.E or Key.C or Key.Space or Key.Up or Key.Down or Key.Left or Key.Right or Key.LeftCtrl or Key.LeftShift or Key.RightShift)
+        {
+            e.Handled = true;
+        }
+
         switch (e.Key)
         {
+            case Key.Tab when _camera.Mode == CameraMode.Fly && _lookArmed:
+                _lookArmed = false;
+                Cursor = new Cursor(StandardCursorType.Arrow);
+                break;
             case Key.V:
                 Mode = _camera.Mode == CameraMode.Map ? CameraMode.Fly : CameraMode.Map;
                 break;
@@ -530,6 +670,11 @@ public sealed class CityControl : Control
                 break;
             case Key.Space when _camera.Mode == CameraMode.Map:
                 FocusSelection();
+                break;
+            case Key.Escape when _camera.Mode == CameraMode.Fly && _lookArmed:
+                // The first Esc gives the mouse back; the next one clears the choice or leaves the full picture.
+                _lookArmed = false;
+                Cursor = new Cursor(StandardCursorType.Arrow);
                 break;
             case Key.Escape:
                 if (SelectedId is null && IsFullscreen)
@@ -557,6 +702,7 @@ public sealed class CityControl : Control
     {
         base.OnKeyUp(e);
         _keys.Remove(e.Key);
+        SyncModifiers(e.KeyModifiers);
     }
 
     private void MinimapTo(Point at)
@@ -606,7 +752,51 @@ public sealed class CityControl : Control
 
     // ---- Drawing ----------------------------------------------------------------------------------------------------
 
+    internal static int Skip { get; set; }
+
+    internal double RenderMs { get; private set; }
+
+    internal int FaceCount { get; private set; }
+
+    internal int WindowCount { get; private set; }
+
     public override void Render(DrawingContext context)
+    {
+        var started = Stopwatch.GetTimestamp();
+        // How often frames really come: when the machine cannot keep up, details are dropped by themselves (and come back when it can).
+        if (_lastRender != 0)
+        {
+            var gap = Stopwatch.GetElapsedTime(_lastRender).TotalMilliseconds;
+            if (gap < 400)
+            {
+                _gapAverage = (_gapAverage * 0.9) + (gap * 0.1);
+                _quality = _gapAverage switch
+                {
+                    > 55 => Math.Min(_quality + 1, 2),
+                    < 38 when _quality > 0 && _calm++ > 90 => _quality - 1,
+                    _ => _quality,
+                };
+                if (_gapAverage > 38)
+                {
+                    _calm = 0;
+                }
+            }
+        }
+
+        _lastRender = started;
+        RenderCore(context);
+        RenderMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+    }
+
+    private long _lastRender;
+    private double _gapAverage = 33;
+    private int _quality;
+    private int _calm;
+
+    /// <summary>0 = everything, 1 = no windows, outlines or grid, 2 = also fewer vehicles and no sparks.</summary>
+    internal int Quality => _quality;
+
+    private void RenderCore(DrawingContext context)
     {
         var width = Bounds.Width;
         var height = Bounds.Height;
@@ -648,7 +838,10 @@ public sealed class CityControl : Control
         _projector.Set(_camera, width, height);
         _frame.Clear();
         _flat.Clear();
-        DrawGround(context, palette, seconds);
+        if ((Skip & 2) == 0)
+        {
+            DrawGround(context, palette, seconds);
+        }
 
         var items = new List<(double Depth, Drawn? Poly, Action? Custom)>(4096);
         var selected = SelectedObject();
@@ -662,16 +855,31 @@ public sealed class CityControl : Control
             AddObject(items, part, selected, seconds);
         }
 
-        AddCrew(context, items, seconds);
-        AddTraffic(items, seconds);
-        AddClaude(context, items, seconds);
+        if ((Skip & 4) == 0)
+        {
+            AddCrew(context, items, seconds);
+            AddTraffic(items, seconds);
+            AddClaude(context, items, seconds);
+        }
+
         items.Sort((a, b) => b.Depth.CompareTo(a.Depth));
         var windows = 0;
         foreach (var (_, poly, custom) in items)
         {
             if (poly is not null)
             {
-                DrawFace(context, poly, seconds, ref windows);
+                if ((Skip & 32) != 0)
+                {
+                    using (context.PushRenderOptions(new RenderOptions { EdgeMode = EdgeMode.Aliased }))
+                    {
+                        DrawFace(context, poly, seconds, ref windows);
+                    }
+                }
+                else
+                {
+                    DrawFace(context, poly, seconds, ref windows);
+                }
+
                 _frame.Add(poly);
             }
             else
@@ -680,13 +888,33 @@ public sealed class CityControl : Control
             }
         }
 
+        FaceCount = _frame.Count;
+        WindowCount = windows;
         // The nearest is last, so picking walks the list from the end.
         _frame.Sort((a, b) => b.Depth.CompareTo(a.Depth));
-        DrawActivity(context, seconds, rings: false);
-        DrawMarkers(context, palette, seconds);
-        DrawLabels(context, palette, selected);
-        DrawHud(context, palette, seconds);
-        DrawBoard(context, palette);
+        if ((Skip & 8) == 0)
+        {
+            if ((Skip & 64) == 0 && _quality < 2)
+            {
+                DrawActivity(context, seconds, rings: false);
+                DrawMarkers(context, palette, seconds);
+            }
+
+            if ((Skip & 128) == 0)
+            {
+                DrawLabels(context, palette, selected);
+            }
+
+            if ((Skip & 256) == 0)
+            {
+                DrawHud(context, palette, seconds);
+            }
+
+            if ((Skip & 512) == 0)
+            {
+                DrawBoard(context, palette);
+            }
+        }
         _ = context;
         void DrawCentered(DrawingContext c, string text, Palette p, double w, double h)
         {
@@ -710,16 +938,36 @@ public sealed class CityControl : Control
             context.DrawGeometry(Brush(Color.FromRgb(11, 16, 32)), null, ground);
         }
 
-        var grid = new Pen(Brush(Color.FromArgb(22, 120, 150, 220)), 1);
-        for (var x = Math.Ceiling(gx0 / 20) * 20; x <= gx1; x += 20)
+        var gridGeometry = new StreamGeometry();
+        using (var gridPath = gridGeometry.Open())
+        if (_quality == 0)
         {
-            DrawWorldLine(context, grid, new Vec3(x, 0.05, gz0), new Vec3(x, 0.05, gz1));
+            void Line(Vec3 from, Vec3 to)
+            {
+                const int pieces = 12;
+                for (var i = 0; i < pieces; i++)
+                {
+                    if (_projector.Project(from + ((to - from) * (i / (double)pieces))) is { } pa && _projector.Project(from + ((to - from) * ((i + 1) / (double)pieces))) is { } pb)
+                    {
+                        gridPath.BeginFigure(new Point(pa.X, pa.Y), false);
+                        gridPath.LineTo(new Point(pb.X, pb.Y));
+                        gridPath.EndFigure(false);
+                    }
+                }
+            }
+
+            for (var x = Math.Ceiling(gx0 / 30) * 30; x <= gx1; x += 30)
+            {
+                Line(new Vec3(x, 0.05, gz0), new Vec3(x, 0.05, gz1));
+            }
+
+            for (var z = Math.Ceiling(gz0 / 30) * 30; z <= gz1; z += 30)
+            {
+                Line(new Vec3(gx0, 0.05, z), new Vec3(gx1, 0.05, z));
+            }
         }
 
-        for (var z = Math.Ceiling(gz0 / 20) * 20; z <= gz1; z += 20)
-        {
-            DrawWorldLine(context, grid, new Vec3(gx0, 0.05, z), new Vec3(gx1, 0.05, z));
-        }
+        context.DrawGeometry(null, _gridPen ??= new Pen(Brush(Color.FromArgb(26, 120, 150, 220)), 1), gridGeometry);
 
         foreach (var zone in scene.Zones)
         {
@@ -954,22 +1202,53 @@ public sealed class CityControl : Control
 
     private void DrawFace(DrawingContext context, Drawn poly, double seconds, ref int windows)
     {
+        var pts = poly.Points;
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var (x, y) in pts)
+        {
+            minX = Math.Min(minX, x);
+            maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y);
+            maxY = Math.Max(maxY, y);
+        }
+
+        // Off the picture, or too small to see: nothing to draw.
+        if (maxX < 0 || maxY < 0 || minX > Bounds.Width || minY > Bounds.Height || ((maxX - minX) < 1.2 && (maxY - minY) < 1.2))
+        {
+            return;
+        }
+
         var geometry = new StreamGeometry();
         using (var path = geometry.Open())
         {
-            path.BeginFigure(new Point(poly.Points[0].X, poly.Points[0].Y), true);
-            for (var i = 1; i < poly.Points.Length; i++)
+            path.BeginFigure(new Point(pts[0].X, pts[0].Y), true);
+            for (var i = 1; i < pts.Length; i++)
             {
-                path.LineTo(new Point(poly.Points[i].X, poly.Points[i].Y));
+                path.LineTo(new Point(pts[i].X, pts[i].Y));
             }
 
             path.EndFigure(true);
         }
 
         var color = Color.FromRgb(poly.Fill.R, poly.Fill.G, poly.Fill.B);
-        var edge = Mix(color, Colors.Black, 0.35);
-        context.DrawGeometry(Brush(color), new Pen(Brush(edge), 0.7, lineJoin: PenLineJoin.Round), geometry);
-        if (poly.Windows && poly.Source is { } face && poly.Depth < 120 && windows < 1800 && face.Points.Length == 4)
+        // An outline only on the big faces (it hides the seams there); small ones are cheaper without.
+        Pen? pen = null;
+        if ((Skip & 1) == 0 && _quality == 0 && (maxX - minX) * (maxY - minY) > 900)
+        {
+            var edge = Mix(color, Colors.Black, 0.35);
+            if (!_edgePens.TryGetValue(edge.ToUInt32(), out pen))
+            {
+                if (_edgePens.Count > 600)
+                {
+                    _edgePens.Clear();
+                }
+
+                _edgePens[edge.ToUInt32()] = pen = new Pen(Brush(edge), 0.7, lineJoin: PenLineJoin.Round);
+            }
+        }
+
+        context.DrawGeometry(Brush(color), pen, geometry);
+        if ((Skip & 16) == 0 && _quality == 0 && poly.Windows && poly.Source is { } face && poly.Depth < 120 && windows < 900 && face.Points.Length == 4)
         {
             windows += DrawWindows(context, face, poly.Owner, seconds);
         }
@@ -990,39 +1269,42 @@ public sealed class CityControl : Control
         var on = owner is null || owner.State is NodeState.On or NodeState.Warn or NodeState.Unknown;
         var count = 0;
         var seed = owner is null ? 3 : CityBuildings.HashOf(owner.Id);
-        for (var r = 0; r < rows; r++)
+        var litGeometry = new StreamGeometry();
+        var darkGeometry = new StreamGeometry();
+        using (var litPath = litGeometry.Open())
+        using (var darkPath = darkGeometry.Open())
         {
-            for (var c = 0; c < cols; c++)
+            for (var r = 0; r < rows; r++)
             {
-                var lit = on && ((seed + (r * 7) + (c * 13) + (int)(seconds / 9)) % 5 != 0);
-                var u0 = (c + 0.22) / cols;
-                var u1 = (c + 0.78) / cols;
-                var v0 = (r + 0.25) / rows * 0.86;
-                var v1 = (r + 0.7) / rows * 0.86;
-                var corners = new[] { p[0] + (across * u0) + (up * v0), p[0] + (across * u1) + (up * v0), p[0] + (across * u1) + (up * v1), p[0] + (across * u0) + (up * v1) };
-                var projected = corners.Select(point => _projector.Project(point)).ToArray();
-                if (projected.Any(each => each is null))
+                for (var c = 0; c < cols; c++)
                 {
-                    continue;
-                }
-
-                var geometry = new StreamGeometry();
-                using (var path = geometry.Open())
-                {
-                    path.BeginFigure(new Point(projected[0]!.Value.X, projected[0]!.Value.Y), true);
-                    for (var i = 1; i < 4; i++)
+                    var lit = on && ((seed + (r * 7) + (c * 13) + (int)(seconds / 9)) % 5 != 0);
+                    var u0 = (c + 0.22) / cols;
+                    var u1 = (c + 0.78) / cols;
+                    var v0 = (r + 0.25) / rows * 0.86;
+                    var v1 = (r + 0.7) / rows * 0.86;
+                    var a = _projector.Project(p[0] + (across * u0) + (up * v0));
+                    var b = _projector.Project(p[0] + (across * u1) + (up * v0));
+                    var c2 = _projector.Project(p[0] + (across * u1) + (up * v1));
+                    var d = _projector.Project(p[0] + (across * u0) + (up * v1));
+                    if (a is null || b is null || c2 is null || d is null)
                     {
-                        path.LineTo(new Point(projected[i]!.Value.X, projected[i]!.Value.Y));
+                        continue;
                     }
 
+                    var path = lit ? litPath : darkPath;
+                    path.BeginFigure(new Point(a.Value.X, a.Value.Y), true);
+                    path.LineTo(new Point(b.Value.X, b.Value.Y));
+                    path.LineTo(new Point(c2.Value.X, c2.Value.Y));
+                    path.LineTo(new Point(d.Value.X, d.Value.Y));
                     path.EndFigure(true);
+                    count++;
                 }
-
-                context.DrawGeometry(Brush(lit ? Color.FromRgb(255, 224, 150) : Color.FromRgb(18, 24, 42), lit ? 0.9 : 0.85), null, geometry);
-                count++;
             }
         }
 
+        context.DrawGeometry(Brush(Color.FromRgb(18, 24, 42), 0.85), null, darkGeometry);
+        context.DrawGeometry(Brush(Color.FromRgb(255, 224, 150), 0.9), null, litGeometry);
         return count;
     }
 
@@ -1104,9 +1386,6 @@ public sealed class CityControl : Control
         var m = new MeshBuilder();
         m.Box(0, 0.25, 0, 1.3, 0.55, 2.6, color, glow: true);
         m.Box(0, 0.8, -0.2, 1.05, 0.55, 1.3, CityBuildings.Mix(color, new Rgb(20, 28, 48), 0.6));
-        m.Box(0.4, 0.3, 1.32, 0.3, 0.25, 0.08, new Rgb(255, 250, 220), glow: true);
-        m.Box(-0.4, 0.3, 1.32, 0.3, 0.25, 0.08, new Rgb(255, 250, 220), glow: true);
-        m.Box(0, 1.37, -0.2, 0.6, 0.12, 0.8, new Rgb(255, 255, 255), glow: true);
         return _cars[color] = m.Faces;
     }
 
@@ -1115,7 +1394,7 @@ public sealed class CityControl : Control
     {
         var zero = new Vec3(0, 0, 0);
         const double speed = 15;
-        const double spacing = 24;
+        var spacing = _quality >= 2 ? 60.0 : 30.0;
         foreach (var lane in _lanes)
         {
             for (var way = 0; way < 2; way++)
@@ -1131,6 +1410,11 @@ public sealed class CityControl : Control
                 for (var d = ((seconds * speed) + phase) % spacing; d < route.Length; d += spacing)
                 {
                     var here = route.At(d);
+                    if (_projector.Project(new Vec3(here.X, CityScene.Ground + 0.5, here.Z)) is not { } onScreen || (onScreen.X < -40 || onScreen.Y < -40 || onScreen.X > Bounds.Width + 40 || onScreen.Y > Bounds.Height + 40) || (here - _projector.Position).Length > 320)
+                    {
+                        continue;
+                    }
+
                     var ahead = route.At(Math.Min(d + 1, route.Length));
                     var behind = route.At(Math.Max(d - 1, 0));
                     var angle = Math.Atan2(ahead.X - behind.X, ahead.Z - behind.Z);
@@ -1572,7 +1856,15 @@ public sealed class CityControl : Control
     private void DrawHud(DrawingContext context, Palette palette, double seconds)
     {
         var fly = _camera.Mode == CameraMode.Fly;
-        if (fly)
+        if (fly && !_lookArmed)
+        {
+            var click = Text("Klick ins Bild: Maus einfangen und losfliegen", 13, palette.Text);
+            var box = new Rect((Bounds.Width - click.Width) / 2 - 12, Bounds.Height * 0.4, click.Width + 24, click.Height + 12);
+            context.DrawRectangle(Brush(Color.FromRgb(10, 14, 28), 0.82), new Pen(palette.Border, 1), box, 10, 10);
+            context.DrawText(click, new Point(box.X + 12, box.Y + 6));
+        }
+
+        if (fly && _lookArmed)
         {
             var (cx, cy) = (Bounds.Width / 2, Bounds.Height / 2);
             var pen = new Pen(Brush(Colors.White, 0.7), 1.4);
@@ -1586,7 +1878,7 @@ public sealed class CityControl : Control
         if (_hintUntil > seconds)
         {
             var hint = fly
-                ? "Freiflug: Maus gedrückt halten = umsehen · W A S D fliegen · Leertaste hoch · Strg runter · Umschalt schnell · Rad = Tempo · V Karte · H Hilfe aus"
+                ? "Freiflug: Maus bewegen = umsehen · Klick = auswählen · W A S D fliegen · Leertaste hoch · Strg runter · Umschalt schnell · Rad = Tempo · Esc Maus freigeben · V Karte · H Hilfe aus"
                 : "Karte: links ziehen = verschieben · rechts ziehen = drehen · Rad = zoomen · W A S D · Q E drehen · Doppelklick = hinfliegen · V Freiflug · F Übersicht · H Hilfe aus";
             var text = Text(hint, 11, palette.Text);
             text.MaxTextWidth = Math.Max(Bounds.Width - side - 52, 120);
@@ -1643,14 +1935,14 @@ public sealed class CityControl : Control
     private SolidColorBrush Brush(Color color, double opacity = 1)
     {
         var tinted = opacity >= 1 ? color : Color.FromArgb((byte)(color.A * opacity), color.R, color.G, color.B);
-        if (!_brushes.TryGetValue(tinted.ToString(), out var brush))
+        if (!_brushes.TryGetValue(tinted.ToUInt32(), out var brush))
         {
             if (_brushes.Count > 4000)
             {
                 _brushes.Clear();
             }
 
-            _brushes[tinted.ToString()] = brush = new SolidColorBrush(tinted);
+            _brushes[tinted.ToUInt32()] = brush = new SolidColorBrush(tinted);
         }
 
         return brush;

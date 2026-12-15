@@ -170,6 +170,75 @@ public class CityViewTests
     });
 
     [Fact]
+    public Task InFlight_TheMouseLooksAroundWithoutAButton_UntilEscGivesItBack() => Headless.Run(async () =>
+    {
+        var (_, widget, window, city) = await ShowCityAsync();
+        widget.ViewModel.CameraMode = CameraMode.Fly;
+        Draw(window);
+        city.Focus();
+        var middle = InWindow(window, city, new Point(city.Bounds.Width / 2, city.Bounds.Height / 2));
+        window.MouseMove(middle, RawInputModifiers.None);
+        var yaw = city.Camera.FlyYaw;
+        window.MouseMove(middle + new Point(60, 0), RawInputModifiers.None);
+        Assert.NotEqual(yaw, city.Camera.FlyYaw);
+
+        // Esc gives the mouse back: moving no longer turns the view.
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        yaw = city.Camera.FlyYaw;
+        window.MouseMove(middle + new Point(120, 10), RawInputModifiers.None);
+        window.MouseMove(middle + new Point(180, 20), RawInputModifiers.None);
+        Assert.Equal(yaw, city.Camera.FlyYaw);
+
+        // The next click takes it again (and chooses nothing).
+        window.MouseDown(middle, MouseButton.Left, RawInputModifiers.None);
+        window.MouseUp(middle, MouseButton.Left, RawInputModifiers.None);
+        window.MouseMove(middle + new Point(40, 0), RawInputModifiers.None);
+        window.MouseMove(middle + new Point(90, 0), RawInputModifiers.None);
+        Assert.NotEqual(yaw, city.Camera.FlyYaw);
+        await widget.StopAsync(CancellationToken.None);
+    });
+
+    [Fact]
+    public Task InFlight_TheSteeringKeysStayWithTheCity_AndNoKeyStaysPressedWhenTheWindowIsLeft() => Headless.Run(async () =>
+    {
+        var (_, widget, window, city) = await ShowCityAsync();
+        widget.ViewModel.CameraMode = CameraMode.Fly;
+        Draw(window);
+        city.Focus();
+        foreach (var (key, physical) in new[] { (Key.Down, PhysicalKey.ArrowDown), (Key.Left, PhysicalKey.ArrowLeft), (Key.Space, PhysicalKey.Space), (Key.Tab, PhysicalKey.Tab) })
+        {
+            window.KeyPress(key, RawInputModifiers.None, physical, null);
+            window.KeyRelease(key, RawInputModifiers.None, physical, null);
+        }
+
+        Assert.True(city.IsFocused, "the arrow keys and Space keep the focus on the city");
+
+        for (var i = 0; i < 70; i++)
+        {
+            await Task.Delay(20);
+            city.Advance();
+        }
+
+        var start = city.Camera.FlyPosition;
+        window.KeyPress(Key.W, RawInputModifiers.None, PhysicalKey.W, "w");
+        await Task.Delay(60);
+        city.Advance();
+        var moved = (city.Camera.FlyPosition - start).Length;
+        Assert.True(moved > 0, "W flies");
+
+        // The focus goes away while W is down; the key release never comes. The flight must stop.
+        window.FocusManager?.Focus(null);
+        Headless.Settle();
+        Assert.False(city.IsFocused);
+        var stop = city.Camera.FlyPosition;
+        await Task.Delay(60);
+        city.Advance();
+        Assert.Equal(stop, city.Camera.FlyPosition);
+        await widget.StopAsync(CancellationToken.None);
+    });
+
+    [Fact]
     public Task TheSettingsPanel_HasTheSensitivitySlider_ThatChangesTheMouse_AndIsRemembered() => Headless.Run(async () =>
     {
         var (setup, widget, window, city) = await ShowCityAsync();
