@@ -11,7 +11,7 @@ namespace Meerkat.Plugins.SystemLandscape.Tests;
 
 public class CityViewTests
 {
-    private static async Task<(Setup Setup, InfrastructureWidget Widget, Window Window, CityControl City)> ShowCityAsync(Setup? given = null)
+    private static async Task<(Setup Setup, InfrastructureWidget Widget, Window Window, CityControl City)> ShowCityAsync(Setup? given = null, bool rotate = false)
     {
         var setup = given ?? new Setup();
         var widget = setup.Create();
@@ -19,9 +19,26 @@ public class CityViewTests
         await Headless.Until(() => widget.Controller.Snapshot.Summary is not null, "the first answer");
         DockPanel.SetDock(widget.HeaderView!, Dock.Top);
         var window = Headless.Show(new DockPanel { Children = { widget.HeaderView!, widget.View } }, 1100, 720);
+        widget.ViewModel.AutoRotate = rotate;
         widget.ViewModel.Is3D = true;
         Draw(window);
-        return (setup, widget, window, window.All<CityControl>().Single());
+        var city = window.All<CityControl>().Single();
+
+        // The first picture glides in; wait until the camera has come to rest, so that what was drawn is where it stays.
+        await Rest(city);
+        Draw(window);
+        return (setup, widget, window, city);
+    }
+
+    // Lets the dispatcher run (its timers move the camera) until the first picture has glided in.
+    private static async Task Rest(CityControl city)
+    {
+        for (var i = 0; i < 40; i++)
+        {
+            await Task.Delay(15);
+            Headless.Settle();
+            city.Advance();
+        }
     }
 
     private static void Draw(Window window)
@@ -172,6 +189,22 @@ public class CityViewTests
     });
 
     [Fact]
+    public Task TheCity_TurnsByItselfUnlessSwitchedOff() => Headless.Run(async () =>
+    {
+        var (_, widget, _, city) = await ShowCityAsync(rotate: true);
+        var yaw = city.Camera.Yaw;
+
+        await Headless.Until(() => city.Camera.Yaw > yaw + 0.02, "the turning of the city");
+
+        widget.ViewModel.AutoRotate = false;
+        await Rest(city);
+        var still = city.Camera.Yaw;
+        await Rest(city);
+        Assert.Equal(still, city.Camera.Yaw, 3);
+        await widget.StopAsync(CancellationToken.None);
+    });
+
+    [Fact]
     public Task TheChosenView_IsKeptForTheNextStart() => Headless.Run(async () =>
     {
         var setup = new Setup();
@@ -222,14 +255,12 @@ public class CityViewTests
         Assert.Equal(6, city.Scene.Parts.Count);
 
         city.Camera.FocusOn(part.Center, 6, part.Height);
-        for (var i = 0; i < 80; i++)
-        {
-            city.Advance();
-            Thread.Sleep(5);
-        }
-
+        await Rest(city);
+        await Rest(city);
         Draw(window);
-        window.ClickAt(InWindow(window, city, city.ScreenOf("ollama")!.Value));
+        var at = city.ScreenOf("ollama");
+        Assert.NotNull(at);
+        window.ClickAt(InWindow(window, city, at!.Value));
 
         Assert.Equal("srv1", widget.ViewModel.SelectedId);
         Assert.Equal("Server one", window.Classed<TextBlock>("detailTitle").Text);

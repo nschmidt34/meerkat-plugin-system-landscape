@@ -37,6 +37,9 @@ public sealed class InfrastructureSettings
 
     public bool Labels3D { get; set; } = true;
 
+    /// <summary>The city turns slowly by itself in the map view.</summary>
+    public bool AutoRotate3D { get; set; } = true;
+
     [JsonIgnore]
     public TimeSpan StatusInterval => TimeSpan.FromSeconds(Math.Clamp(StatusIntervalSeconds, MinStatusSeconds, MaxStatusSeconds));
 

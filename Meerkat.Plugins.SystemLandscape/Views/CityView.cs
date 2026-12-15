@@ -30,6 +30,7 @@ public sealed class CityView : UserControl
         _city.Bind(CityControl.MoveSpeedProperty, new Binding(nameof(InfrastructureViewModel.MoveSpeed)));
         _city.Bind(CityControl.FieldOfViewProperty, new Binding(nameof(InfrastructureViewModel.FieldOfView)));
         _city.Bind(CityControl.InvertYProperty, new Binding(nameof(InfrastructureViewModel.InvertY)));
+        _city.Bind(CityControl.AutoRotateProperty, new Binding(nameof(InfrastructureViewModel.AutoRotate)));
         _city.Bind(CityControl.ShowLabelsProperty, new Binding(nameof(InfrastructureViewModel.ShowLabels)));
         _city.FullscreenRequested += (_, _) => FullscreenRequested?.Invoke(this, EventArgs.Empty);
 
@@ -143,6 +144,7 @@ public sealed class CityView : UserControl
                     Slide(40, 100, 1, nameof(InfrastructureViewModel.FieldOfView)),
                     Check("Maus nach oben = nach unten sehen", nameof(InfrastructureViewModel.InvertY)),
                     Check("Namen anzeigen", nameof(InfrastructureViewModel.ShowLabels)),
+                    Check("Stadt dreht sich von selbst", nameof(InfrastructureViewModel.AutoRotate)),
                 },
             },
         };

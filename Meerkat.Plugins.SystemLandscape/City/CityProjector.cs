@@ -38,6 +38,9 @@ internal sealed class CityProjector
     private double _cx;
     private double _cy;
 
+    /// <summary>Pixels of the picture for something of the size one at the distance one.</summary>
+    public double Focal => _focal;
+
     public double Width { get; private set; }
 
     public double Height { get; private set; }

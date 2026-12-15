@@ -119,6 +119,19 @@ internal sealed class CityCamera
         _goalDistance = Math.Clamp(Math.Max(width * 1.06 / (th * Math.Max(aspect, 0.3)), (depth * 1.12 * Math.Sin(1.05) / th * 1.1) + 14) * 1.12, 60, MaxDistance);
     }
 
+    /// <summary>The first picture: the camera starts high and to the side and glides to the overview.</summary>
+    public void Swoop()
+    {
+        if (Mode != CameraMode.Map)
+        {
+            return;
+        }
+
+        Distance = Math.Min(MaxDistance, _goalDistance * 1.8);
+        Yaw = _goalYaw - 0.9;
+        Pitch = 0.45;
+    }
+
     /// <summary>Jumps to the overview without any flight (the first picture).</summary>
     public void SnapOverview(Vec3 center, double width, double depth, double aspect)
     {
@@ -215,7 +228,8 @@ internal sealed class CityCamera
         }
     }
 
-    public void Step(double dt, CameraInput input, (double MinX, double MinZ, double MaxX, double MaxZ) bounds)
+    /// <param name="spin">How fast the map view turns by itself, in radians per second (zero: not at all).</param>
+    public void Step(double dt, CameraInput input, (double MinX, double MinZ, double MaxX, double MaxZ) bounds, double spin = 0)
     {
         if (_flight is { } flight)
         {
@@ -241,7 +255,7 @@ internal sealed class CityCamera
                 _flight = null;
             }
 
-            _goalYaw += input.Turn * dt * 1.4;
+            _goalYaw += (input.Turn * dt * 1.4) + (spin * dt);
             _goalTarget = new Vec3(Math.Clamp(_goalTarget.X, bounds.MinX - 40, bounds.MaxX + 40), _goalTarget.Y, Math.Clamp(_goalTarget.Z, bounds.MinZ - 40, bounds.MaxZ + 40));
             var follow = 1 - Math.Exp(-dt * 11);
             Target += (_goalTarget - Target) * follow;

@@ -61,10 +61,7 @@ internal static class CityBuildings
         m.Box(x - 3.5, G + 8, z, 14, 7, 9, c, true);
         Trim(m, x, G + 8, z, 24.6, 14.6, c);
         Trim(m, x - 3.5, G + 15, z, 14.6, 9.6, c);
-        var crystal = new MeshBuilder();
-        crystal.Octahedron(x - 3.5, G + 21, z, 2.6, Violet);
-        spin.Add(new Spinner(crystal.Faces, new Vec3(x - 3.5, G + 21, z), 1.1));
-        m.Prism(x - 3.5, G + 15.5, z, 0.25, 0.25, 3.8, 6, Violet, true);
+        m.Prism(x - 3.5, G + 15.5, z, 0.25, 0.25, 4.6, 6, Violet, true);
         m.Prism(x - 15, G, z + 10, 4.5, 4.5, 0.25, 18, Violet, true);
         return (24, 14, 24);
     }
@@ -310,43 +307,70 @@ internal static class CityBuildings
     {
         var tint = GroupColors[(int)((uint)HashOf(part.Group.Length > 0 ? part.Group : "x") % (uint)GroupColors.Length)];
         var m = new MeshBuilder();
-        var body = Mix(tint, new Rgb(255, 255, 255), 0.25);
-        m.Box(x, G, z, 4.4, 0.22, 4.4, Scale(tint, 0.35));
+        var wall = Mix(tint, new Rgb(236, 240, 250), 0.45);
+        var roof = Scale(tint, 0.62);
+        var warm = new Rgb(255, 221, 150);
+        var dark = new Rgb(20, 26, 44);
+        var stone = new Rgb(70, 82, 110);
+        // A plinth and a path to the door make every part a place of its own.
+        m.Box(x, G, z, 4.6, 0.25, 4.6, Scale(tint, 0.3));
+        m.Box(x, G + 0.25, z, 0.1, 0.05, 0.1, dark);
         double top;
         if (part.Group.Contains("Container", StringComparison.OrdinalIgnoreCase))
         {
-            m.Box(x, G + 0.22, z, 3.6, 2.2, 2.2, body);
-            for (var i = -1; i <= 1; i++)
+            // Two shipping containers with ribs and a lit door.
+            m.Box(x, G + 0.25, z, 3.8, 1.5, 2.0, wall);
+            m.Box(x + 0.2, G + 1.75, z, 3.4, 1.4, 1.8, Mix(tint, new Rgb(255, 255, 255), 0.15));
+            for (var i = -3; i <= 3; i++)
             {
-                m.Box(x + (i * 1.1), G + 0.22, z, 0.18, 2.3, 2.3, new Rgb(11, 16, 32));
+                m.Box(x + (i * 0.52), G + 0.25, z + 1.02, 0.12, 1.5, 0.1, Scale(wall, 0.7));
+                m.Box(x + 0.2 + (i * 0.48), G + 1.75, z + 0.92, 0.1, 1.4, 0.1, Scale(wall, 0.72));
             }
 
-            top = 2.6;
+            m.Box(x + 1.7, G + 0.4, z + 1.06, 0.1, 1.1, 0.1, warm, glow: true);
+            top = 3.2;
         }
         else if (part.Group.Contains("Geplante", StringComparison.OrdinalIgnoreCase) || part.Group.Contains("Aufgaben", StringComparison.OrdinalIgnoreCase))
         {
-            m.Prism(x, G + 0.22, z, 1.1, 0.8, 3.4, 8, body);
-            m.Box(x, G + 2.9, z + 0.8, 0.9, 0.9, 0.12, new Rgb(243, 244, 246), glow: true);
-            m.Prism(x, G + 3.6, z, 1.1, 0, 1.2, 8, Scale(tint, 0.6));
-            top = 5.2;
+            // A clock tower: schedules are about time.
+            m.Box(x, G + 0.25, z, 2.0, 0.5, 2.0, stone);
+            m.Box(x, G + 0.75, z, 1.5, 3.2, 1.5, wall);
+            m.Box(x, G + 3.95, z, 1.9, 0.25, 1.9, Scale(wall, 0.8));
+            m.Prism(x, G + 4.2, z, 1.25, 0.0, 1.9, 4, roof, turn: Math.PI / 4);
+            m.Prism(x, G + 3.0, z + 0.78, 0.55, 0.55, 0.06, 14, new Rgb(250, 250, 245), true);
+            m.Box(x, G + 3.0, z + 0.84, 0.07, 0.5, 0.03, dark);
+            m.Box(x + 0.12, G + 3.0, z + 0.84, 0.32, 0.06, 0.03, dark);
+            m.Box(x, G + 1.2, z + 0.78, 0.4, 0.7, 0.05, warm, glow: true);
+            top = 6.4;
         }
-        else if (HashOf(part.Id) % 2 == 0)
+        else if (HashOf(part.Id) % 3 == 0)
         {
-            m.Box(x, G + 0.22, z, 3, 2.4, 3, body);
-            m.Prism(x, G + 2.6, z, 2.4, 0, 1.5, 4, Scale(tint, 0.55), turn: Math.PI / 4);
-            m.Box(x, G + 0.22, z + 1.52, 0.7, 1.1, 0.1, new Rgb(255, 217, 160), glow: true);
-            top = 4.3;
+            // A round barn: a drum with a dome.
+            m.Prism(x, G + 0.25, z, 1.55, 1.55, 2.2, 14, wall);
+            m.Prism(x, G + 1.9, z, 1.6, 1.6, 0.18, 14, Scale(tint, 0.75));
+            m.Sphere(x, G + 2.45, z, 1.55, roof, false, 3, 14);
+            m.Box(x, G + 0.25, z + 1.5, 0.8, 1.3, 0.1, warm, glow: true);
+            m.Prism(x + 0.9, G + 3.3, z - 0.4, 0.08, 0.08, 1.0, 5, stone);
+            top = 4.8;
         }
         else
         {
-            m.Prism(x, G + 0.22, z, 1.5, 1.5, 3, 12, body);
-            m.Sphere(x, G + 3.22, z, 1.5, body, false, 2, 12);
+            // A cottage: walls, a roof with eaves, a chimney, a door and two windows.
+            m.Box(x, G + 0.25, z, 3.2, 2.2, 2.8, wall);
+            m.Gable(x, G + 2.45, z, 3.9, 3.5, 1.7, roof);
+            m.Box(x + 0.95, G + 3.3, z - 0.6, 0.5, 1.4, 0.5, Scale(wall, 0.65));
+            m.Box(x, G + 0.25, z + 1.42, 0.7, 1.35, 0.1, warm, glow: true);
+            m.Box(x - 1.65, G + 0.25, z + 1.42, 0.04, 0.04, 0.04, dark);
+            m.Box(x - 1.0, G + 1.1, z + 1.43, 0.55, 0.6, 0.08, warm, glow: true);
+            m.Box(x + 1.0, G + 1.1, z + 1.43, 0.55, 0.6, 0.08, warm, glow: true);
+            m.Box(x - 1.0, G + 1.0, z + 1.46, 0.7, 0.07, 0.06, Scale(wall, 0.6));
+            m.Box(x + 1.0, G + 1.0, z + 1.46, 0.7, 0.07, 0.06, Scale(wall, 0.6));
             top = 4.7;
         }
 
         var lamp = m.Faces.Count;
-        m.Sphere(x, G + top + 0.5, z, 0.42, new Rgb(148, 163, 184), true, 2, 6);
-        var obj = new CityObject(CityKind.Part, part.Id, node.Id, new Vec3(x, G, z), 4.6, 4.6, top + 1.2) { Node = node, Part = part, Color = tint };
+        m.Sphere(x, G + top + 0.75, z, 0.45, new Rgb(148, 163, 184), true, 2, 6);
+        var obj = new CityObject(CityKind.Part, part.Id, node.Id, new Vec3(x, G, z), 4.6, 4.6, top + 1.4) { Node = node, Part = part, Color = tint };
         for (var i = 0; i < m.Faces.Count; i++)
         {
             var f = m.Faces[i];

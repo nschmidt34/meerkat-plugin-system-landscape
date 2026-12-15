@@ -105,6 +105,7 @@ public sealed partial class InfrastructureViewModel : ObservableObject
             _fieldOfView = saved.FieldOfView3D;
             _invertY = saved.InvertY3D;
             _showLabels = saved.Labels3D;
+            _autoRotate = saved.AutoRotate3D;
         }
 
         controller.Changed += (_, _) => Update();
@@ -142,6 +143,9 @@ public sealed partial class InfrastructureViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _showLabels = true;
+
+    [ObservableProperty]
+    private bool _autoRotate = true;
 
     /// <summary>What the button in the header offers: the other view.</summary>
     public string ViewToggleText => Is3D ? "2D" : "3D";
@@ -264,6 +268,8 @@ public sealed partial class InfrastructureViewModel : ObservableObject
 
     partial void OnShowLabelsChanged(bool value) => Remember();
 
+    partial void OnAutoRotateChanged(bool value) => Remember();
+
     // Sliders send a value for every pixel; the file is written when they rest.
     private void Remember()
     {
@@ -287,6 +293,7 @@ public sealed partial class InfrastructureViewModel : ObservableObject
                         settings.FieldOfView3D = FieldOfView;
                         settings.InvertY3D = InvertY;
                         settings.Labels3D = ShowLabels;
+                        settings.AutoRotate3D = AutoRotate;
                     });
                 }
             }),

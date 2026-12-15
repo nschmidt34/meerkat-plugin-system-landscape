@@ -156,7 +156,7 @@ public class Screenshots
     });
 
     [Fact]
-    public Task City_Pictures() => Headless.Run(() =>
+    public Task City_Pictures() => Headless.Run(async () =>
     {
         if (Folder is null)
         {
@@ -178,11 +178,27 @@ public class Screenshots
             }
 
             city.SelectedId = name == "07-city-fly" ? "srv1" : null;
-            for (var i = 0; i < 3; i++)
+            city.AutoRotate = false;
+            for (var i = 0; i < 60; i++)
             {
-                city.InvalidateVisual();
+                await Task.Delay(15);
                 Headless.Settle();
+                city.Advance();
             }
+
+            if (name == "06-city-map")
+            {
+                city.Camera.FocusOn(new City.Vec3(110, 0, 60), 30, 8);
+                for (var i = 0; i < 60; i++)
+                {
+                    await Task.Delay(15);
+                    Headless.Settle();
+                    city.Advance();
+                }
+            }
+
+            city.InvalidateVisual();
+            Headless.Settle();
 
             Save(window, name);
         }

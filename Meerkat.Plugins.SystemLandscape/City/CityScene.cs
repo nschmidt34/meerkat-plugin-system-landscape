@@ -146,13 +146,21 @@ internal sealed class CityScene
 
     public IReadOnlyList<CityObject> Parts => _parts.Values.ToList();
 
-    public IReadOnlyList<CityObject> Fillers { get; private set; } = [];
-
     public IReadOnlyList<CityRoad> Roads { get; private set; } = [];
 
     public (double MinX, double MinZ, double MaxX, double MaxZ) Bounds { get; private set; } = (0, 0, 400, 240);
 
     public Vec3 Center => new((Bounds.MinX + Bounds.MaxX) / 2, 0, (Bounds.MinZ + Bounds.MaxZ) / 2);
+
+    /// <summary>Where Claude hovers: above the machine that Claude Code runs on, where every order starts.</summary>
+    public Vec3? ClaudeAnchor
+    {
+        get
+        {
+            var home = Node(MapLayout.EntryNodeId) ?? _nodes.Values.FirstOrDefault();
+            return home is null ? null : new Vec3(home.Center.X, CityScene.Ground + home.Height + 9, home.Center.Z);
+        }
+    }
 
     public IEnumerable<CityObject> Objects => _nodes.Values.Concat(_parts.Values);
 
@@ -188,7 +196,6 @@ internal sealed class CityScene
         scene.Bounds = zones.Count == 0
             ? (scene._nodes.Values.Select(o => o.Center.X).DefaultIfEmpty(0).Min() - 40, scene._nodes.Values.Select(o => o.Center.Z).DefaultIfEmpty(0).Min() - 40, scene._nodes.Values.Select(o => o.Center.X).DefaultIfEmpty(400).Max() + 40, scene._nodes.Values.Select(o => o.Center.Z).DefaultIfEmpty(240).Max() + 40)
             : (zones.Min(z => z.X), zones.Min(z => z.Z), zones.Max(z => z.X + z.Width), zones.Max(z => z.Z + z.Depth));
-        scene.Fillers = scene.MakeFillers();
         return scene;
     }
 
@@ -454,59 +461,6 @@ internal sealed class CityScene
 
         points.Add(P(b.X, b.Z));
         return points;
-    }
-
-    private List<CityObject> MakeFillers()
-    {
-        var fillers = new List<CityObject>();
-        var keep = _nodes.Values.Select(o => (o.Center.X, o.Center.Z, R: (Math.Max(o.Width, o.Depth) / 2) + 6))
-            .Concat(_parts.Values.Select(o => (o.Center.X, o.Center.Z, R: 5.0))).ToList();
-        foreach (var zone in Zones)
-        {
-            var random = new Random(zone.Id.Aggregate(17, (h, c) => unchecked((h * 31) + c)));
-            var want = (int)Math.Min(28, zone.Width * zone.Depth / 420);
-            for (var tries = 0; tries < 500 && want > 0; tries++)
-            {
-                var x = zone.X + 6 + (random.NextDouble() * (zone.Width - 12));
-                var z = zone.Z + 6 + (random.NextDouble() * (zone.Depth - 16));
-                var size = 3 + (random.NextDouble() * 3.4);
-                if (keep.Any(k => Math.Abs(k.X - x) < k.R + size && Math.Abs(k.Z - z) < k.R + size)
-                    || Roads.Any(road => !road.Cable && NearRoad(road.Points, x, z, size + 3)))
-                {
-                    continue;
-                }
-
-                var height = 2 + (random.NextDouble() * 6);
-                var mesh = new MeshBuilder();
-                var tone = (byte)(46 + random.Next(34));
-                mesh.Box(x, Ground, z, size, height, size, new Rgb(tone, (byte)(tone + 8), (byte)(tone + 26)), windows: true);
-                var filler = new CityObject(CityKind.Node, "filler", string.Empty, new Vec3(x, Ground, z), size, size, height);
-                filler.Faces.AddRange(mesh.Faces);
-                fillers.Add(filler);
-                keep.Add((x, z, size));
-                want--;
-            }
-        }
-
-        return fillers;
-    }
-
-    private static bool NearRoad(IReadOnlyList<Vec3> points, double x, double z, double distance)
-    {
-        for (var i = 1; i < points.Count; i++)
-        {
-            var (a, b) = (points[i - 1], points[i]);
-            var dx = b.X - a.X;
-            var dz = b.Z - a.Z;
-            var length2 = (dx * dx) + (dz * dz);
-            var t = length2 < 1e-9 ? 0 : Math.Clamp((((x - a.X) * dx) + ((z - a.Z) * dz)) / length2, 0, 1);
-            if (Math.Sqrt(Math.Pow(x - (a.X + (dx * t)), 2) + Math.Pow(z - (a.Z + (dz * t)), 2)) < distance)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static List<Vec3> RoundedRectangle(double x, double z, double w, double d, double r)

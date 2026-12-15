@@ -131,17 +131,29 @@ public class CityTests
     }
 
     [Fact]
-    public void Fillers_NeverStandOnBuildingsOrStreets()
+    public void NothingStandsInTheCityButMachinesAndTheirParts()
     {
         var scene = CityScene.Build(Topology);
 
-        foreach (var filler in scene.Fillers)
+        Assert.Equal(scene.Nodes.Count + scene.Parts.Count, scene.Objects.Count());
+    }
+
+    [Fact]
+    public void TheMapViewTurnsByItself_AndKeepsItsTarget()
+    {
+        var camera = new CityCamera();
+        camera.SnapOverview(new Vec3(120, 0, 70), 240, 130, 1.6);
+        var yaw = camera.Yaw;
+        var target = camera.Target;
+
+        for (var i = 0; i < 60; i++)
         {
-            foreach (var node in scene.Nodes)
-            {
-                Assert.False(Math.Abs(node.Center.X - filler.Center.X) < (node.Width + filler.Width) / 2 && Math.Abs(node.Center.Z - filler.Center.Z) < (node.Depth + filler.Depth) / 2);
-            }
+            camera.Step(0.05, default, Wide, 0.14);
         }
+
+        Assert.True(camera.Yaw - yaw > 0.3, "it turned");
+        Assert.Equal(target.X, camera.Target.X, 3);
+        Assert.Equal(target.Z, camera.Target.Z, 3);
     }
 
     [Fact]

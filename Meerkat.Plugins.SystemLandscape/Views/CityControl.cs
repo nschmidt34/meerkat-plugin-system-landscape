@@ -47,6 +47,9 @@ public sealed class CityControl : Control
     public static readonly StyledProperty<bool> InvertYProperty =
         AvaloniaProperty.Register<CityControl, bool>(nameof(InvertY));
 
+    public static readonly StyledProperty<bool> AutoRotateProperty =
+        AvaloniaProperty.Register<CityControl, bool>(nameof(AutoRotate), true);
+
     public static readonly StyledProperty<bool> IsFullscreenProperty =
         AvaloniaProperty.Register<CityControl, bool>(nameof(IsFullscreen));
 
@@ -70,6 +73,12 @@ public sealed class CityControl : Control
     private CityScene? _scene;
     private IReadOnlyList<CrewSlot> _slots = [];
     private IReadOnlyList<CityRoute> _routes = [];
+    private IReadOnlyList<Lane> _lanes = [];
+    private List<Face>? _claudeOuter;
+    private List<Face>? _claudeInner;
+    private readonly Dictionary<Rgb, List<Face>> _cars = [];
+
+    private sealed record Lane(LabJob Job, Rgb Color, CityRoute Out, CityRoute Back);
     private double _lastSeconds;
     private bool _fitted;
     private string? _selectedPart;
@@ -83,6 +92,9 @@ public sealed class CityControl : Control
     private bool _minimapDrag;
     private Rect _minimap;
     private double _hintUntil = 9;
+    private double _lastInput;
+    private const double IdleBeforeRotation = 2.5;
+    private const double RotationSpeed = 0.14;
     private Palette? _palette;
 
     public CityControl()
@@ -154,6 +166,13 @@ public sealed class CityControl : Control
     {
         get => GetValue(InvertYProperty);
         set => SetValue(InvertYProperty, value);
+    }
+
+    /// <summary>The map view turns slowly about the city when nobody steers.</summary>
+    public bool AutoRotate
+    {
+        get => GetValue(AutoRotateProperty);
+        set => SetValue(AutoRotateProperty, value);
     }
 
     /// <summary>Set by the page while the city fills a window of its own; then Esc leaves it.</summary>
@@ -330,6 +349,13 @@ public sealed class CityControl : Control
         _scene.Apply(Summary, State);
         _slots = _scene.CrewSlots(Summary);
         _routes = _scene.RoutesOf(Summary);
+        // Every running job drives on its own lane of the streets, out on one side and back on the other, in its colour.
+        _lanes = _routes.Take(14).Select((route, i) =>
+        {
+            var offset = 0.9 * (1 + (i % 3));
+            var back = new CityRoute(route.Job, OffsetLine(route.Points, -offset).AsEnumerable().Reverse().ToList());
+            return new Lane(route.Job, JobColors.Of(route.Job), new CityRoute(route.Job, OffsetLine(route.Points, offset)), back);
+        }).ToList();
     }
 
     private CityObject? SelectedObject()
@@ -383,7 +409,15 @@ public sealed class CityControl : Control
             fly ? (Down(Key.Space, Key.E) ? 1 : 0) - (Down(Key.LeftCtrl, Key.C, Key.Q) ? 1 : 0) : 0,
             fly ? 0 : (Down(Key.E) ? 1 : 0) - (Down(Key.Q) ? 1 : 0),
             Down(Key.LeftShift, Key.RightShift));
-        _camera.Step(dt, input, _scene.Bounds);
+        var steering = _pressed is not null || _keys.Count > 0;
+        if (steering)
+        {
+            _lastInput = now;
+        }
+
+        // The city turns slowly by itself, as long as nobody takes the wheel; a moment after the last input it goes on.
+        var spin = AutoRotate && !fly && now - _lastInput > IdleBeforeRotation ? RotationSpeed : 0;
+        _camera.Step(dt, input, _scene.Bounds, spin);
     }
 
     // ---- Input ------------------------------------------------------------------------------------------------------
@@ -477,6 +511,7 @@ public sealed class CityControl : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        _lastInput = _clock.Elapsed.TotalSeconds;
         _camera.Wheel(e.Delta.Y);
         e.Handled = true;
     }
@@ -606,6 +641,7 @@ public sealed class CityControl : Control
                 _camera.SetMode(CameraMode.Fly);
             }
 
+            _camera.Swoop();
             _fitted = true;
         }
 
@@ -616,11 +652,6 @@ public sealed class CityControl : Control
 
         var items = new List<(double Depth, Drawn? Poly, Action? Custom)>(4096);
         var selected = SelectedObject();
-        foreach (var filler in _scene.Fillers)
-        {
-            AddObject(items, filler, selected, seconds);
-        }
-
         foreach (var node in _scene.Nodes)
         {
             AddObject(items, node, selected, seconds);
@@ -632,7 +663,8 @@ public sealed class CityControl : Control
         }
 
         AddCrew(context, items, seconds);
-        AddRoutes(context, items, seconds);
+        AddTraffic(items, seconds);
+        AddClaude(context, items, seconds);
         items.Sort((a, b) => b.Depth.CompareTo(a.Depth));
         var windows = 0;
         foreach (var (_, poly, custom) in items)
@@ -650,9 +682,11 @@ public sealed class CityControl : Control
 
         // The nearest is last, so picking walks the list from the end.
         _frame.Sort((a, b) => b.Depth.CompareTo(a.Depth));
+        DrawActivity(context, seconds, rings: false);
         DrawMarkers(context, palette, seconds);
         DrawLabels(context, palette, selected);
         DrawHud(context, palette, seconds);
+        DrawBoard(context, palette);
         _ = context;
         void DrawCentered(DrawingContext c, string text, Palette p, double w, double h)
         {
@@ -693,10 +727,11 @@ public sealed class CityControl : Control
             var color = Color.FromRgb(zone.Color.R, zone.Color.G, zone.Color.B);
             if (polygon is not null)
             {
-                context.DrawGeometry(Brush(Mix(Color.FromRgb(14, 20, 40), color, 0.12)), new Pen(Brush(color, 0.75), 1.6), polygon);
+                context.DrawGeometry(Brush(Mix(Color.FromRgb(14, 20, 40), color, 0.12)), new Pen(Brush(color, 0.62 + (Math.Sin((seconds * 1.2) + (zone.X * 0.05)) * 0.18)), 1.8), polygon);
             }
         }
 
+        DrawPads(context);
         foreach (var road in scene.Roads)
         {
             var up = IsUp(scene.Node(road.Edge.A)) && IsUp(scene.Node(road.Edge.B));
@@ -714,7 +749,7 @@ public sealed class CityControl : Control
             for (var i = 1; i < road.Points.Count; i++)
             {
                 var (a, c) = (road.Points[i - 1], road.Points[i]);
-                var side = Vec3.Cross(c - a, new Vec3(0, 1, 0)).Normalized() * 1.5;
+                var side = Vec3.Cross(c - a, new Vec3(0, 1, 0)).Normalized() * 2.9;
                 var poly = ScreenPolygon([a - side, a + side, c + side, c - side]);
                 if (poly is not null)
                 {
@@ -725,7 +760,8 @@ public sealed class CityControl : Control
             }
         }
 
-        _ = seconds;
+        DrawLanes(context, seconds);
+        DrawActivity(context, seconds, rings: true);
         _ = palette;
     }
 
@@ -841,8 +877,7 @@ public sealed class CityControl : Control
             return;
         }
 
-        // The filler houses only stand about: nothing happens when they are clicked.
-        var owner = obj.Node is null ? null : obj;
+        var owner = obj;
         var lift = obj == selected ? 0.25 : 0;
         var hover = obj == _hovered && obj != selected ? 0.12 : 0;
         foreach (var face in obj.Faces)
@@ -894,7 +929,8 @@ public sealed class CityControl : Control
         }
         else
         {
-            k = CityProjector.Light(normal, true) + extra;
+            var rise = face.Points.Average(point => point.Y) - CityScene.Ground;
+            k = (CityProjector.Light(normal, true) * (0.8 + (0.2 * Math.Clamp(rise / Math.Max(obj.Height, 1), 0, 1)))) + extra;
             if (down)
             {
                 fill = CityBuildings.Mix(fill, new Rgb(96, 100, 112), 0.55);
@@ -1025,7 +1061,8 @@ public sealed class CityControl : Control
 
             var color = JobColors.Of(job);
             var bob = job.State == JobState.Run ? Math.Abs(Math.Sin((seconds * 4) + (CityBuildings.HashOf(job.Id) % 7))) * 0.45 : 0;
-            var offset = new Vec3(slot.X, CityScene.Ground + bob, slot.Z);
+            var walk = job.State == JobState.Run ? Math.Sin((seconds * 0.9) + (CityBuildings.HashOf(job.Id) % 9)) * 0.9 : 0;
+            var offset = new Vec3(slot.X + walk, CityScene.Ground + bob, slot.Z);
             var chosen = SelectedId == job.Id;
             foreach (var face in FigureFaces(color, job.IsSession))
             {
@@ -1042,32 +1079,298 @@ public sealed class CityControl : Control
         }
     }
 
-    private void AddRoutes(DrawingContext context, List<(double Depth, Drawn? Poly, Action? Custom)> items, double seconds)
+    private static List<Vec3> OffsetLine(IReadOnlyList<Vec3> points, double offset)
     {
-        _ = context;
-        foreach (var route in _routes)
+        var result = new List<Vec3>(points.Count);
+        for (var i = 0; i < points.Count; i++)
         {
-            var color = JobColors.Of(route.Job);
-            var brush = Brush(Color.FromRgb(color.R, color.G, color.B));
-            var halo = Brush(Color.FromRgb(color.R, color.G, color.B), 0.28);
-            var step = route.Job.Mark.Length > 0 ? (route.Job.Mark[0] - 'A') * 4 : CityBuildings.HashOf(route.Job.Id) % 12;
-            var shift = (seconds * 22) + step;
-            for (var d = shift % 12; d < route.Length; d += 12)
+            var before = points[Math.Max(i - 1, 0)];
+            var after = points[Math.Min(i + 1, points.Count - 1)];
+            var direction = new Vec3(after.X - before.X, 0, after.Z - before.Z).Normalized();
+            var side = new Vec3(-direction.Z, 0, direction.X);
+            result.Add(points[i] + (side * offset));
+        }
+
+        return result;
+    }
+
+    private IReadOnlyList<Face> CarFaces(Rgb color)
+    {
+        if (_cars.TryGetValue(color, out var cached))
+        {
+            return cached;
+        }
+
+        var m = new MeshBuilder();
+        m.Box(0, 0.25, 0, 1.3, 0.55, 2.6, color, glow: true);
+        m.Box(0, 0.8, -0.2, 1.05, 0.55, 1.3, CityBuildings.Mix(color, new Rgb(20, 28, 48), 0.6));
+        m.Box(0.4, 0.3, 1.32, 0.3, 0.25, 0.08, new Rgb(255, 250, 220), glow: true);
+        m.Box(-0.4, 0.3, 1.32, 0.3, 0.25, 0.08, new Rgb(255, 250, 220), glow: true);
+        m.Box(0, 1.37, -0.2, 0.6, 0.12, 0.8, new Rgb(255, 255, 255), glow: true);
+        return _cars[color] = m.Faces;
+    }
+
+    // The orders of Claude drive on the streets: a vehicle in the colour of the job out to the machine, a paler one back with the answer.
+    private void AddTraffic(List<(double Depth, Drawn? Poly, Action? Custom)> items, double seconds)
+    {
+        var zero = new Vec3(0, 0, 0);
+        const double speed = 15;
+        const double spacing = 24;
+        foreach (var lane in _lanes)
+        {
+            for (var way = 0; way < 2; way++)
             {
-                var point = route.At(d);
-                if (_projector.Project(point) is not { } screen)
+                var route = way == 0 ? lane.Out : lane.Back;
+                var color = way == 0 ? lane.Color : CityBuildings.Mix(lane.Color, new Rgb(255, 255, 255), 0.5);
+                if (route.Length < 3)
                 {
                     continue;
                 }
 
-                var radius = Math.Clamp(80 / screen.Depth * 2.4, 1.5, 7);
-                var at = new Point(screen.X, screen.Y);
-                items.Add((screen.Depth, null, () =>
+                var phase = (CityBuildings.HashOf(lane.Job.Id) % 17) + (way * 11);
+                for (var d = ((seconds * speed) + phase) % spacing; d < route.Length; d += spacing)
                 {
-                    context.DrawEllipse(halo, null, at, radius * 2.2, radius * 2.2);
-                    context.DrawEllipse(brush, null, at, radius, radius);
-                }));
+                    var here = route.At(d);
+                    var ahead = route.At(Math.Min(d + 1, route.Length));
+                    var behind = route.At(Math.Max(d - 1, 0));
+                    var angle = Math.Atan2(ahead.X - behind.X, ahead.Z - behind.Z);
+                    var offset = new Vec3(here.X, CityScene.Ground + 0.0, here.Z);
+                    foreach (var face in CarFaces(color))
+                    {
+                        var drawn = _projector.Face(face, null, offset, angle, zero);
+                        if (drawn is null)
+                        {
+                            continue;
+                        }
+
+                        var normal = CityProjector.Turn(face.Normal, zero, angle);
+                        var shade = face.Glow ? 1.0 : CityProjector.Light(normal, true);
+                        var shaded = new Drawn { Points = drawn.Points, Depth = drawn.Depth - 0.6, Fill = CityBuildings.Scale(face.Color, shade), Source = face };
+                        items.Add((shaded.Depth, shaded, null));
+                    }
+                }
             }
+        }
+    }
+
+    // Claude itself: a crystal that hovers above the machine Claude Code runs on, with a light column down to its street.
+    private void AddClaude(DrawingContext context, List<(double Depth, Drawn? Poly, Action? Custom)> items, double seconds)
+    {
+        if (_scene?.ClaudeAnchor is not { } anchor || _scene.Node(MapLayout.EntryNodeId) is not { } home && _scene.Nodes.Count == 0)
+        {
+            return;
+        }
+
+        var owner = _scene.Node(MapLayout.EntryNodeId) ?? _scene.Nodes[0];
+        var running = Summary?.Active.Any(job => job.State == JobState.Run) == true;
+        var violet = new Rgb(167, 139, 250);
+        _claudeOuter ??= BuildCrystal(3.4, violet);
+        _claudeInner ??= BuildCrystal(1.6, new Rgb(235, 228, 255));
+        var bob = Math.Sin(seconds * 1.6) * 0.5;
+        var at = new Vec3(anchor.X, anchor.Y + bob, anchor.Z);
+        var spin = running ? 1.9 : 0.7;
+        var pulse = running ? 0.85 + (Math.Sin(seconds * 5) * 0.15) : 0.7;
+        var zero = new Vec3(0, 0, 0);
+        foreach (var (faces, speed) in new[] { (_claudeOuter, spin), (_claudeInner, -spin * 1.6) })
+        {
+            foreach (var face in faces)
+            {
+                var drawn = _projector.Face(face, owner, at, seconds * speed, zero);
+                if (drawn is not null)
+                {
+                    var shaded = new Drawn { Points = drawn.Points, Depth = drawn.Depth, Fill = CityBuildings.Scale(face.Color, pulse + (CityProjector.Light(CityProjector.Turn(face.Normal, zero, seconds * speed), true) * 0.35)), Owner = owner, Glow = true, Source = face };
+                    items.Add((shaded.Depth, shaded, null));
+                }
+            }
+        }
+
+        if (_projector.Project(at) is not { } screen)
+        {
+            return;
+        }
+
+        var tone = Color.FromRgb(violet.R, violet.G, violet.B);
+        var radius = (9 + (running ? Math.Sin(seconds * 5) * 1.5 : 0)) * _projector.Focal / screen.Depth;
+        var aura = new RadialGradientBrush
+        {
+            GradientStops = { new GradientStop(Color.FromArgb(running ? (byte)120 : (byte)70, tone.R, tone.G, tone.B), 0), new GradientStop(Color.FromArgb(0, tone.R, tone.G, tone.B), 1) },
+        };
+        var center = new Point(screen.X, screen.Y);
+        items.Add((screen.Depth + 5, null, () => context.DrawEllipse(aura, null, center, radius, radius)));
+        items.Add((screen.Depth - 2, null, () =>
+        {
+            var pen = new Pen(Brush(tone, running ? 0.8 : 0.45), 1.3);
+            for (var ring = 0; ring < 2; ring++)
+            {
+                var r = 6.5 + (ring * 2.6);
+                var theta = (seconds * (running ? 0.9 : 0.4) * (ring == 0 ? 1 : -1)) + (ring * 1.7);
+                Vec3 Point(double a) => at + CityProjector.Turn(new Vec3(r * Math.Cos(a), r * 0.28 * Math.Sin(a), r * 0.9 * Math.Sin(a)), zero, theta);
+                for (var i = 0; i < 36; i++)
+                {
+                    DrawWorldLine(context, pen, Point(i * Math.PI / 18), Point((i + 1) * Math.PI / 18));
+                }
+            }
+
+            // The column of light from the crystal down to the street where its orders set off.
+            DrawWorldLine(context, new Pen(Brush(tone, 0.5), 2, new DashStyle([2, 2], -seconds * 6)), at - new Vec3(0, 3.5, 0), new Vec3(owner.Center.X, CityScene.Ground + owner.Height, owner.Center.Z));
+        }));
+    }
+
+    private static List<Face> BuildCrystal(double radius, Rgb color)
+    {
+        var m = new MeshBuilder();
+        m.Octahedron(0, 0, 0, radius, color);
+        return m.Faces;
+    }
+
+    // The streets show who drives on them: a band in the colour of each running job that flows with the traffic.
+    private void DrawLanes(DrawingContext context, double seconds)
+    {
+        foreach (var lane in _lanes)
+        {
+            var colour = Color.FromRgb(lane.Color.R, lane.Color.G, lane.Color.B);
+            foreach (var (route, back) in new[] { (lane.Out, false), (lane.Back, true) })
+            {
+                var glow = new Pen(Brush(colour, back ? 0.16 : 0.26), back ? 5 : 7, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                var flow = new Pen(Brush(colour, back ? 0.65 : 0.95), back ? 1.8 : 2.6, new DashStyle([1.4, 2.6], -seconds * 9), PenLineCap.Round, PenLineJoin.Round);
+                var run = new List<Point>();
+                void Flush()
+                {
+                    if (run.Count >= 2)
+                    {
+                        var geometry = new StreamGeometry();
+                        using (var path = geometry.Open())
+                        {
+                            path.BeginFigure(run[0], false);
+                            for (var i = 1; i < run.Count; i++)
+                            {
+                                path.LineTo(run[i]);
+                            }
+
+                            path.EndFigure(false);
+                        }
+
+                        context.DrawGeometry(null, glow, geometry);
+                        context.DrawGeometry(null, flow, geometry);
+                    }
+
+                    run.Clear();
+                }
+
+                foreach (var point in route.Points)
+                {
+                    if (_projector.Project(point) is { } screen)
+                    {
+                        run.Add(new Point(screen.X, screen.Y));
+                    }
+                    else
+                    {
+                        Flush();
+                    }
+                }
+
+                Flush();
+            }
+        }
+    }
+
+    // Where somebody works there are rings that spread over the ground and sparks that rise.
+    private void DrawActivity(DrawingContext context, double seconds, bool rings)
+    {
+        var at = new Dictionary<string, Rgb>();
+        foreach (var slot in _slots.Where(slot => !slot.Via && slot.Job.State == JobState.Run))
+        {
+            at.TryAdd(slot.NodeId, JobColors.Of(slot.Job));
+        }
+
+        foreach (var (id, rgb) in at)
+        {
+            if (_scene?.Node(id) is not { } node)
+            {
+                continue;
+            }
+
+            var colour = Color.FromRgb(rgb.R, rgb.G, rgb.B);
+            var seed = CityBuildings.HashOf(id);
+            if (rings)
+            {
+                for (var wave = 0; wave < 2; wave++)
+                {
+                    var p = ((seconds * 0.45) + (wave * 0.5) + (seed % 7 / 7.0)) % 1;
+                    var r = node.Radius + 3 + (p * 11);
+                    var pen = new Pen(Brush(colour, (1 - p) * 0.7), 2);
+                    for (var i = 0; i < 28; i++)
+                    {
+                        DrawWorldLine(context, pen, new Vec3(node.Center.X + (Math.Cos(i * Math.PI / 14) * r), CityScene.Ground + 0.12, node.Center.Z + (Math.Sin(i * Math.PI / 14) * r)), new Vec3(node.Center.X + (Math.Cos((i + 1) * Math.PI / 14) * r), CityScene.Ground + 0.12, node.Center.Z + (Math.Sin((i + 1) * Math.PI / 14) * r)));
+                    }
+                }
+
+                continue;
+            }
+
+            for (var i = 0; i < 7; i++)
+            {
+                var p = ((seconds * 0.42) + (i / 7.0) + (seed % 5 / 5.0)) % 1;
+                var spot = new Vec3(node.Center.X + (Math.Sin((i * 2.3) + seed) * node.Width * 0.3), CityScene.Ground + node.Height + 1 + (p * 11), node.Center.Z + (Math.Cos((i * 1.7) + seed) * node.Depth * 0.3));
+                if (_projector.Project(spot) is { } screen)
+                {
+                    var r = Math.Clamp(0.55 * _projector.Focal / screen.Depth, 1, 4.5);
+                    context.DrawEllipse(Brush(colour, 1 - p), null, new Point(screen.X, screen.Y), r, r);
+                }
+            }
+        }
+    }
+
+    private void DrawPads(DrawingContext context)
+    {
+        foreach (var obj in _scene!.Objects)
+        {
+            var w = obj.Kind == CityKind.Part ? 5.6 : obj.Width + 4;
+            var d = obj.Kind == CityKind.Part ? 5.6 : obj.Depth + 4;
+            var y = CityScene.Ground - 0.3;
+            Vec3[] Rect(double ox, double oz, double gw, double gd) =>
+                [new(obj.Center.X + ox - (gw / 2), y, obj.Center.Z + oz - (gd / 2)), new(obj.Center.X + ox + (gw / 2), y, obj.Center.Z + oz - (gd / 2)), new(obj.Center.X + ox + (gw / 2), y, obj.Center.Z + oz + (gd / 2)), new(obj.Center.X + ox - (gw / 2), y, obj.Center.Z + oz + (gd / 2))];
+            // The shadow lies away from the sun, which stands to the upper left.
+            if (ScreenPolygon(Rect(obj.Height * 0.28, -obj.Height * 0.16, obj.Width, obj.Depth)) is { } shadow)
+            {
+                context.DrawGeometry(Brush(Colors.Black, 0.38), null, shadow);
+            }
+
+            if (ScreenPolygon(Rect(0, 0, w, d)) is { } pad)
+            {
+                var tone = Color.FromRgb(obj.Color.R, obj.Color.G, obj.Color.B);
+                context.DrawGeometry(Brush(Mix(Color.FromRgb(16, 22, 42), tone, 0.2)), new Pen(Brush(tone, 0.5), 1.1), pad);
+            }
+        }
+    }
+
+    // Who drives where, in the colours of the streets: a list of the running jobs in the corner.
+    private void DrawBoard(DrawingContext context, Palette palette)
+    {
+        var running = _lanes.Select(lane => lane.Job).ToList();
+        var active = Summary?.Active.Where(job => job.State == JobState.Run && !running.Contains(job)).ToList() ?? [];
+        var all = running.Concat(active).Take(7).ToList();
+        var title = Text(all.Count == 0 ? "Claude ruht gerade" : $"Claude arbeitet · {(Summary?.Active.Count(job => job.State == JobState.Run) ?? 0)} Aufträge", 11.5, palette.Text, FontWeight.SemiBold);
+        var lines = all.Select(job => Text(Crew.NameOf(job) + (job.Current.Length > 0 ? " · " + job.Current : string.Empty), 10.5, palette.Muted)).ToList();
+        foreach (var line in lines)
+        {
+            line.MaxTextWidth = 230;
+            line.MaxLineCount = 1;
+            line.Trimming = TextTrimming.CharacterEllipsis;
+        }
+
+        var w = Math.Min(Math.Max(title.Width, 120) + 40, 290);
+        var h = title.Height + 10 + (lines.Sum(line => line.Height + 3));
+        var box = new Rect(Bounds.Width - w - 12, 12, w, h + 8);
+        context.DrawRectangle(Brush(Color.FromRgb(10, 14, 28), 0.82), new Pen(palette.Border, 1), box, 10, 10);
+        context.DrawText(title, new Point(box.X + 12, box.Y + 7));
+        var y = box.Y + 10 + title.Height;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var color = JobColors.Of(all[i]);
+            context.DrawEllipse(Brush(Color.FromRgb(color.R, color.G, color.B)), null, new Point(box.X + 17, y + (lines[i].Height / 2)), 4.5, 4.5);
+            context.DrawText(lines[i], new Point(box.X + 28, y));
+            y += lines[i].Height + 3;
         }
     }
 
@@ -1179,6 +1482,12 @@ public sealed class CityControl : Control
         if (!ShowLabels)
         {
             return;
+        }
+
+        if (scene.ClaudeAnchor is { } claude && (scene.Node(MapLayout.EntryNodeId) ?? scene.Nodes.FirstOrDefault()) is { } home)
+        {
+            var working = Summary?.Active.Count(job => job.State == JobState.Run) ?? 0;
+            Label(home, working > 0 ? $"Claude arbeitet · {working} Aufträge" : "Claude ruht", claude + new Vec3(0, 5, 0), 12, 700, true);
         }
 
         foreach (var node in scene.Nodes.OrderBy(each => (each.Center - _projector.Position).Length))

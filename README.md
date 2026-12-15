@@ -44,7 +44,11 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
   graphics library: software projection in Avalonia). Every machine is a building in its own shape, in its colour (grey
   when it sleeps or does not answer, a lamp above it shows how it is doing), the parts of a machine are small houses
   in front of it with a lamp for running or not, lines are streets (network) and cables (services), helpers are figures
-  at the machine they work on, and light runs along the streets for every running job. Two ways to look:
+  at the machine they work on. Claude is a crystal that hovers above the machine Claude Code runs on, and it uses the
+  streets: every running job drives on its own lane in its own colour (vehicles out to the machine, paler ones back
+  with the answer, the lane itself glows and flows in that colour), rings and sparks show where somebody works, and a
+  list in the corner names the running jobs in the same colours. The city turns slowly by itself while nobody steers
+  (switchable in the settings). Two ways to look:
   *Karte* like a strategy game (left button drags the ground, right button turns and tilts, wheel zooms, `W A S D`
   move, `Q` `E` turn, double click flies to a building, `F` shows everything) and *Flug* like the spectator mode of a
   shooter (hold a mouse button to look around, `W A S D` fly, `Space` up, `Ctrl` down, `Shift` faster, wheel sets the
@@ -216,7 +220,7 @@ Your setup in `~/.config/laborkarte/` (Windows: `%APPDATA%\laborkarte\`) is kept
 | Access key | none | Only needed if the Laborkarte is reached over the network; from the same computer it lets everything in. Kept in the secret store, never in the settings file. |
 | Interval, panel closed | 15 s (5 to 600) | How often the status bar is brought up to date. |
 | Interval, panel open | 3 s (1 to 30) | How often the page is brought up to date. |
-| 3D (in `settings.json` only) | flat map | `View3D`, `Sensitivity3D` (0.1 to 4), `Speed3D` (0.1 to 5), `FieldOfView3D` (35 to 110), `InvertY3D`, `Labels3D`. The page writes them itself when you change the view or move a slider. |
+| 3D (in `settings.json` only) | flat map | `View3D`, `Sensitivity3D` (0.1 to 4), `Speed3D` (0.1 to 5), `FieldOfView3D` (35 to 110), `InvertY3D`, `Labels3D`, `AutoRotate3D`. The page writes them itself when you change the view or move a slider. |
 
 "Verbindung prüfen" reads the summary once with the stored settings and says what came back.
 
