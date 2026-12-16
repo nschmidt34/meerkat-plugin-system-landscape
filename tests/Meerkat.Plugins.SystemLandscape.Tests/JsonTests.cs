@@ -102,7 +102,6 @@ public class JsonTests
     public void Summary_ThatIsNoObject_IsRefused(string json)
     {
         Assert.Throws<LabFormatException>(() => LabJson.ParseSummary(json));
-        Assert.Throws<LabFormatException>(() => LabJson.ParseTopology(json));
     }
 
     [Fact]
@@ -111,67 +110,5 @@ public class JsonTests
         var json = string.Concat(Enumerable.Repeat("{\"a\":", 100)) + "1" + new string('}', 100);
 
         Assert.Throws<LabFormatException>(() => LabJson.ParseSummary(json));
-    }
-
-    [Fact]
-    public void Topology_IsReadWithZonesNodesAndEdges()
-    {
-        var topology = LabJson.ParseTopology(Samples.Topology);
-
-        Assert.Equal("Lab", topology.Title);
-        Assert.Equal((1500, 900), (topology.WorldWidth, topology.WorldHeight));
-        Assert.Equal(3, topology.Zones.Count);
-        Assert.Equal(new LabZone("lan", "Local network", 450, 40, 450, 820, "#34d399"), topology.Zones[1]);
-        Assert.Equal(8, topology.Nodes.Count);
-        Assert.True(topology.Nodes.Single(node => node.Id == "internet").Small);
-        Assert.Equal("main machine", topology.Nodes.Single(node => node.Id == "nb").Role);
-        Assert.Equal(7, topology.Edges.Count);
-        Assert.Equal(620, topology.Edges[0].Bus);
-        Assert.True(topology.Edges[0].IsNetwork);
-        Assert.Null(topology.Edges[4].Bus);
-        Assert.False(topology.Edges[6].IsNetwork);
-    }
-
-    [Fact]
-    public void Topology_KeepsOnlyLinksThatMayBeOpened()
-    {
-        var topology = LabJson.ParseTopology(Samples.Topology);
-
-        Assert.Equal([new LabLink("Router page", new Uri("http://router.example/"))], topology.Nodes.Single(node => node.Id == "router").Links);
-        var links = topology.Nodes.Single(node => node.Id == "vm").Links;
-        Assert.Equal(["Control panel"], links.Select(link => link.Label));
-        Assert.Equal("https", links[0].Url.Scheme);
-    }
-
-    [Fact]
-    public void Topology_WithoutWorldOrNodes_IsHandled()
-    {
-        var topology = LabJson.ParseTopology("""{"nodes": [{"id": "a", "pos": [100, 200]}, {"id": "b", "pos": "far"}], "zones": [{"id": "z", "rect": [0, 0, -1, 5]}]}""");
-
-        Assert.Single(topology.Nodes);
-        Assert.Empty(topology.Zones);
-        Assert.True(topology.WorldWidth > 100);
-        Assert.True(topology.WorldHeight > 200);
-        Assert.Throws<LabFormatException>(() => LabJson.ParseTopology("""{"nodes": []}"""));
-    }
-
-    [Theory]
-    [InlineData("http://127.0.0.1:8790/", true)]
-    [InlineData("https://example.org/path?x=1", true)]
-    [InlineData("  https://example.org  ", true)]
-    [InlineData("ftp://example.org/", false)]
-    [InlineData("javascript:alert(1)", false)]
-    [InlineData("file:///etc/passwd", false)]
-    [InlineData("data:text/html,x", false)]
-    [InlineData("//example.org/", false)]
-    [InlineData("/relative", false)]
-    [InlineData("https://user:secret@example.org/", false)]
-    [InlineData("https://user@example.org/", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void WebAddresses_AreHttpOrHttpsWithoutCredentials(string? text, bool allowed)
-    {
-        Assert.Equal(allowed, LabJson.TryParseWebAddress(text, out var address));
-        Assert.Equal(allowed, address is not null);
     }
 }

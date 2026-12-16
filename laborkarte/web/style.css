@@ -284,8 +284,8 @@ body.narrow .jobs{max-height:104px}
 }
 
 /* ------------------------------------------------------------------ Notebook-Karte samt Claude Code */
-#world .node.home,#world .node.home.open{width:600px}
-#world .node.home .figs{grid-template-columns:repeat(3,minmax(0,1fr))}
+#n-nb,#n-nb.open{width:600px}
+#n-nb .figs{grid-template-columns:repeat(3,minmax(0,1fr))}
 .cc{border-top:1px solid var(--line);padding-top:10px;cursor:default}
 .cc-h{display:flex;align-items:center;gap:9px;padding:0 19px 6px;color:#c4b5fd}
 .cc-h b{font-size:21px;color:var(--txt)} .cc-h small{font-size:17px;color:var(--dim)}

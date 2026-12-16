@@ -31,12 +31,6 @@ public interface ILaborkarteApi
 {
     Task<ApiResult<LabSummary>> GetSummaryAsync(Uri baseAddress, string? accessKey, CancellationToken cancellationToken);
 
-    Task<ApiResult<LabTopology>> GetTopologyAsync(Uri baseAddress, string? accessKey, CancellationToken cancellationToken);
-
-    /// <summary>What the page shows beyond the summary: the parts of the machines and the progress of the printer.</summary>
-    Task<ApiResult<LabState>> GetStateAsync(Uri baseAddress, string? accessKey, CancellationToken cancellationToken);
-
-    Task<ApiResult<IReadOnlyList<LabActivity>>> GetActivityAsync(Uri baseAddress, string? accessKey, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -74,15 +68,6 @@ public sealed class HttpLaborkarteApi : ILaborkarteApi, IDisposable
 
     public Task<ApiResult<LabSummary>> GetSummaryAsync(Uri baseAddress, string? accessKey, CancellationToken cancellationToken) =>
         GetAsync(baseAddress, "api/summary", accessKey, LabJson.ParseSummary, cancellationToken);
-
-    public Task<ApiResult<LabTopology>> GetTopologyAsync(Uri baseAddress, string? accessKey, CancellationToken cancellationToken) =>
-        GetAsync(baseAddress, "api/topology", accessKey, LabJson.ParseTopology, cancellationToken);
-
-    public Task<ApiResult<LabState>> GetStateAsync(Uri baseAddress, string? accessKey, CancellationToken cancellationToken) =>
-        GetAsync(baseAddress, "api/state", accessKey, LabJson.ParseState, cancellationToken);
-
-    public Task<ApiResult<IReadOnlyList<LabActivity>>> GetActivityAsync(Uri baseAddress, string? accessKey, CancellationToken cancellationToken) =>
-        GetAsync(baseAddress, "api/ticker", accessKey, LabJson.ParseTicker, cancellationToken);
 
     public void Dispose() => _client.Dispose();
 

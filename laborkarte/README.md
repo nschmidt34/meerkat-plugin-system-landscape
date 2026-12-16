@@ -218,6 +218,24 @@ A larger example with two sites, a printer and a cloud server is in `config/topo
 `F` fit, `K` screen mode, `T` activity list, `Esc` clear selection. The mouse wheel zooms, dragging pans, card headers
 can be moved (remembered in the browser).
 
+## 3D view
+
+The `2D | 3D` switch at the top right (keys `2` and `3`, or the address parameter `?view=3d`) turns the map into a 3D
+scene. There are two settings, switched in the bar or in the settings and remembered in the browser: **space stations**
+in orbit (the default: one station for Claude Code, one for the computers at home, one for internet services, outposts
+for further zones; a click on a name flies there) and a **city** (every machine is a building, every line a street).
+Running jobs travel between the places, and a click on a module, a building or a figure opens its details. Two ways to
+look: *Strategy* (`WASD` moves, `Q`/`E` turn, wheel zooms, right button turns and tilts, `F` shows everything) and *Free
+flight* (`V`; the mouse is captured and turns the view, `WASD` flies, `Space`/`E` up, `Ctrl`/`C`/`Q` down, `Shift` faster,
+`Esc` releases the mouse, right click closes the details). The settings have the graphics quality and how much is
+animated, down to nothing. VR is in the code and has not been tried with a headset. The 3D code is vendored (three.js
+r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
+
+**Web pages in the scene.** A web link opened from the 3D view is shown as a screen inside the scene. For that the
+service starts a headless Chrome or Edge of this computer (not a snap) with a profile of its own, loads the page in it,
+streams its picture to the map and passes clicks and keys back; it ends the browser again when no screen is open. The
+endpoints for this answer only requests from this computer. Pages opened this way are loaded without your sign-ins.
+
 ## Topology file
 
 | Key | Meaning |

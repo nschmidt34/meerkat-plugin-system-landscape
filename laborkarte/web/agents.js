@@ -14,7 +14,7 @@ const compName = c => S.simple ? (c.pl || c.label) : c.label;
 /* ------------------------------------------------------------------ Arbeitsorte */
 function workplaces(j) {                     // letzter Rechner der Kette = dort wird gearbeitet, davor nur Zwischenstationen
   const t = (j.targets || []).filter((x, i, a) => S.N[x] && a.indexOf(x) === i);
-  if (!t.length) return [{ node: S.home, comps: [], via: false }];     // ohne anderes Ziel arbeitet er auf dem eigenen Rechner
+  if (!t.length) return [{ node: 'nb', comps: [], via: false }];     // ohne anderes Ziel arbeitet er auf dem Notebook
   return t.map((x, i) => { const comps = (j.comps || []).filter(c => S.comp[c] && S.comp[c].node === x); return { node: x, comps, via: i < t.length - 1 && !comps.length }; });
 }
 const onDuty = j => j.kind === 'agent' ? j.state !== 'done' : j.state === 'run';
@@ -79,7 +79,7 @@ function chainHtml(j) {
 /* ------------------------------------------------------------------ Anordnung */
 const NARROW_BELOW = 1200, NARROW_W = 880, GAP = 22, EDGE = 8;      // EDGE: Rand ums Fenster in Bildschirmpunkten
 const isNarrow = () => view.clientWidth < NARROW_BELOW;
-const baseW = n => n.id === S.home ? 600 : S.simple ? (n.small ? 320 : 380) : n.small ? 220 : 350;
+const baseW = n => n.id === 'nb' ? 600 : S.simple ? (n.small ? 320 : 380) : n.small ? 220 : 350;
 const headH = n => n.small ? 40 : 84;
 const anchor = id => (S.lay && S.lay[id]) || nodePos(id);
 function cardItem(n) {
@@ -95,11 +95,11 @@ function putCard(it, x, top) {
    bis zum unteren Rand; ein zweiter Standort belegt nur die Ecke rechts daneben, der Bereich darueber wird zum L. */
 function layoutWide() {
   const TOP = 18, HEAD = 36, FOOT = 14, PAD = 20, COLGAP = 40, ZGAP = 18, SIDE = 4, TICKER_MIN = 220, JOBS_MIN = 150;
-  const tk = $('#ticker'), ticker = !tk.classList.contains('hidden'), nb = $('#n-' + S.home), jobs = $('#jobs');
+  const tk = $('#ticker'), ticker = !tk.classList.contains('hidden'), nb = $('#n-nb'), jobs = $('#jobs');
   nb.style.width = ''; jobs.style.maxHeight = JOBS_MIN + 'px';
   const zones = S.topo.zones.filter(z => !z.under).map(z => {
     const items = S.topo.nodes.filter(n => n.zone === z.id).map(cardItem).sort((a, b) => nodePos(a.n.id)[1] - nodePos(b.n.id)[1]);
-    const side = items.find(a => a.n.id === S.home), head = items.filter(a => a.n.kind === 'network'), rest = items.filter(a => a !== side && !head.includes(a));
+    const side = items.find(a => a.n.id === 'nb'), head = items.filter(a => a.n.kind === 'network'), rest = items.filter(a => a !== side && !head.includes(a));
     const xs = rest.map(a => nodePos(a.n.id)[0]), mid = (Math.min(...xs) + Math.max(...xs)) / 2;
     const cols = rest.length ? [rest.filter(a => nodePos(a.n.id)[0] <= mid), rest.filter(a => nodePos(a.n.id)[0] > mid)].filter(c => c.length) : [];
     const colW = cols.map(c => Math.max(...c.map(a => a.w)));
@@ -164,18 +164,18 @@ function layoutWide() {
   });
   S.topo.nodes.forEach(n => {                     // von Hand verschobene Karten bleiben, wo man sie hingelegt hat
     const p = S.pos[posKey(n.id)]; if (!p || p.fx == null) return;
-    const it = cardItem(n); if (n.id === S.home) it.w = nb.offsetWidth;
+    const it = cardItem(n); if (n.id === 'nb') it.w = nb.offsetWidth;
     putCard(it, p.fx * W - it.w / 2, p.fy * H - headH(n));
   });
   return { size: [W, H], zones: S.topo.zones.map(z => byId[z.id]) };
 }
 function layoutNarrow() {                                        // schmales Fenster: Bereiche untereinander, zwei Spalten
   let y = 34; const zones = []; S.busX = null;
-  $('#n-' + S.home).style.width = ''; $('#jobs').style.maxHeight = ''; Object.assign($('#ticker').style, { width: '', height: '' });
+  $('#n-nb').style.width = ''; $('#jobs').style.maxHeight = ''; Object.assign($('#ticker').style, { width: '', height: '' });
   S.topo.zones.forEach(z => {
     const items = S.topo.nodes.filter(n => n.zone === z.id).map(cardItem).sort((a, b) => nodePos(a.n.id)[1] - nodePos(b.n.id)[1]);
     const top = y; y += 40;
-    const full = [...items.filter(a => a.n.id === S.home), ...items.filter(a => a.n.kind === 'network' || a.n.wide)];     // Notebook zuerst, volle Breite
+    const full = [...items.filter(a => a.n.id === 'nb'), ...items.filter(a => a.n.kind === 'network' || a.n.wide)];     // Notebook zuerst, volle Breite
     full.forEach(a => { putCard(a, (NARROW_W - a.w) / 2, y); y += a.h + GAP; });
     const rest = items.filter(a => !full.includes(a));
     if (rest.length) {

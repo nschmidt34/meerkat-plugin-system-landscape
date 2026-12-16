@@ -31,6 +31,19 @@
     </UserControl.Styles>
     <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Classes="popOut"
+                    Theme="{DynamicResource Overlay.IconButton}"
+                    FontSize="11.5"
+                    Content="Eigenes Fenster"
+                    ToolTip.Tip="Die Karte in einem eigenen Fenster zeigen"
+                    IsVisible="{Binding CanPopOut}"
+                    Command="{Binding PopOutCommand}" />
+            <Button Classes="popIn"
+                    Theme="{DynamicResource Overlay.IconButton}"
+                    FontSize="11.5"
+                    Content="Zurück in den Reiter"
+                    IsVisible="{Binding CanPopIn}"
+                    Command="{Binding PopInCommand}" />
             <Button Classes="openBrowser"
                     Theme="{DynamicResource Overlay.IconButton}"
                     ToolTip.Tip="Karte im Browser öffnen"
@@ -43,8 +56,8 @@
             <Button Classes="refresh"
                     Theme="{DynamicResource Overlay.IconButton}"
                     Content="&#xE72C;"
-                    ToolTip.Tip="Jetzt abfragen"
-                    Command="{Binding RefreshCommand}" />
+                    ToolTip.Tip="Karte neu laden"
+                    Command="{Binding ReloadCommand}" />
             <Button Classes="settings"
                     Theme="{DynamicResource Overlay.IconButton}"
                     Content="&#xE713;"

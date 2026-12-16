@@ -3,40 +3,6 @@ namespace Meerkat.Plugins.SystemLandscape.Tests;
 /// <summary>Answers in the shape of the Laborkarte, with invented machines. Nothing here belongs to anybody's lab.</summary>
 internal static class Samples
 {
-    public const string Topology = """
-        {
-          "title": "Lab",
-          "world": [1500, 900],
-          "zones": [
-            {"id": "claude", "label": "Sessions", "rect": [20, 40, 400, 820], "color": "#a78bfa"},
-            {"id": "lan", "label": "Local network", "rect": [450, 40, 450, 820], "color": "#34d399"},
-            {"id": "cloud", "label": "Cloud", "rect": [940, 40, 540, 820], "color": "#60a5fa"}
-          ],
-          "nodes": [
-            {"id": "claude", "kind": "claude", "label": "Assistant", "zone": "claude", "pos": [200, 120], "color": "#a78bfa"},
-            {"id": "router", "kind": "network", "label": "Router", "zone": "lan", "pos": [675, 120], "color": "#94a3b8",
-             "links": [{"label": "Router page", "url": "http://router.example/"}]},
-            {"id": "nb", "kind": "host", "label": "Workstation", "sub": "workstation", "role": "main machine", "zone": "lan", "pos": [560, 330], "color": "#4c8dff"},
-            {"id": "srv1", "kind": "host", "label": "Server one", "zone": "lan", "pos": [790, 330], "color": "#a855f7"},
-            {"id": "srv2", "kind": "host", "label": "Server two", "zone": "lan", "pos": [560, 560], "color": "#14b8a6"},
-            {"id": "nas", "kind": "device", "label": "NAS", "zone": "lan", "pos": [790, 560], "color": "#b7791f"},
-            {"id": "internet", "kind": "network", "label": "Internet", "zone": "cloud", "small": true, "pos": [1000, 120], "color": "#cbd5e1"},
-            {"id": "vm", "kind": "host", "label": "Cloud VM", "zone": "cloud", "pos": [1300, 330], "color": "#be123c",
-             "links": [{"label": "Control panel", "url": "https://panel.example/"}, {"label": "Bad", "url": "javascript:alert(1)"},
-                       {"label": "Secret", "url": "https://user:pass@panel.example/"}, {"label": "File", "url": "file:///etc/passwd"}]}
-          ],
-          "edges": [
-            {"a": "nb", "b": "router", "type": "link", "bus": 620},
-            {"a": "srv1", "b": "router", "type": "link", "bus": 620},
-            {"a": "srv2", "b": "router", "type": "link", "bus": 620},
-            {"a": "nas", "b": "router", "type": "link", "bus": 620},
-            {"a": "router", "b": "internet", "type": "link", "label": "Uplink"},
-            {"a": "internet", "b": "vm", "type": "link", "bus": 1150},
-            {"a": "srv1", "b": "srv2", "type": "service", "label": "wake"}
-          ]
-        }
-        """;
-
     public const string Summary = """
         {
           "t": 1796575085.2,

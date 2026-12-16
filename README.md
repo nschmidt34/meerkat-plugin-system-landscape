@@ -3,7 +3,7 @@
 A plugin for [Meerkat](https://github.com/dominique-boerner/meerkat) 2.x, from one code base for Linux and Windows,
 that shows the machines and cloud services
 of your own infrastructure and the Claude Code sessions and agents that work on them: a chip in the status bar, its
-alarms as cards, and a map drawn in Meerkat itself. The tab is called "Infrastruktur"; the assembly is
+alarms as cards, and in its tab the live map of the Laborkarte: flat, or in 3D as space stations in orbit or as a city. The tab is called "Infrastruktur"; the assembly is
 `Meerkat.Plugins.SystemLandscape`, the id of the widget `system-landscape`.
 
 **It comes with the Laborkarte.** The plugin does not look at any machine itself. The looking is done by the
@@ -24,24 +24,17 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
   reached for a while, the chip says so in yellow, once; a short outage says nothing.
 - **Alarms:** warnings and errors of the service are handed to Meerkat as alerts, with their own title and time
   as long as they stay the same.
-- **Page:** a map in the panel, drawn with Avalonia and not in a web view, after the simple view ("Einfach") of
-  the web page of the Laborkarte and in everyday words.
-  - Zones stand side by side. Every machine is a card with its symbol in the colour of the device, its everyday
-    name, a word for how it is doing ("Erreichbar", "Arbeitet gerade", "Schläft") and a load gauge. A printer
-    that prints shows the progress and the time left, a server with grouped services shows its groups.
-  - Virtual test devices are small dashed marks on the card of their machine ("läuft", "aus", "meldet sich
-    nicht", "wird geprüft"), listed again in its details. A machine at a second site stands on a wide card in a
-    frame of its own below its zone, where that zone has the notebook only below the machines; off, it is "Nicht
-    verbunden" and says when it was last heard of.
-  - On a machine, or on the part of it a job works on, stands a figure for every session and agent: its name and
-    who sent it off, in the colour and with the letter of its session. Claude Code and the machine it runs on are
-    one card, which lists the sessions; below it "Was gerade passiert" reaches to the bottom.
-  - A click on a figure or a machine opens a narrow column of details beside the map (over its right edge in a
-    narrow panel), the technical ones at the end.
-  - The page is seen as a whole in a large panel, drawn between 0.7 and 1.15 times its natural size; in a narrow
-    panel the zones stand below each other and the page scrolls.
-- **Header and action search:** whether all is well and how many helpers Claude has, and a button that opens the
-  web page of the Laborkarte.
+- **Page:** the web page of the Laborkarte itself, inside the tab: the flat map, the 3D view (space stations in orbit
+  by default, or a city), free flight with mouse and `W A S D`, everything the page does. The plugin has no map of its own. It starts the Chrome or Chromium (Linux)
+  or the Edge or Chrome (Windows) that is on the computer, with a profile of its own, and holds its window in the tab
+  (on Linux over X11 or XWayland, on Windows as a child window).
+  - The browser is started when the tab is looked at for the first time. While the tab or the panel is closed it is
+    told that it cannot be seen and draws nothing; after ten minutes it is ended. It ends with the plugin and with
+    Meerkat, also when Meerkat is killed.
+  - "Eigenes Fenster" gives the page a window of its own on the desktop; "Zurück in den Reiter" takes it back.
+  - Without a usable browser the tab says so and offers to open the page in your usual one.
+- **Header and action search:** whether all is well and how many helpers Claude has, "Eigenes Fenster", a button that
+  opens the page in your usual browser, one that loads the page anew, and the settings.
 - **Setup:** on Linux and Windows, where no Laborkarte runs on this computer yet, the page and the settings offer to
   set up the one that came with the plugin. Where the setup cannot work (any other system), they say so instead, and
   that the Laborkarte has to run on a Linux or Windows computer and its address goes into the settings.
@@ -50,12 +43,20 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
 ## What it can change, send and store
 
 - **In normal use it changes nothing** on any machine or on the service: it only reads.
+- **It starts a browser**, as described above, with a profile folder of its own below your local application data
+  (`Meerkat/system-landscape-browser`). Your own browser profile is not touched. With an access key the browser is
+  first given a file that only your user can read and that passes the key on to the service; it is deleted shortly
+  after. The key is never an argument of a program. The service answers the key with a cookie, which stays in that
+  profile; after "Schlüssel entfernen" the cookies of the profile are deleted the next time the tab starts its browser.
+- **Web pages inside the 3D view.** If you open a web link from the 3D view, the Laborkarte service starts a second,
+  headless Chrome or Edge of this computer with a profile of its own, loads that page in it and shows its picture in
+  the scene. This works only when the map is opened on the computer the service runs on.
 - **One button changes your computer: "Laborkarte einrichten".** On every system but Linux and Windows there is no
-  such button, and the plugin starts no program at all. On Linux and Windows it is offered only while nothing
+  such button. On Linux and Windows it is offered only while nothing
   answers at the address of the settings, and only if that address is the one the setup serves (`http`, `127.0.0.1`
   or `localhost`, port 8790 or the `port` of the `config.json` of the Laborkarte, in `~/.config/laborkarte/` on Linux
   and `%APPDATA%\laborkarte\` on Windows). It first says what will happen and runs only after "Jetzt einrichten". It then
-  runs one program, the only one the plugin ever starts: on Linux
+  runs one program, on Linux
   `bash <folder of the plugin>/laborkarte/deploy/install.sh`, on Windows
   `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <folder of the plugin>\laborkarte\deploy\install.ps1`
   (the PowerShell of Windows, by its full name, without a shell and without further arguments). The script, with your
@@ -77,24 +78,23 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
   that**. With the first topology it also keeps checking whether `1.1.1.1` and `api.anthropic.com` answer. Read
   [its own README](laborkarte/README.md#privacy-and-security) before you press the button.
 - **Removing the plugin does not remove the service**, see [Remove](#remove).
-- **The plugin sends** `GET` requests to the one address you set (by default the loopback address of this computer),
-  and nothing anywhere else. The only thing sent besides the request is the access key, if you entered one. With an
-  `http` address that is not on this computer, the key travels unencrypted.
-- **It opens in your browser** only what you click: the address from the settings, or a link that the service
-  lists for a machine (`http` or `https` without a user name or password).
+- **The plugin sends** `GET` requests to the one address you set (by default the loopback address of this computer);
+  the browser it starts loads the page from that address. With an `http` address that is not on this computer, the
+  access key travels unencrypted.
+- **It opens in your browser** only the address from the settings, when you click. Links inside the page are the
+  page's own business and open in the browser the plugin started.
 - **It stores** the address and the two intervals in the settings file of Meerkat under
   `WidgetSettings.system-landscape`, and the access key in the secret store.
-- **It shows on screen** what the service says, among it the titles of your Claude Code sessions, the names of
-  agents and, in the details of a job, a shortened technical line of what it is doing. The service blanks
-  credentials there on a best-effort basis; the plugin does not check that.
+- **It shows on screen** what the page of the service shows, among it the titles of your Claude Code sessions.
 
 ## Requirements
 
 - **Meerkat 2.0.0 or later** (widget contracts 2.x); an earlier Meerkat does not load this plugin.
 - **Linux or Windows**, from one code base and one assembly; where the systems differ, the plugin asks the system at
-  run time. The widget, the map and the settings are the same on both. The automated tests run on both and are green
-  there, see [What is tested and what is not](#what-is-tested-and-what-is-not). Meerkat 2.7.0 on
-  Windows has loaded it and shown its tab, and the file that tells Meerkat about the plugin (`Platforms`) names both systems.
+  run time. See [What is tested and what is not](#what-is-tested-and-what-is-not).
+- **For the map in the tab:** on Linux Google Chrome or Chromium (not the snap) and an X11 or XWayland display; on
+  Windows the Edge that comes with Windows, or Chrome. No administrator rights and nothing to install on top. Where a
+  policy of an organisation forbids the browser to be started like this, the tab says so and offers the usual browser.
 - **The Laborkarte** needs Python 3.9 or newer and, on Linux, a systemd user session, on Windows the Task Scheduler,
   and what [its README](laborkarte/README.md#requirements) names. It measures the computer it runs on and checks other
   Linux computers over `ssh` and `bash`. Without a Laborkarte of its own the plugin is a client alone: it reads one at
@@ -207,52 +207,19 @@ Your setup in `~/.config/laborkarte/` (Windows: `%APPDATA%\laborkarte\`) is kept
 
 ## How it asks
 
-- Only `GET`: `/api/summary` for the chip, the alarms, the machines and the jobs, and `/api/topology` for the
-  layout of the map; the layout is read once, again after five minutes, and when the summary names a machine it
-  does not contain. Without a layout the map is drawn from the summary alone, without zones and lines. While the
-  panel is open also `/api/state` and `/api/ticker`; if they do not answer, the page does without what they hold.
-  Of these two only the texts in everyday words and a few numbers and states are read, never a command, a path or
-  an output.
+- The plugin itself asks only `GET /api/summary`, for the chip, the alarms and the words in the header. Everything
+  else is asked by the page in the browser.
 - Nothing is asked while Meerkat is hidden. A request has five seconds; answers over 4 MiB are not read;
   redirects are not followed, and no proxy is used.
-- The access key travels in the cookie `lk_key`, which the service accepts as well as `?key=`; it is never put
-  into an address. Because of this the button that opens the map in the browser opens the plain address: from
-  another computer the browser asks for the key itself.
+- The plugin sends the access key in the cookie `lk_key`. The browser gets it once as `?key=` and the service answers
+  with the same cookie. The button that opens the page in your usual browser opens the plain address.
 - After three failed requests in a row the status bar shows one warning ("Laborkarte nicht erreichbar",
-  "… Zugriffsschlüssel abgelehnt" or "… antwortet unerwartet"). The page keeps the last machines and says when
-  they are from.
+  "… Zugriffsschlüssel abgelehnt" or "… antwortet unerwartet").
 
 ## What it expects of the Laborkarte
 
-The Laborkarte of this repository fits. Any other service has to answer `/api/summary` and `/api/topology`, and for
-the parts of the machines, the printer and "Was gerade passiert" also `/api/state` and `/api/ticker`. Fields it does
-not know are ignored, fields that are missing get defaults:
-
-- Everyday names come from the `friendly`, `plain` and `pl` fields of the topology; without them the labels are
-  shown.
-- The figures need `mark`, `parent`, `parent_name` and `comps` of a job.
-- Test devices come from `detail.vdev` (`name`, `state`, `seen`) of a node in `/api/state`, so they appear only
-  after the panel was opened.
-- A second site needs a zone with `under`, and for its look a node of the kind `remote` with `wide` and
-  `detail.seen`, and an edge with `drop`.
-
-Some ids in your topology have a meaning for the plugin. It does not read the settings `home`, `always_on` and
-`backup` of a topology; it goes by these ids:
-
-| In the topology | What the plugin does with it |
-|---|---|
-| Node `nb` | The computer Claude Code runs on. Jobs start there and go to their `targets` over the edges of the type `link`; a job without a target works there. The node of the kind `claude` is drawn as part of it. Without a node `nb` a job is a straight line from the `claude` node. |
-| Node `vm` | "Läuft rund um die Uhr" instead of "Bereit". |
-| Node `anthropic` | Not named as a place in "Was gerade passiert". |
-| Component group (`sg`) other than `Dienste` and `Bauteile` | The card lists the components of the node by group. |
-| Group `Sicherungen` | Says when the last run was; a component whose id ends in `.borg` counts first. |
-
-## Pictures
-
-With `INFRASTRUCTURE_SHOTS=/some/folder` set, `dotnet test` also draws the page and the settings with invented
-machines into that folder. With `INFRASTRUCTURE_SAMPLES` naming a folder with `summary.json`, `topology.json`,
-`state.json` and `ticker.json` as a Laborkarte answers them, it draws those too and checks their layout. Such
-answers hold the names and titles of your own setup: keep them out of the repository.
+The Laborkarte of this repository fits. Any other service has to answer `/api/summary` and serve its own page at the
+address of the settings. Fields of the summary that are not known are ignored, fields that are missing get defaults.
 
 ## What is tested and what is not
 
@@ -265,12 +232,12 @@ runs a small script through the real PowerShell and is skipped where there is no
 The Laborkarte has tests of its own in `laborkarte/tests`; they were run on Linux and on Windows 11 (Python 3.12), where the
 few that need `bash` or Windows itself are skipped on the other system.
 
-**On Windows** (Windows 11) the automated tests of the plugin were run with the .NET 10 SDK, against the package of
-the contracts, and passed. Against a source tree of Meerkat with newer contracts only the test
-`Contracts_AreTheFirstOfTheirMajorVersion` fails, as it should (see [Build](#build)). Only the tests were run
-there: Meerkat 2.7.0 on Windows loaded the plugin, as it was before this change, listed it as active and showed its tab and its
-chip in the bar ("not reachable", as no Laborkarte answered there); nothing was set up, no Laborkarte was read from, and
-no access key was stored.
+**The map in the tab on Windows** was tried with version 2.0.0 in Meerkat 2.7.0 on Windows 11 with the Edge that comes
+with it, against the Laborkarte: flat map, 3D city, free flight with captured mouse and keys, other tab and closed panel
+(the browser used next to no CPU) and back, own window and back, an access key from the credential store (in no command
+line), Meerkat killed (no Edge left behind), and the button "Laborkarte einrichten" up to the new map in the tab (the
+task runs without administrator rights; Python was already there). The automated tests pass there. Not tried: Windows
+10, Chrome instead of Edge, several screens with different scaling, and a computer managed by an organisation.
 
 **The Laborkarte on Windows** (Windows 11, Python 3.12, one computer): `install.ps1` set up the Task Scheduler task,
 the service answered on the loopback address and measured the computer (CPU, memory, uptime, network, disk, a
@@ -281,20 +248,21 @@ the entry and the browser profile away. The component `nb.laborkarte` showed "up
 codes 2, 3, 4 and 7 of `install.ps1` and `uninstall.ps1` (also from the installed copy) were tried. Not tried on Windows: the full-screen view with Chrome or Firefox, the button inside Meerkat, the start of the task at a real logon, checking a
 Linux computer over `ssh` from Windows, the `docker` check, and a second user or a computer without Python.
 
-**Loaded by Meerkat:** the zip of version 1.0.0, built with the steps of the release workflow and unpacked by
-Meerkat's own installer, was loaded by Meerkat built from the tags `v2.0.0` and `v2.4.1` on a virtual X server (Xvfb
-with openbox, not a real desktop) with an empty home folder. On `v2.4.1` the button set up the bundled Laborkarte
-after the confirmation, the map appeared, and after `uninstall.sh` the offer came back. That container had no
-systemd: `systemctl` was a small stand-in, so this does not show how the scripts behave with a real one.
+**The map in the tab on Linux** was tried with version 2.0.0 in Meerkat 2.9.0 and Google Chrome on a virtual X server
+(Xvfb with openbox, software rendering, not a real desktop) against the demo of the Laborkarte: flat map, 3D city, free
+flight with captured mouse and keys, other tab and closed panel (the browser used no CPU) and back, another panel
+width, own window and back, reload, plugin switched off, Meerkat ended and Meerkat killed (no browser left behind), an
+access key from a real keyring (in no command line), service gone, and no Chrome on the computer.
 
-**Real use:** version 1.0.1 has been installed and loaded in Meerkat on the author's Linux desktop (KDE Plasma,
-Wayland). The setup button has not been used there, as a Laborkarte of the author's own already runs.
+**The release build of 2.0.0** was started once more on both systems: on Linux (Meerkat 2.9.0, Chrome, virtual X server)
+the tab with the flat map, the space stations in 3D, and the offer to set up a Laborkarte where none runs; on Windows 11
+(Meerkat 2.9.0, Edge) the same and the setup itself up to the new map in the tab.
 
-**Not tried:** a light theme, a small panel by eye (tests only), an access key with a real keyring, other Linux
-desktops, and of Windows what is not named above: the secret store and opening the page in the browser.
+**Not tried:** VR (the code is there, no headset was), Firefox, the web pages inside the 3D view from within Meerkat, and
+a computer managed by an organisation.
 
-**Known limit:** with many zones, a second site and many helpers the map needs more height, and is drawn down to
-0.7 times its natural size.
+**Known limits:** the page is a window of its own inside the panel, so anything Meerkat draws over that area while the
+tab is shown is behind it. Links of the page open in the browser of the plugin, without your sign-ins.
 
 ## No warranty
 

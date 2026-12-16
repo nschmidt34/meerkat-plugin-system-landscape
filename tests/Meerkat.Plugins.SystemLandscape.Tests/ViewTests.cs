@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Meerkat.Plugins.SystemLandscape.Views;
 
 namespace Meerkat.Plugins.SystemLandscape.Tests;
 
@@ -19,74 +18,65 @@ public class ViewTests
     }
 
     [Fact]
-    public Task Page_ShowsTheMapAndTheHeaderInEverydayWords() => Headless.Run(async () =>
+    public Task Header_SpeaksInEverydayWords() => Headless.Run(async () =>
     {
         var (_, widget, window) = await ShowAsync();
 
-        var map = window.All<MapControl>().Single();
-        Assert.True(map.IsEffectivelyVisible);
-        Assert.Equal(7, map.Layout.Nodes.Count);
-        Assert.True(map.Bounds.Height > 150, "the map has a height");
-        Assert.Equal(map.Layout.Height * map.Zoom, map.Bounds.Height, 0.6);
         Assert.Equal("Alles in Ordnung", window.Classed<TextBlock>("health").Text);
         Assert.Equal("Claude arbeitet mit 2 Helfern", window.Classed<TextBlock>("claude").Text);
         Assert.False(window.Classed<Border>("problem").IsEffectivelyVisible);
-        Assert.False(window.Classed<Border>("detail").IsEffectivelyVisible);
         await widget.StopAsync(CancellationToken.None);
     });
 
     [Fact]
-    public Task AClickOnAMachine_ShowsItsDetails_AndAnotherClickOrTheCrossHidesThem() => Headless.Run(async () =>
+    public Task WithoutABrowser_TheTabSaysSoAndOffersTheUsualOne() => Headless.Run(async () =>
     {
-        var (_, widget, window) = await ShowAsync(width: 1500);
-        var map = window.All<MapControl>().Single();
-        var server = map.Layout.Find("srv1")!;
+        var setup = new Setup();
+        setup.Browser.IsInstalled = false;
+        var (_, widget, window) = await ShowAsync(setup);
+        widget.TickPage();
+        await Headless.Until(() => { widget.TickPage(); return widget.ViewModel.PageMessage.Contains("wurde gefunden", StringComparison.Ordinal); }, "the note");
 
-        window.ClickAt(Point(window, map, Header(server)));
-        Assert.Equal("srv1", map.SelectedId);
-        Assert.Equal("srv1", widget.ViewModel.SelectedId);
-        var detail = window.Classed<Border>("detail");
-        Assert.True(detail.IsEffectivelyVisible);
-        Assert.Equal("Server one", window.Classed<TextBlock>("detailTitle").Text);
-        Assert.Equal("Achtung", window.Classed<TextBlock>("detailState").Text);
-        Assert.Equal("disk almost full", window.Classed<TextBlock>("detailMessage").Text);
-        var lines = window.All<TextBlock>().Where(text => text.Classes.Contains("detailLine")).Select(text => text.Text).ToList();
-        Assert.Equal(["CPU 96 %", "RAM 7,4 GB von 29,9 GB (25 %)", "GPU 42 %"], lines);
-        var jobs = window.All<TextBlock>().Where(text => text.Classes.Contains("detailJob")).Select(text => text.Text).ToList();
-        Assert.Equal(["Assistant: arbeitet", "Anna: arbeitet (hier nur Zwischenstation)"], jobs);
+        window.Click(window.Classed<Button>("openInBrowser"));
 
-        window.ClickAt(Point(window, map, Header(map.Layout.Find("srv1")!)));
-        Assert.Null(map.SelectedId);
-        Assert.False(detail.IsEffectivelyVisible);
-
-        window.ClickAt(Point(window, map, Header(map.Layout.Find("srv1")!)));
-        window.Click(window.Classed<Button>("closeDetail"));
-        Assert.Null(widget.ViewModel.SelectedId);
-        Assert.False(detail.IsEffectivelyVisible);
-
-        window.ClickAt(Point(window, map, new Meerkat.Plugins.SystemLandscape.Map.Pt(2, 2)));
-        Assert.Null(map.SelectedId);
+        Assert.Equal([new Uri("http://127.0.0.1:8790/")], setup.Overlay.Opened);
+        Assert.Empty(setup.Browser.Started);
         await widget.StopAsync(CancellationToken.None);
     });
 
     [Fact]
-    public Task TheLinksOfAMachine_AreOpenedThroughTheShell_AndOnlyTheSafeOnes() => Headless.Run(async () =>
+    public Task TheBrowser_IsStartedOnlyOnceTheTabIsLookedAt() => Headless.Run(async () =>
     {
-        var (setup, widget, window) = await ShowAsync(width: 1500);
-        var map = window.All<MapControl>().Single();
+        var (setup, widget, window) = await ShowAsync();
+        for (var i = 0; i < 5; i++)
+        {
+            widget.TickPage();
+        }
 
-        window.ClickAt(Point(window, map, Header(map.Layout.Find("vm")!)));
-        var links = window.All<Button>().Where(button => button.Classes.Contains("link")).ToList();
-        Assert.Equal(["Control panel"], links.Select(button => button.Content));
-        window.Click(links[0]);
+        Assert.Empty(setup.Browser.Started);
 
-        Assert.Equal([new Uri("https://panel.example/")], setup.Overlay.Opened);
+        setup.Overlay.Show(true, panelOpen: true);
+        widget.ViewModel.IsViewShown = true;
+        await Headless.Until(() => { widget.TickPage(); return setup.Browser.Started.Count == 1; }, "the start");
+        Assert.Equal(new Uri("http://127.0.0.1:8790/"), setup.Browser.Started[0].Address);
+        window.Close();
+        await widget.StopAsync(CancellationToken.None);
+        Assert.True(setup.Browser.Last.WasStopped);
+    });
 
-        // Whatever a link looks like when it gets here, only http and https without credentials pass.
-        widget.ViewModel.OpenLinkCommand.Execute(new ViewModels.LinkRow("x", new Uri("file:///etc/passwd")));
-        widget.ViewModel.OpenLinkCommand.Execute(new ViewModels.LinkRow("x", new Uri("https://u:p@panel.example/")));
-        widget.ViewModel.OpenLinkCommand.Execute(null);
-        Assert.Single(setup.Overlay.Opened);
+    [Fact]
+    public Task ABrowserThatIsRefused_GivesWordsARetryAndTheUsualBrowser() => Headless.Run(async () =>
+    {
+        var setup = new Setup();
+        setup.Browser.Refuses = "Geht hier nicht.";
+        var (_, widget, window) = await ShowAsync(setup);
+        setup.Overlay.Show(true, panelOpen: true);
+        widget.ViewModel.IsViewShown = true;
+        await Headless.Until(() => { widget.ViewModel.IsViewShown = true; widget.TickPage(); return widget.ViewModel.CanRetry; }, "the failure");
+
+        Assert.Equal("Geht hier nicht.", widget.ViewModel.PageMessage);
+        Assert.True(widget.ViewModel.OffersBrowser);
+        window.Close();
         await widget.StopAsync(CancellationToken.None);
     });
 
@@ -113,7 +103,6 @@ public class ViewTests
         Assert.False(window.Classed<Button>("openBrowser").IsEnabled);
         Assert.True(window.Classed<Border>("problem").IsEffectivelyVisible);
         Assert.Contains("http", window.Classed<TextBlock>("problemText").Text, StringComparison.Ordinal);
-        Assert.False(window.All<MapControl>().Single().IsEffectivelyVisible);
         window.Click(window.Classed<Button>("openBrowser"));
         Assert.Empty(setup.Overlay.Opened);
         await widget.StopAsync(CancellationToken.None);
@@ -130,7 +119,6 @@ public class ViewTests
 
         Assert.True(window.Classed<Border>("problem").IsEffectivelyVisible);
         Assert.StartsWith("Die Laborkarte ist nicht erreichbar. Letzter Stand von ", window.Classed<TextBlock>("problemText").Text, StringComparison.Ordinal);
-        Assert.True(window.All<MapControl>().Single().IsEffectivelyVisible);
         await widget.StopAsync(CancellationToken.None);
     });
 
@@ -147,79 +135,6 @@ public class ViewTests
         Assert.Equal(1, setup.Overlay.SettingsOpened);
         await widget.StopAsync(CancellationToken.None);
     });
-
-    [Fact]
-    public Task AMapWithoutTheLayout_IsDrawnFromTheSummary() => Headless.Run(async () =>
-    {
-        var setup = new Setup();
-        setup.Api.Topology = Api.ApiResult<Model.LabTopology>.Failed(Api.ApiFailure.NotFound, "none");
-        var (_, widget, window) = await ShowAsync(setup);
-
-        var map = window.All<MapControl>().Single();
-        Assert.True(map.IsEffectivelyVisible);
-        Assert.Equal(7, map.Layout.Nodes.Count);
-        await widget.StopAsync(CancellationToken.None);
-    });
-
-    [Fact]
-    public Task TheMapFillsALargePage_AndStaysReadableInASmallOne() => Headless.Run(async () =>
-    {
-        var (_, widget, window) = await ShowAsync(width: 432);
-        var map = window.All<MapControl>().Single();
-        Assert.InRange(map.Bounds.Width, 400, 432);
-        Assert.True(map.Zoom >= MapLayoutLimit);
-
-        window.Width = 1500;
-        window.Height = 800;
-        Headless.Settle();
-
-        Assert.InRange(map.Bounds.Width, 1480, 1500);
-        Assert.True(map.Zoom > 1, "a large page is used by drawing larger");
-        Assert.False(map.Layout.IsStacked);
-        Assert.InRange(map.Bounds.Height, map.ViewportHeight - 3, map.ViewportHeight + 1);
-        Assert.All(map.Layout.Zones, zone => Assert.InRange(zone.Box.Bottom, map.Layout.Height - 5, map.Layout.Height));
-        await widget.StopAsync(CancellationToken.None);
-    });
-
-    [Fact]
-    public Task AClickOnAFigure_ShowsWhoItIsAndWhoSentIt() => Headless.Run(async () =>
-    {
-        var setup = new Setup();
-        setup.Api.Answer(AgentTests.Summary);
-        var (_, widget, window) = await ShowAsync(setup, 1500);
-        var map = window.All<MapControl>().Single();
-        var ida = map.Layout.Figures.Single(figure => figure.Job.Name == "Ida");
-
-        window.ClickAt(Point(window, map, ida.Box.Center));
-
-        Assert.Equal("a:ida", widget.ViewModel.SelectedId);
-        Assert.Equal("Ida", window.Classed<TextBlock>("detailTitle").Text);
-        Assert.Equal("Arbeitet gerade", window.Classed<TextBlock>("detailState").Text);
-        Assert.Equal("Helfer, losgeschickt von Nora", window.Classed<TextBlock>("detailSubtitle").Text);
-        var lines = window.All<TextBlock>().Where(text => text.Classes.Contains("detailNote")).Select(text => text.Text).ToList();
-        Assert.Equal(["Du → Claude A → Nora → Ida", "Auftrag A: Write the report", "Aufgabe: Changes", "Wo: Cloud VM"], lines);
-        await widget.StopAsync(CancellationToken.None);
-    });
-
-    [Theory]
-    [InlineData(592, 0)]
-    [InlineData(1500, 1)]
-    public Task TheDetails_StandBesideTheMap_OrOverItOnANarrowPage(double width, int column) => Headless.Run(async () =>
-    {
-        var (_, widget, window) = await ShowAsync(width: width);
-        var map = window.All<MapControl>().Single();
-        var before = map.Bounds.Width;
-
-        widget.ViewModel.SelectedId = "vm";
-        Headless.Settle();
-
-        var detail = window.Classed<Border>("detail");
-        Assert.Equal(column, Grid.GetColumn(detail));
-        Assert.Equal(column == 1, map.Bounds.Width < before);
-        await widget.StopAsync(CancellationToken.None);
-    });
-
-    private const double MapLayoutLimit = Meerkat.Plugins.SystemLandscape.Map.MapLayout.MinZoom;
 
     [Fact]
     public Task SettingsPage_StoresWhatIsValid_AndShowsWhatIsNot() => Headless.Run(async () =>
@@ -269,10 +184,4 @@ public class ViewTests
         Assert.Equal("●", keyBox.PasswordChar.ToString());
         window.Close();
     });
-
-    private static Meerkat.Plugins.SystemLandscape.Map.Pt Header(Meerkat.Plugins.SystemLandscape.Map.MapNode node) =>
-        new(node.Box.Center.X, node.Box.Y + 10);
-
-    private static Point Point(Window window, MapControl map, Meerkat.Plugins.SystemLandscape.Map.Pt point) =>
-        map.TranslatePoint(map.ToControl(point), window) ?? throw new InvalidOperationException("The map is not in the window.");
 }

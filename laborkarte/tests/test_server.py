@@ -54,6 +54,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.get("/healthz", "lab.internal", {"Cookie": "lk_key=k-test"})[0].status, 200)
         self.assertEqual(self.get("/healthz?key=wrong%C3%A4", "lab.internal")[0].status, 403)
 
+    def test_3d_files_are_served(self):
+        for path, kind in (("/view3d.js", "javascript"), ("/city3d.js", "javascript"), ("/city3d.css", "css"), ("/vendor/three.module.min.js", "javascript")):
+            resp, body = self.get(path)
+            self.assertEqual(resp.status, 200, path)
+            self.assertIn(kind, resp.getheader("Content-Type"), path)
+            self.assertGreater(len(body), 100, path)
+        self.assertIn(b"view3d.js", self.get("/")[1])
+
     def test_no_files_outside_web(self):
         for path in ("/../lk/main.py", "/%2e%2e/lk/main.py", "/..%2fREADME.md"):
             self.assertEqual(self.get(path)[0].status, 404, path)

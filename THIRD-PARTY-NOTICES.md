@@ -56,3 +56,12 @@ three, which Meerkat brings; the others are used by the tests only.
 | Microsoft.NET.Test.Sdk | 18.12.0 | MIT | Microsoft |
 | xunit | 2.9.3 | Apache-2.0 | .NET Foundation |
 | xunit.runner.visualstudio | 4.0.1 | Apache-2.0 | .NET Foundation |
+
+## Bundled code
+
+`laborkarte/web/vendor/three.module.min.js` is three.js r170, copied unchanged and served by the Laborkarte for its
+3D view in the browser (the plugin itself does not use it).
+
+| Component | Version | Licence | Copyright holder |
+|---|---|---|---|
+| three.js | r170 | MIT | 2010-2024 Three.js Authors |

@@ -79,6 +79,9 @@ jobs:
             echo "</Download>"
           } > "$RUNNER_TEMP/entry.xml"
           {
+            if [ -f .github/release-notes.md ]; then
+              cat .github/release-notes.md
+            fi
             echo "To install it by hand, unpack \`$PLUGIN.zip\` into a folder named \`$PLUGIN\` in the plugins folder of Meerkat."
             echo
             echo "What an entry in the registry of Meerkat names for this version:"

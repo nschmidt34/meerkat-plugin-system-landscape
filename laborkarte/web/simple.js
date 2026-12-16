@@ -14,7 +14,7 @@ function statusWord(n, s, busy) {
   if (s.state === 'off') return n.kind === 'remote' ? 'Nicht verbunden' : 'Schläft';
   if (s.state === 'unknown') return 'Wird geprüft …';
   if (busy) return 'Arbeitet gerade';
-  if (n.always_on) return 'Läuft rund um die Uhr';
+  if (n.id === 'vm') return 'Läuft rund um die Uhr';
   if (n.kind === 'remote') return 'Verbunden';
   return isCloud(n) ? 'Erreichbar' : 'Bereit';
 }
@@ -37,8 +37,7 @@ function groupState(g, s) {
 function groupExtra(g, s) {
   const bad = g.comps.filter(c => !c.optional && (s.comp || {})[c.id] === 'down').length;
   if (bad) return `<em class="bad">${bad} ${bad > 1 ? 'Störungen' : 'Störung'}</em>`;
-  const backup = g.comps.find(c => c.backup), i = backup && (s.compinfo || {})[backup.id];
-  if (i && i.last) return `<em>zuletzt ${ago(Date.now() / 1000 - i.last)}</em>`;
+  if (g.name === 'Sicherungen') { const i = (s.compinfo || {})['vm.borg']; if (i && i.last) return `<em>zuletzt ${ago(Date.now() / 1000 - i.last)}</em>`; }
   return '';
 }
 function whoLine(j, id) {
@@ -48,7 +47,7 @@ function whoLine(j, id) {
 
 function updNodeSimple(id) {
   const n = S.N[id], s = S.nodes[id]; if (!s) return;
-  const el = $('#n-' + id), m = s.metrics || {}, d = s.detail || {}, f = figuresAt(id), busy = f.all.some(e => !e.via && e.j.state === 'run' && (id !== S.home || e.j.kind === 'agent'));
+  const el = $('#n-' + id), m = s.metrics || {}, d = s.detail || {}, f = figuresAt(id), busy = f.all.some(e => !e.via && e.j.state === 'run' && (id !== 'nb' || e.j.kind === 'agent'));
   el.classList.remove('st-on', 'st-warn', 'st-down', 'st-off', 'st-unknown'); el.classList.add('st-' + s.state); el.classList.toggle('busy', busy);
   let b = '';
   const p = d.printer;
@@ -60,7 +59,7 @@ function updNodeSimple(id) {
     if (n.kind === 'remote' && s.state === 'off') b += `<div class="s-note">zuletzt gemeldet ${seenAgo(d.seen)}</div>`;
   }
   b += vdevHtml(id);
-  const grouped = (n.components || []).some(c => c.sg && c.sg !== 'Dienste' && c.sg !== 'Bauteile');
+  const grouped = id === 'vm' || (n.components || []).some(c => c.sg && c.sg !== 'Dienste' && c.sg !== 'Bauteile');
   if (grouped) {
     const groups = groupsOf(n).filter(g => g.name !== 'Dienste' && g.name !== 'Bauteile');
     b += `<div class="s-grps">${groups.map(g => {
@@ -92,8 +91,8 @@ function compPlainRows(n, s) {
 function simpleNodePanel(id, techFn) {
   const n = S.N[id], s = S.nodes[id] || { state: 'unknown', metrics: {}, detail: {}, comp: {} }, f = FNAME(id), m = s.metrics || {}, here = workHere(id), busy = here.length > 0;
   let h = `<h2><span class="n-ico" style="--c:${n.color};display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:color-mix(in srgb,${n.color} 16%,#0b1220);color:${n.color}">${icon(n.icon, 26)}</span>${esc(f.name)}</h2><div class="sub">${esc(f.what)}</div>`;
-  const sent = { on: busy ? 'Hier wird gerade gearbeitet.' : isCloud(n) ? 'Der Dienst ist erreichbar und antwortet.' : 'Der Rechner ist an und bereit.', warn: 'Hier gibt es einen Hinweis. Die technischen Angaben unten zeigen, was genau.', down: isCloud(n) ? 'Der Dienst antwortet nicht.' : 'Der Rechner antwortet nicht.', off: n.kind === 'device' ? 'Das Gerät ist aus.' : 'Der Rechner ist aus oder schläft.', unknown: 'Der Zustand wird gerade geprüft.' }[s.state];
-  const remote = n.kind === 'remote' && { on: `${esc(f.name)}: meldet sich.`, off: `${esc(f.name)}: aus oder offline. Zuletzt gemeldet ${seenAgo((s.detail || {}).seen)}.` }[s.state];
+  const sent = { on: busy ? 'Hier wird gerade gearbeitet.' : isCloud(n) ? 'Der Dienst ist erreichbar und antwortet.' : 'Der Rechner ist an und bereit.', warn: 'Hier gibt es einen Hinweis. Die technischen Angaben unten zeigen, was genau.', down: isCloud(n) ? 'Der Dienst antwortet nicht.' : 'Der Rechner antwortet nicht.', off: n.kind === 'device' ? 'Das Gerät ist aus.' : 'Der Rechner schläft und wird bei Bedarf automatisch geweckt.', unknown: 'Der Zustand wird gerade geprüft.' }[s.state];
+  const remote = n.kind === 'remote' && { on: 'Der Rechner am zweiten Standort meldet sich.', off: `Der Rechner am zweiten Standort ist aus oder offline. Zuletzt gemeldet ${seenAgo((s.detail || {}).seen)}.` }[s.state];
   h += `<div class="s-big ${s.state}"><b>${SYM[s.state]}</b><div><strong>${statusWord(n, s, busy)}</strong><span>${remote || sent}</span></div></div>`;
   const vd = (s.detail || {}).vdev; if (vd && vd.length) h += `<h3>Virtuelle Testgeräte</h3><div class="comps">${vd.map(x => `<div class="comp ${x.state === 'up' ? 'up' : x.state === 'silent' ? 'down' : 'idle'}"><i class="cd"></i><div class="cb"><b>${esc(x.name)}</b><span class="ci">${VD_WORD[x.state]} · zuletzt gemeldet ${seenAgo(x.seen)}</span></div></div>`).join('')}</div>`;
   if ((s.state === 'on' || s.state === 'warn') && (m.cpu != null || m.gpu != null)) h += gauge(m);
@@ -115,7 +114,7 @@ function simpleJobPanel(techFn) {
   h += `<div class="s-big ${live.state === 'run' ? 'on' : live.state === 'wait' ? 'warn' : 'off'}"><b>${live.state === 'done' ? '✓' : live.state === 'wait' ? '…' : '◔'}</b><div><strong>${st}</strong><span>${esc(live.doing || '')}${tg.length ? ' auf ' + esc(tg.map(nlabel).join(' → ')) : ''}</span></div></div>`;
   const task = (d && d.brief) || j.task; if (task) h += `<h3>${j.kind === 'session' ? 'Worum geht es?' : 'Aufgabe'}</h3><div class="brief">${esc(task)}</div>`;
   if (j.kind === 'agent') h += `<h3>Wer hat ihn losgeschickt?</h3>${chainHtml(live)}`;
-  h += `<h3>Wo passiert das?</h3><div class="route"><span class="rtag" data-nid="${esc(S.home)}" style="--tc:${ncolor(S.home)}">${esc(nlabel(S.home))}</span>${tg.filter(t => t !== S.home).map(t => `<span class="arr">→</span><span class="rtag" data-nid="${esc(t)}" style="--tc:${ncolor(t)}">${esc(nlabel(t))}</span>`).join('')}</div>`;
+  h += `<h3>Wo passiert das?</h3><div class="route"><span class="rtag" data-nid="nb" style="--tc:${ncolor('nb')}">${esc(nlabel('nb'))}</span>${tg.filter(t => t !== 'nb').map(t => `<span class="arr">→</span><span class="rtag" data-nid="${esc(t)}" style="--tc:${ncolor(t)}">${esc(nlabel(t))}</span>`).join('')}</div>`;
   if ((live.comps || []).length) h += `<div class="s-note" style="margin-top:8px">Genauer: ${live.comps.filter(c => S.comp[c]).map(c => esc(S.comp[c].pl || S.comp[c].label)).join(', ')}</div>`;
   if (d && d.events) {
     const ev = d.events.filter(e => e.kind !== 'api' && e.plain).slice(-14).reverse();
@@ -146,7 +145,7 @@ function applyMode() {
   S.topo.nodes.forEach(n => {
     const el = $('#n-' + n.id); if (!el) return;
     const t = $('.n-t', el), f = n.friendly;
-    if (t) t.innerHTML = S.simple && f ? `<b>${esc(f.name)}</b><small>${esc(n.id === S.home ? 'Hier arbeitest du – und Claude' : f.short || f.what)}</small>` : `<b>${esc(n.label)}</b><small>${esc([n.sub, n.id === S.home && 'Claude Code'].filter(Boolean).join(' · '))}</small>`;
+    if (t) t.innerHTML = S.simple && f ? `<b>${esc(f.name)}</b><small>${esc(n.id === 'nb' ? 'Hier arbeitest du – und Claude' : f.short || f.what)}</small>` : `<b>${esc(n.label)}</b><small>${esc((n.sub || '') + (n.id === 'nb' ? ' · Claude Code' : ''))}</small>`;
   });
   $('#cl-sub').textContent = S.simple ? 'Aufträge & Helfer' : 'Sitzungen & Agenten';
   $('#ticker .tk-h b').textContent = S.simple ? 'Was gerade passiert' : 'Auftragsfluss';

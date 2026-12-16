@@ -13,8 +13,6 @@ namespace Meerkat.Plugins.SystemLandscape;
 public sealed class InfrastructureController
 {
     private static readonly TimeSpan MinPause = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan TopologyMaxAge = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan TopologyRetry = TimeSpan.FromSeconds(30);
 
     private readonly InfrastructureSettingsSource _source;
     private readonly ILaborkarteApi _api;
@@ -25,8 +23,6 @@ public sealed class InfrastructureController
     private int _generation;
     private DateTimeOffset? _lastPoll;
     private bool _lastPollForPanel;
-    private DateTimeOffset? _topologyAt;
-    private DateTimeOffset? _topologyTried;
 
     public InfrastructureController(InfrastructureSettingsSource source, ILaborkarteApi api, IOverlayState overlay, TimeProvider time)
     {
@@ -83,7 +79,7 @@ public sealed class InfrastructureController
             interval = MinPause;
         }
 
-        // A panel that just opened lacks what only it shows, and does not wait for it.
+        // A panel that just opened does not wait for the slow pace of the status bar.
         var lacking = _overlay.IsPanelOpen && !_lastPollForPanel && Snapshot.FailureCount == 0;
         if (!lacking && _lastPoll is { } last && _time.GetUtcNow() - last < interval)
         {
@@ -115,8 +111,6 @@ public sealed class InfrastructureController
     {
         _generation++;
         _lastPoll = null;
-        _topologyAt = null;
-        _topologyTried = null;
         Snapshot = InfrastructureSnapshot.Empty with { ConfigProblem = ConfigProblemOf(_source.Current) };
         Changed?.Invoke(this, EventArgs.Empty);
         if (IsRunning)
@@ -140,8 +134,7 @@ public sealed class InfrastructureController
         try
         {
             _lastPoll = _time.GetUtcNow();
-            var forPanel = _overlay.IsPanelOpen;
-            _lastPollForPanel = forPanel;
+            _lastPollForPanel = _overlay.IsPanelOpen;
             var key = await _source.ReadKeyAsync().ConfigureAwait(true);
             var result = await _api.GetSummaryAsync(address, key, stop.Token).ConfigureAwait(true);
             if (generation != _generation)
@@ -163,46 +156,7 @@ public sealed class InfrastructureController
                 return;
             }
 
-            var summary = result.Value!;
-            var topology = Snapshot.Topology;
-            if (NeedsTopology(topology, summary))
-            {
-                _topologyTried = _time.GetUtcNow();
-                var topologyResult = await _api.GetTopologyAsync(address, key, stop.Token).ConfigureAwait(true);
-                if (generation != _generation)
-                {
-                    return;
-                }
-
-                // Without a layout the map is drawn from the summary alone; a missing layout is no failure.
-                if (topologyResult.IsOk)
-                {
-                    topology = topologyResult.Value;
-                    _topologyAt = _time.GetUtcNow();
-                }
-            }
-
-            var state = Snapshot.State;
-            var activity = Snapshot.Activity;
-            if (forPanel)
-            {
-                // Neither is a failure if it is missing: an older Laborkarte may not have it.
-                var stateResult = await _api.GetStateAsync(address, key, stop.Token).ConfigureAwait(true);
-                var activityResult = await _api.GetActivityAsync(address, key, stop.Token).ConfigureAwait(true);
-                if (generation != _generation)
-                {
-                    return;
-                }
-
-                state = stateResult.IsOk ? stateResult.Value : null;
-                activity = activityResult.IsOk ? activityResult.Value! : [];
-            }
-
-            Snapshot = new InfrastructureSnapshot(summary, topology, ApiFailure.None, string.Empty, 0, null, _time.GetUtcNow(), null)
-            {
-                State = state,
-                Activity = activity,
-            };
+            Snapshot = new InfrastructureSnapshot(result.Value!, ApiFailure.None, string.Empty, 0, null, _time.GetUtcNow(), null);
             Changed?.Invoke(this, EventArgs.Empty);
         }
         catch (OperationCanceledException)
@@ -225,19 +179,5 @@ public sealed class InfrastructureController
         {
             _busy = false;
         }
-    }
-
-    private bool NeedsTopology(LabTopology? topology, LabSummary summary)
-    {
-        var now = _time.GetUtcNow();
-        if (_topologyTried is { } tried && now - tried < TopologyRetry)
-        {
-            return false;
-        }
-
-        return topology is null
-            || _topologyAt is not { } at
-            || now - at > TopologyMaxAge
-            || summary.Nodes.Any(node => topology.Nodes.All(known => known.Id != node.Id));
     }
 }

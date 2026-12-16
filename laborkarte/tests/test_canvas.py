@@ -1,0 +1,168 @@
+"""Leinwaende: wer den Fernbrowser ansprechen darf und was er annimmt. Ohne echten Browser."""
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from lk import canvas
+from lk.bus import Bus
+from lk.claude import ClaudeWatcher
+from lk.server import App, Server, make_handler
+from lk.state import State
+from lk.topology import Topology
+
+
+class FakeCanvases(canvas.Canvases):
+    def __init__(self, port):
+        super().__init__({}, port)
+        self.exe = "fake"
+        self.opened = []
+
+    def open(self, url):
+        canvas.check_url(url, self.own_port)
+        self.opened.append(url)
+        return "c1"
+
+
+class Headers:
+    def __init__(self, pairs):
+        self.pairs = pairs
+
+    def get_all(self, k):
+        return [v for a, v in self.pairs if a.lower() == k.lower()]
+
+    def get(self, k, default=None):
+        return (self.get_all(k) or [default])[0]
+
+
+GOOD = [("Host", "127.0.0.1:8790"), ("Origin", "http://127.0.0.1:8790"), ("Content-Type", "application/json")]
+
+
+class GateTests(unittest.TestCase):
+    def reason(self, ip="127.0.0.1", drop=None, **change):
+        change = {k.replace("_", "-"): v for k, v in change.items()}
+        pairs = [(k, change.pop(k, v)) for k, v in GOOD if k != drop]
+        return canvas.refuse_reason(ip, Headers(pairs + list(change.items())), 8790)
+
+    def test_own_page_on_this_computer(self):
+        self.assertIsNone(self.reason())
+        self.assertIsNone(self.reason(ip="::1"))
+        self.assertIsNone(self.reason(ip="::ffff:127.0.0.1"))
+        self.assertIsNone(self.reason(Host="localhost:8790", Origin="http://localhost:8790"))
+        self.assertIsNone(self.reason(Sec_Fetch_Site="same-origin"))
+
+    def test_lan_clients_never(self):
+        for ip in ("192.168.1.20", "10.0.0.5", "::ffff:192.168.1.2", "fe80::1", "fe80::1%eth0", "2001:db8::1", "quatsch"):
+            self.assertEqual(self.reason(ip=ip), "client", ip)
+
+    def test_dns_rebinding(self):
+        for host in ("evil.example:8790", "evil.example", "127.0.0.1.evil.example:8790", "127.0.0.1:9999", "127.0.0.1", "lab.internal:8790"):
+            self.assertEqual(self.reason(Host=host, Origin="http://" + host), "host", host)
+        self.assertEqual(self.reason(drop="Host"), "host")
+
+    def test_foreign_origin(self):
+        for o in ("http://evil.example", "null", "https://127.0.0.1:8790", "http://127.0.0.1:3000", "http://localhost:8790", ""):
+            self.assertEqual(self.reason(Origin=o), "origin", o)
+        self.assertEqual(self.reason(drop="Origin"), "origin")
+        for s in ("cross-site", "same-site", "none"):
+            self.assertEqual(self.reason(Sec_Fetch_Site=s), "origin", s)
+
+    def test_proxies_and_form_posts(self):
+        self.assertEqual(self.reason(X_Forwarded_For="203.0.113.9"), "proxy")
+        self.assertEqual(self.reason(Cf_Connecting_Ip="203.0.113.9"), "proxy")
+        for t in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data"):
+            self.assertEqual(self.reason(Content_Type=t), "type", t)
+
+
+class UrlTests(unittest.TestCase):
+    def test_web_addresses(self):
+        for u in ("https://example.org/a?b=1", "http://192.168.1.1/", "http://nas.local:8780/", "http://127.0.0.1:3000/"):
+            self.assertEqual(canvas.check_url(u, 8790), u)
+
+    def test_everything_else(self):
+        for u in ("file:///etc/passwd", "FILE:///C:/", "chrome://settings", "edge://settings", "javascript:alert(1)", "data:text/html,x", "about:blank",
+                  "view-source:https://a.b/", "ftp://a.b/", "https://", "//a.b/", "", None, 7, "https://user:pw@a.b/", "https://a.b/\nx", "https://a.b\\@c/", "http://a.b:99999/"):
+            with self.assertRaises(canvas.CanvasError, msg=repr(u)):
+                canvas.check_url(u, 8790)
+
+    def test_not_the_map_itself(self):
+        for h in ("127.0.0.1", "localhost", "localhost.", "[::1]", "127.0.0.2", "0.0.0.0", "127.1", "2130706433"):
+            with self.assertRaises(canvas.CanvasError, msg=h):
+                canvas.check_url(f"http://{h}:8790/", 8790)
+
+
+class InputTests(unittest.TestCase):
+    def test_only_input_methods(self):
+        self.assertEqual(canvas.cdp_input({"t": "down", "x": 5, "y": 9})[1]["type"], "mousePressed")
+        self.assertEqual(canvas.cdp_input({"t": "move", "x": 99999, "y": -4})[1]["x"], canvas.W - 1)
+        self.assertEqual(canvas.cdp_input({"t": "key", "down": True, "key": "a", "code": "KeyA", "kc": 65})[1]["text"], "a")
+        self.assertEqual(canvas.cdp_input({"t": "key", "down": True, "key": "Enter", "code": "Enter", "kc": 13})[1]["text"], "\r")
+        self.assertEqual(canvas.cdp_input({"t": "text", "text": "hallo"}), ("Input.insertText", {"text": "hallo"}))
+        for bad in ({"t": "eval"}, {"t": []}, {"method": "Runtime.evaluate"}, {"t": "down", "x": "1"}, {"t": "key", "key": 5}, "x", None, {"t": "text", "text": 4}):
+            with self.assertRaises(canvas.CanvasError, msg=repr(bad)):
+                canvas.cdp_input(bad)
+
+
+class HttpTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        topo, bus = Topology(os.path.join(ROOT, "config", "topology.json")), Bus()
+        self.app = App(topo, State(topo, bus), bus, ClaudeWatcher(topo, bus, {"claude_projects": tmp.name}), {})
+        self.srv = Server(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.srv.server_address[1]
+        self.app.canvases = FakeCanvases(self.port)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def post(self, op, body, token=None, **change):
+        h = {"Host": f"127.0.0.1:{self.port}", "Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json"}
+        h.update(change)
+        if token:
+            h["X-LK-Canvas"] = token
+        c = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(c.close)
+        c.request("POST", "/api/canvas/" + op, body=json.dumps(body), headers=h)
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+
+    def test_session_then_open(self):
+        code, d = self.post("session", {})
+        self.assertEqual(code, 200)
+        self.assertTrue(d["available"])
+        self.assertEqual(self.post("open", {"url": "https://example.org/"}, token=d["token"]), (200, {"id": "c1"}))
+
+    def test_without_or_with_wrong_token(self):
+        for op in ("open", "frames", "input", "nav", "close"):
+            for tok in (None, "falsch"):
+                self.assertEqual(self.post(op, {}, token=tok)[0], 401, (op, tok))
+        self.assertEqual(self.app.canvases.opened, [])
+
+    def test_foreign_page_gets_no_token(self):
+        for change in ({"Origin": "http://evil.example"}, {"Host": "evil.example", "Origin": "http://evil.example"}):
+            code, d = self.post("session", {}, **change)
+            self.assertEqual(code, 403)
+            self.assertNotIn("token", d)
+
+    def test_lan_key_does_not_open_the_door(self):
+        self.app.key = "lan-schluessel"
+        code, d = self.post("session", {}, Cookie="lk_key=lan-schluessel", Host=f"192.168.1.50:{self.port}", Origin=f"http://192.168.1.50:{self.port}")
+        self.assertEqual(code, 403)
+
+    def test_bad_scheme(self):
+        tok = self.app.canvases.token
+        self.assertEqual(self.post("open", {"url": "file:///etc/passwd"}, token=tok)[0], 409)
+
+    def test_no_browser(self):
+        self.app.canvases.exe = None
+        self.assertEqual(self.post("session", {}), (200, {"available": False}))
+
+
+if __name__ == "__main__":
+    unittest.main()

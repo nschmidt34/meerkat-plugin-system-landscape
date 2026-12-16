@@ -1,8 +1,7 @@
 # Notes for coding assistants
 
 This project is a plugin for [Meerkat](https://github.com/dominique-boerner/meerkat) 2.x on Linux and Windows,
-from one code base. The automated tests run on both; it was loaded into Meerkat on Linux only: claim no more for
-Windows than has been run there. The Laborkarte it reads from runs on Linux and on Windows (one code base too). Meerkat loads the assembly from its plugins folder; every public class in it that implements `IOverlayWidget`
+from one code base. Claim no more for a system than has been run there. The Laborkarte it reads from runs on Linux and on Windows (one code base too). Meerkat loads the assembly from its plugins folder; every public class in it that implements `IOverlayWidget`
 becomes a widget. The contracts come as the package `DominiqueBoerner.Meerkat.Abstractions` from nuget.org, or
 from the source tree named by `MeerkatSource`; read its types instead of guessing them, and
 `docs/building-widgets.md` of Meerkat for how they are meant to be used. Stay on the contracts 2.0.0: a Meerkat
@@ -38,22 +37,25 @@ standard library, `python3 -m unittest discover -s tests` in that folder) and go
 - The Laborkarte (`laborkarte/`) is one code base for both systems as well: Python standard library only, no second
   fork; where the systems differ it asks `sys.platform == "win32"` at run time (paths in `lk/paths.py`, the measurement of
   Windows in `lk/winstats.py`). What Windows does not tell is left out, never invented.
-- The widget only reads: GET requests to `/api/summary`, `/api/topology`, `/api/state` and `/api/ticker`, nothing else, never a change of
-  anything on the service or on a machine. The one exception is the setup of the bundled Laborkarte below.
-- The access key goes into `IWidgetSecretStore` only, and onto the wire only in a cookie: not in the settings,
-  an address, a log, a message or a test name. Error texts never contain it.
+- The widget only reads: GET requests to `/api/summary`, and the page of the service in a browser. The one exception
+  is the setup of the bundled Laborkarte below.
+- The access key goes into `IWidgetSecretStore` only; onto the wire in a cookie, and for the browser through the short
+  lived private file of `StartPage`: not in the settings, a command line, a log, a message or a test name. Error texts
+  never contain it.
 - Only http and https addresses without a user name or a password are opened, through
   `IOverlayCommands.OpenUrl`.
-- The only program ever started, and only on Linux and Windows, is `bash` with `laborkarte/deploy/install.sh` or the
+- Two kinds of program are ever started. A browser of the system for the tab (`Web/`), with a profile of its own, only
+  once the tab is looked at, and never one that outlives Meerkat. And `bash` with `laborkarte/deploy/install.sh` or the
   PowerShell of Windows with `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File laborkarte/deploy/install.ps1`
-  next to the assembly, and only after
-  the user pressed "Laborkarte einrichten" and confirmed what the question says. Keep that question true to the
-  script, keep `Install/` free of anything the user typed, and let no test run the real script.
+  next to the assembly, only after the user pressed "Laborkarte einrichten" and confirmed what the question says. Keep
+  that question true to the script, keep `Install/` free of anything the user typed, and let no test run the real script.
 - Nothing is asked while Meerkat is hidden (`IOverlayState.IsVisible`); the pace is the status interval while
   the panel is closed and the live interval while it is open. A service that is gone is one quiet warning,
   not a stream of alerts.
-- The map is drawn by `MapControl` itself, without a web view. Its geometry is in `Map/MapLayout.cs`, which
-  has no Avalonia types, so that it is tested without a display.
+- There is no map of the plugin's own: the tab holds the window of the browser (`Web/WebPage.cs` decides when it runs,
+  `X11WebWindows` and `Win32WebWindows` do what differs between the desktops). The handle given to Avalonia is a holder
+  that outlives the views; Avalonia destroys what a `NativeControlHost` is given. Tests use stand-ins for browser and
+  desktop and start neither.
 - Nothing about anybody's own setup (host names, addresses, paths, domains) belongs in this repository: samples
   and tests use invented machines; the only address in the code is the loopback default.
 - Do not change the id of the widget (`system-landscape`) or the key of the access key in the secret store.

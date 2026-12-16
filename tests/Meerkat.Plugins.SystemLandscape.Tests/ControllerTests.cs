@@ -60,7 +60,6 @@ public class ControllerTests
         }
 
         Assert.Empty(setup.Api.SummaryCalls);
-        Assert.Empty(setup.Api.TopologyCalls);
         setup.Overlay.Show(true, panelOpen: false);
         await Task.Delay(100);
         Assert.Single(setup.Api.SummaryCalls);
@@ -93,48 +92,6 @@ public class ControllerTests
         setup.Controller.Stop();
         await setup.Controller.TickAsync();
         Assert.Empty(setup.Api.SummaryCalls);
-    }
-
-    [Fact]
-    public async Task TheLayout_IsReadOnceAndAgainWhenItIsOldOrAMachineIsNew()
-    {
-        var setup = new Setup();
-        var controller = Started(setup);
-
-        await controller.TickAsync();
-        Assert.Single(setup.Api.TopologyCalls);
-        Assert.NotNull(controller.Snapshot.Topology);
-
-        setup.Time.Advance(TimeSpan.FromSeconds(20));
-        await controller.TickAsync();
-        Assert.Single(setup.Api.TopologyCalls);
-
-        setup.Time.Advance(TimeSpan.FromMinutes(6));
-        await controller.TickAsync();
-        Assert.Equal(2, setup.Api.TopologyCalls.Count);
-
-        // A machine the layout does not know: read again, but not more often than every half minute.
-        setup.Api.Answer(Samples.Summary.Replace("\"nodes\": [", "\"nodes\": [{\"id\": \"new\", \"pos\": [1, 1], \"state\": \"on\"},", StringComparison.Ordinal));
-        setup.Time.Advance(TimeSpan.FromSeconds(15));
-        await controller.TickAsync();
-        Assert.Equal(2, setup.Api.TopologyCalls.Count);
-        setup.Time.Advance(TimeSpan.FromSeconds(15));
-        await controller.TickAsync();
-        Assert.Equal(3, setup.Api.TopologyCalls.Count);
-    }
-
-    [Fact]
-    public async Task WithoutALayout_TheMapStillHasTheSummary()
-    {
-        var setup = new Setup();
-        setup.Api.Topology = ApiResult<Model.LabTopology>.Failed(ApiFailure.NotFound, "none");
-        var controller = Started(setup);
-
-        await controller.TickAsync();
-
-        Assert.NotNull(controller.Snapshot.Summary);
-        Assert.Null(controller.Snapshot.Topology);
-        Assert.Equal(ApiFailure.None, controller.Snapshot.Failure);
     }
 
     [Fact]
@@ -233,7 +190,6 @@ public class ControllerTests
 
         Assert.True(changes > 0);
         Assert.Equal("http://127.0.0.1:9999/", setup.Api.SummaryCalls[^1].Address.ToString());
-        Assert.Equal(2, setup.Api.TopologyCalls.Count);
     }
 
     [Fact]

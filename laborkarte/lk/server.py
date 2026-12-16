@@ -12,6 +12,7 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlparse, parse_qs, unquote
 
 from . import __version__
+from . import canvas
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
@@ -38,6 +39,7 @@ class App:
         self.topo, self.state, self.bus, self.claude, self.cfg = topo, state, bus, claude, cfg
         self.started = time.time()
         self.key = cfg.get("_key")
+        self.canvases = None                       # setzt serve(), sobald der Port feststeht
 
     def nodes_now(self):
         nodes = self.state.snapshot_nodes()
@@ -170,6 +172,17 @@ def make_handler(app):
             except (BrokenPipeError, ConnectionResetError):
                 return
 
+        # Leinwaende (Fernbrowser der 3D-Stadt): eigener, strengerer Zugang, siehe lk/canvas.py. Der LAN-Schluessel gilt hier nicht.
+        def do_POST(self):
+            path = urlparse(self.path).path
+            try:
+                if app.canvases is None or not path.startswith("/api/canvas/"):
+                    self.close_connection = True
+                    return self._send(404, "nicht gefunden", "text/plain; charset=utf-8", {"Connection": "close"})
+                return canvas.handle(self, app.canvases, path, SECURITY_HEADERS)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+
         def _static(self, path, extra):
             if path in ("", "/"):
                 path = "/index.html"
@@ -231,4 +244,5 @@ class Server(ThreadingHTTPServer):
 
 def serve(app, bind, port):
     srv = Server((bind, port), make_handler(app))
+    app.canvases = canvas.Canvases(app.cfg, srv.server_address[1])
     srv.serve_forever()

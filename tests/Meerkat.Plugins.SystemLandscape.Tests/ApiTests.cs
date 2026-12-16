@@ -44,18 +44,6 @@ public class ApiTests
     }
 
     [Fact]
-    public async Task Topology_IsFetchedFromItsOwnPath()
-    {
-        var stub = Answering(HttpStatusCode.OK, Samples.Topology);
-        using var api = new HttpLaborkarteApi(stub);
-
-        var result = await api.GetTopologyAsync(Base, null, CancellationToken.None);
-
-        Assert.True(result.IsOk);
-        Assert.Equal("/api/topology", stub.Requests.Single().RequestUri!.AbsolutePath);
-    }
-
-    [Fact]
     public async Task TheKey_TravelsInACookieAndNeverInTheAddress()
     {
         var stub = Answering(HttpStatusCode.OK, Samples.Summary);

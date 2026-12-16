@@ -4,7 +4,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = { topo: null, N: {}, nodes: {}, jobs: {}, events: [], alerts: [], sel: null, open: new Set(JSON.parse(localStorage.getItem('lk.open') || '[]')),
   expSess: new Set(), v: { x: 0, y: 0, k: 1 }, kiosk: false, pos: JSON.parse(localStorage.getItem('lk.pos') || '{}'), tickAt: 0, hist: {}, jobDetail: null,
-  lastSig: '', evOpen: new Set(), version: null, comp: {}, home: 'nb' };
+  lastSig: '', evOpen: new Set(), version: null, comp: {} };
 const STATE_TXT = { on: 'läuft', warn: 'Warnung', down: 'gestört', off: 'schläft', unknown: 'unbekannt' };
 const JSTATE_TXT = { run: 'arbeitet', wait: 'wartet', done: 'fertig' };
 const world = $('#world'), view = $('#view');
@@ -25,7 +25,7 @@ const ncolor = id => (S.N[id] && S.N[id].color) || '#8ab4ff';
 const shortModel = m => (m || '').replace('claude-', '').replace(/-\d{8}$/, '');
 
 /* ------------------------------------------------------------------ Aufbau der Karte */
-function mergeClaude(T) {            // Claude Code laeuft auf dem eigenen Rechner und steckt in dessen Karte (die Topologie bleibt fuer andere Nutzer der API gleich)
+function mergeClaude(T) {            // Claude Code laeuft auf dem Notebook und steckt in dessen Karte (die Topologie bleibt fuer andere Nutzer der API gleich)
   const gone = new Set(T.nodes.filter(n => n.kind === 'claude').map(n => n.id));
   const nodes = T.nodes.filter(n => !gone.has(n.id)), used = new Set(nodes.map(n => n.zone));
   return Object.assign({}, T, { nodes, zones: T.zones.filter(z => used.has(z.id)), edges: T.edges.filter(e => !gone.has(e.a) && !gone.has(e.b)) });
@@ -34,15 +34,15 @@ const claudeSection = () => `<div class="cc"><div class="cc-h">${icon('brain', 2
 const posKey = id => (S.simple ? 's:' : '') + id;
 function nodePos(id) { return (S.simple && S.N[id].spos) || S.N[id].pos; }        // nur Spalte und Reihenfolge; die Lage rechnet layout()
 function build() {
-  const T = S.topo; S.home = T.home || 'nb'; S.N = {}; T.nodes.forEach(n => S.N[n.id] = n);
+  const T = S.topo; S.N = {}; T.nodes.forEach(n => S.N[n.id] = n);
   S.comp = {}; T.nodes.forEach(n => (n.components || []).forEach(c => S.comp[c.id] = Object.assign({ node: n.id }, c)));
   $('#ttl').textContent = '· ' + T.title;
   T.zones.forEach(z => { const d = document.createElement('div'); d.className = 'zone'; d.style.cssText = `left:${z.rect[0]}px;top:${z.rect[1]}px;width:${z.rect[2]}px;height:${z.rect[3]}px;--zc:${z.color}`; d.innerHTML = `<span>${esc(z.label)}</span>`; world.insertBefore(d, $('#edges')); });
   T.nodes.forEach(n => {
     const el = document.createElement('div'); el.dataset.id = n.id; el.id = 'n-' + n.id;
-    el.className = `node ${n.small ? 'small' : ''} ${n.wide ? 'wide' : ''} ${n.id === S.home ? 'home' : ''} st-unknown`;
+    el.className = `node ${n.small ? 'small' : ''} ${n.wide ? 'wide' : ''} st-unknown`;
     el.style.setProperty('--c', n.color || '#6b7a99');
-    el.innerHTML = `<div class="n-head"><div class="n-ico">${icon(n.icon, 20)}</div><div class="n-t"><b>${esc(n.label)}</b><small>${esc(n.sub || '')}</small></div><span class="dot"></span>${n.small ? '' : '<button class="chev" title="Aufklappen">▾</button>'}</div><div class="n-body"></div>${n.id === S.home ? claudeSection() : ''}<div class="n-more"></div>`;
+    el.innerHTML = `<div class="n-head"><div class="n-ico">${icon(n.icon, 20)}</div><div class="n-t"><b>${esc(n.label)}</b><small>${esc(n.sub || '')}</small></div><span class="dot"></span>${n.small ? '' : '<button class="chev" title="Aufklappen">▾</button>'}</div><div class="n-body"></div>${n.id === 'nb' ? claudeSection() : ''}<div class="n-more"></div>`;
     world.appendChild(el);
     if (S.open.has(n.id)) el.classList.add('open');
   });
@@ -62,7 +62,7 @@ function edgeOf(u, v) { return S.topo.edges.find(e => (e.a === u && e.b === v) |
 function edgePts(u, v) {   // Punkte von u nach v, mit Knick ueber die Sammelschiene (bus), falls die Kante eine hat
   const A = anchor(u), B = anchor(v), e = edgeOf(u, v);
   if (e && e.drop && S.dropX) { const P = anchor(e.a), c = nodeRect(e.b), Q = c && c.x + c.w < S.dropX ? [c.x + c.w, anchor(e.b)[1]] : anchor(e.b), pts = [P, [S.dropX, P[1]], [S.dropX, Q[1]], Q]; return u === e.a ? pts : pts.reverse(); }   // zwischen den Bereichen hindurch
-  const bus = e && e.bus && u !== S.home && v !== S.home && (S.busX ? S.busX[S.N[e.a].zone] : (S.simple && e.sbus) || e.bus); if (!e || !bus) return [A, B];
+  const bus = e && e.bus && u !== 'nb' && v !== 'nb' && (S.busX ? S.busX[S.N[e.a].zone] : (S.simple && e.sbus) || e.bus); if (!e || !bus) return [A, B];
   const out = [A]; if (Math.abs(A[0] - bus) > 1) out.push([bus, A[1]]); if (Math.abs(B[0] - bus) > 1) out.push([bus, B[1]]); out.push(B); return out;
 }
 function drawLinks() {
@@ -84,7 +84,7 @@ function paintLinks() {
 /* ------------------------------------------------------------------ Teilchen (Datenfluss) */
 const parts = []; const traffic = {}; let lastFrame = 0;
 function pathFor(chain) {
-  let ids = [S.home];
+  let ids = ['nb'];
   chain.forEach(t => { const r = routeOf(ids[ids.length - 1], t); ids = ids.concat(r.slice(1)); });
   return ids;
 }
@@ -126,9 +126,9 @@ function boundary(rect, toward) {
 function nodeRect(id) { const el = $('#n-' + id); return el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null; }
 function drawAssign() {
   const g = $('#gAssign'), box = $('#jobs'); if (!box) return;
-  const wr = world.getBoundingClientRect(), br = box.getBoundingClientRect(), k = S.v.k, cr = nodeRect(S.home); let h = ''; const load = {};
+  const wr = world.getBoundingClientRect(), br = box.getBoundingClientRect(), k = S.v.k, cr = nodeRect('nb'); let h = ''; const load = {};
   Object.values(S.jobs).forEach(j => {
-    const targets = (j.targets || []).filter(t => t !== S.home && S.N[t]);
+    const targets = (j.targets || []).filter(t => t !== 'nb' && S.N[t]);
     if (!onDuty(j) || !targets.length) return;
     const row = box.querySelector(`.jrow[data-jid="${CSS.escape(j.id)}"]`); if (!row) return;
     const r = row.getBoundingClientRect(); let sx = cr.x + cr.w, sy = (r.top + r.height / 2 - wr.top) / k;
@@ -180,6 +180,7 @@ function updNode(id) {
   el.classList.remove('st-on', 'st-warn', 'st-down', 'st-off', 'st-unknown'); el.classList.add('st-' + s.state);
   let b = '';
   if (s.state === 'on' || s.state === 'warn') {
+    if (d.os) b += `<div class="msg">System: <b>${esc(d.os)}</b></div>`;
     if (m.cpu != null) b += barHtml('CPU', m.cpu, pct(m.cpu), '#60a5fa');
     if (m.ram_total) b += barHtml('RAM', 100 * m.ram_used / m.ram_total, `${fmtMB(m.ram_used)}`, '#2dd4bf');
     if (m.gpu != null) b += barHtml('GPU', m.gpu, pct(m.gpu), '#c084fc');
@@ -362,7 +363,7 @@ function jobPanel() {
   let h = `<h2 style="color:color-mix(in srgb,${h0} 80%,#fff)">${markTag(j)}${esc(j.kind === 'session' ? j.label : j.name)}</h2><div class="sub">${j.kind === 'session' ? `Claude-Sitzung ${esc(j.sid.slice(0, 8))}` : `Agent · ${esc(j.task)}`} · <b>${JSTATE_TXT[j.state]}</b> · zuletzt ${fmtAge(age)}</div>`;
   h += `<div class="grid2"><div class="tile"><small>Werkzeugaufrufe</small><b>${j.tools}</b> <em>${j.rate}/min</em></div><div class="tile"><small>Tokens</small><b>${fmtTok(j.tok_out)}</b> <em>aus · ${fmtTok(j.tok_in)} ein</em></div><div class="tile"><small>Modell</small><b style="font-size:13px">${esc(shortModel(j.model) || '–')}</b></div><div class="tile"><small>Dauer</small><b>${j.started ? fmtAge(Date.now() / 1000 - j.started) : '–'}</b></div></div>`;
   if (j.kind === 'agent') h += `<h3>Wer hat ihn losgeschickt?</h3>${chainHtml(S.jobs[j.id] || j)}`;
-  h += `<h3>Läuft auf</h3><div class="route"><span class="rtag" data-nid="${esc(S.home)}" style="--tc:${ncolor(S.home)}">${esc(nlabel(S.home))}</span>${(j.targets || []).filter(t => t !== S.home).map(t => `<span class="arr">⇒</span><span class="rtag" data-nid="${esc(t)}" style="--tc:${ncolor(t)}">${esc(nlabel(t))}</span>`).join('')}</div>`;
+  h += `<h3>Läuft auf</h3><div class="route"><span class="rtag" data-nid="nb" style="--tc:${ncolor('nb')}">${esc(nlabel('nb'))}</span>${(j.targets || []).filter(t => t !== 'nb').map(t => `<span class="arr">⇒</span><span class="rtag" data-nid="${esc(t)}" style="--tc:${ncolor(t)}">${esc(nlabel(t))}</span>`).join('')}</div>`;
   if ((j.comps || []).length) h += `<h3>Komponenten</h3><div class="route">${j.comps.filter(c => S.comp[c]).map(c => `<span class="rtag" data-nid="${esc(S.comp[c].node)}" style="--tc:${ncolor(S.comp[c].node)}">${esc(S.comp[c].label)}</span>`).join('')}</div>`;
   if (d && d.brief) h += `<h3>Auftrag</h3><div class="brief">${esc(d.brief)}</div>`; else if (j.task) h += `<h3>Auftrag</h3><div class="brief">${esc(j.task)}</div>`;
   if (d && d.pending_list && d.pending_list.length) h += `<h3>Läuft gerade</h3>${d.pending_list.map(p => `<div class="ev" style="--h:${h0}"><time>${p.since} s</time><span class="ei">⏳</span><div class="et">${esc(p.tool)}: ${esc(p.text)}</div></div>`).join('')}`;
@@ -405,8 +406,8 @@ function onEvent(e) {
   const j = S.jobs[e.job], h = j ? jcol(j) : '#8ab4ff';
   if (e.kind === 'tool' || e.kind === 'spawn' || e.kind === 'msg') {
     const tg = (e.targets || []).filter(t => S.N[t]);
-    if (tg.length) emit(pathFor(tg), h, { r: 7.5 }); else pulse(S.home, h);
-  } else if (e.kind === 'api' && S.N.anthropic) {
+    if (tg.length) emit(pathFor(tg), h, { r: 7.5 }); else pulse('nb', h);
+  } else if (e.kind === 'api') {
     const now = performance.now(); S.apiAt = S.apiAt || {}; if (now - (S.apiAt[e.job] || 0) > 1400) { S.apiAt[e.job] = now; emit(pathFor(['anthropic']), h, { r: 5, speed: 760 }); }
   }
   if (e.job) { const row = document.querySelector(`#jobs [data-jid="${CSS.escape(e.job)}"]`); if (row) { row.animate([{ background: h + '59' }, { background: 'transparent' }], { duration: 900 }); } }
@@ -488,4 +489,6 @@ new ResizeObserver(() => requestAnimationFrame(drawAssign)).observe($('#view'));
 document.addEventListener('click', e => { const b = e.target.closest('.tk-f button'); if (b) { S.tkFilter = b.dataset.f; renderTicker(); } }, true);
 setInterval(renderTicker, 15000);
 S.kiosk = /[?&]kiosk=1/.test(location.search);
-requestAnimationFrame(frame); connect();
+requestAnimationFrame(frame);
+/* Den Datenstrom erst starten, wenn alle Skripte (agents.js, simple.js ...) geladen sind; sonst kann die erste Nachricht vor ihnen eintreffen und den Aufbau abbrechen. */
+if (document.readyState === 'complete') connect(); else addEventListener('load', connect);

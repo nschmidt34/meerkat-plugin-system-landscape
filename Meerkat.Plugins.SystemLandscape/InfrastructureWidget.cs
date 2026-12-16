@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Meerkat.Abstractions;
@@ -6,18 +7,24 @@ using Meerkat.Plugins.SystemLandscape.Install;
 using Meerkat.Plugins.SystemLandscape.Settings;
 using Meerkat.Plugins.SystemLandscape.ViewModels;
 using Meerkat.Plugins.SystemLandscape.Views;
+using Meerkat.Plugins.SystemLandscape.Web;
 
 namespace Meerkat.Plugins.SystemLandscape;
 
 /// <summary>What the widget reaches outside of Meerkat with; tests put their own in its place.</summary>
-internal sealed record InfrastructureEnvironment(ILaborkarteApi Api, TimeProvider TimeProvider, ICardInstaller Installer)
+internal sealed record InfrastructureEnvironment(ILaborkarteApi Api, TimeProvider TimeProvider, ICardInstaller Installer, IBrowser Browser, IWebWindows? Windows)
 {
-    public static InfrastructureEnvironment OfThisComputer() => new(new HttpLaborkarteApi(), TimeProvider.System, CardInstaller.OfThisPlugin());
+    public static InfrastructureEnvironment OfThisComputer() => new(
+        new HttpLaborkarteApi(),
+        TimeProvider.System,
+        CardInstaller.OfThisPlugin(),
+        new SystemBrowser(),
+        OperatingSystem.IsWindows() ? new Win32WebWindows() : X11WebWindows.TryConnect());
 }
 
 /// <summary>
 /// Shows the Laborkarte, a service of the user's own that watches the lab: a chip with the machines that answer
-/// and the jobs that run, its alarms, and a small map of the lab on its page. It only reads from the service; where
+/// and the jobs that run, its alarms, and on its tab the web page of the service itself. It only reads; where
 /// none runs on this computer it offers to set up the one that comes with the plugin.
 /// </summary>
 public sealed class InfrastructureWidget : IOverlayWidget
@@ -29,7 +36,12 @@ public sealed class InfrastructureWidget : IOverlayWidget
     private readonly CardSetupViewModel _cardSetup;
     private readonly InfrastructureSettingsPage _settingsPage;
     private readonly IOverlayCommands _commands;
+    private readonly IOverlayState _overlay;
+    private readonly InfrastructureSettingsSource _source;
+    private readonly WebPage _page;
+    private readonly List<PosixSignalRegistration> _endOfProcess = [];
     private DispatcherTimer? _timer;
+    private DispatcherTimer? _pageTimer;
     private InfrastructureView? _view;
     private InfrastructureHeaderView? _headerView;
 
@@ -47,10 +59,12 @@ public sealed class InfrastructureWidget : IOverlayWidget
         InfrastructureEnvironment environment)
     {
         _commands = overlayCommands;
-        var source = new InfrastructureSettingsSource(settingsStore, secretStore);
+        _overlay = overlayState;
+        var source = _source = new InfrastructureSettingsSource(settingsStore, secretStore);
+        _page = new WebPage(environment.Browser, environment.Windows, environment.TimeProvider);
         _controller = new InfrastructureController(source, environment.Api, overlayState, environment.TimeProvider);
         _cardSetup = new CardSetupViewModel(source, environment.Api, environment.Installer);
-        _viewModel = new InfrastructureViewModel(_controller, overlayCommands, _cardSetup);
+        _viewModel = new InfrastructureViewModel(_controller, overlayCommands, overlayState, _cardSetup, _page);
         _settingsPage = new InfrastructureSettingsPage(source, environment.Api, _cardSetup);
         _controller.Changed += (_, _) =>
         {
@@ -98,6 +112,8 @@ public sealed class InfrastructureWidget : IOverlayWidget
 
     internal InfrastructureController Controller => _controller;
 
+    internal WebPage Page => _page;
+
     internal InfrastructureViewModel ViewModel => _viewModel;
 
     internal CardSetupViewModel CardSetup => _cardSetup;
@@ -105,6 +121,11 @@ public sealed class InfrastructureWidget : IOverlayWidget
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _controller.Start();
+        _page.Revive();
+        WatchForTheEnd();
+        _pageTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _pageTimer.Tick += OnPageTick;
+        _pageTimer.Start();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += OnTick;
         _timer.Start();
@@ -121,11 +142,68 @@ public sealed class InfrastructureWidget : IOverlayWidget
             _timer = null;
         }
 
+        if (_pageTimer is not null)
+        {
+            _pageTimer.Tick -= OnPageTick;
+            _pageTimer.Stop();
+            _pageTimer = null;
+        }
+
+        _page.Shutdown();
+        StopWatchingForTheEnd();
         _controller.Stop();
         return Task.CompletedTask;
     }
 
     private void OnTick(object? sender, EventArgs e) => _ = _controller.TickAsync();
+
+    private void OnPageTick(object? sender, EventArgs e) => TickPage();
+
+    /// <summary>Tells the page what it has to know and lets it take its next step.</summary>
+    internal void TickPage()
+    {
+        // The secret store may take its time; until it has answered, the page waits.
+        var key = _source.ReadKeyAsync();
+        if (!key.IsCompletedSuccessfully)
+        {
+            return;
+        }
+
+        var snapshot = _controller.Snapshot;
+        _page.Point(_controller.BaseAddress, key.Result);
+        _page.Available = snapshot.IsConfigured
+            && snapshot.Summary is not null
+            && !snapshot.IsUnreachable
+            && snapshot.Failure != ApiFailure.Unauthorized;
+        _page.Watched = _viewModel.IsViewShown && _viewModel.IsPanelOpen;
+        _page.Tick();
+    }
+
+    // However Meerkat is told to end, the browser ends with it. (Should it not be told, the browser notices by itself.)
+    private void WatchForTheEnd()
+    {
+        AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+        if (!OperatingSystem.IsWindows())
+        {
+            foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGINT, PosixSignal.SIGHUP, PosixSignal.SIGQUIT })
+            {
+                _endOfProcess.Add(PosixSignalRegistration.Create(signal, _ => _page.Shutdown()));
+            }
+        }
+    }
+
+    private void StopWatchingForTheEnd()
+    {
+        AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+        foreach (var registration in _endOfProcess)
+        {
+            registration.Dispose();
+        }
+
+        _endOfProcess.Clear();
+    }
+
+    private void OnProcessExit(object? sender, EventArgs e) => _page.Shutdown();
 
     private void Publish()
     {

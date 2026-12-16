@@ -18,7 +18,7 @@
         <TextBlock Theme="{DynamicResource Overlay.Hint}"
                    TextWrapping="Wrap"
                    TextTrimming="None"
-                   Text="Zeigt die Infrastruktur, die der Dienst Laborkarte beobachtet. Das Widget liest nur; ausgeführt wird allein auf Knopfdruck die Einrichtung der mitgelieferten Laborkarte." />
+                   Text="Zeigt die Webseite des Dienstes Laborkarte, mit deinem Chrome oder Edge in einem eigenen Profil. Sonst startet das Widget nur auf Knopfdruck etwas: die Einrichtung der mitgelieferten Laborkarte." />
 
         <TextBlock Theme="{DynamicResource Overlay.FormLabel}" Text="Adresse des Dienstes Laborkarte" Margin="0,12,0,0" />
         <TextBox x:Name="UrlBox"

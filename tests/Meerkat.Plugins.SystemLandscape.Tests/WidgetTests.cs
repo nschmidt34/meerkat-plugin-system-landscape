@@ -116,8 +116,7 @@ public class WidgetTests
         Assert.Equal(WidgetSeverity.Warning, widget.Status!.Severity);
         Assert.True(widget.ViewModel.HasProblem);
         Assert.False(widget.ViewModel.HasHealth);
-        Assert.Empty(widget.ViewModel.Summary!.Active);
-        Assert.NotNull(widget.ViewModel.Summary);
+        Assert.False(widget.ViewModel.IsInside);
         window.Close();
         await widget.StopAsync(CancellationToken.None);
     });
