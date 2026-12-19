@@ -32,6 +32,8 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
     told that it cannot be seen and draws nothing; after ten minutes it is ended. It ends with the plugin and with
     Meerkat, also when Meerkat is killed.
   - "Eigenes Fenster" gives the page a window of its own on the desktop; "Zurück in den Reiter" takes it back.
+  - On Linux the full screen button of the map fills the whole screen straight from the tab; leaving the full screen
+    (the same button or Esc) puts the page back into the tab. On Windows use "Eigenes Fenster" first.
   - Without a usable browser the tab says so and offers to open the page in your usual one.
 - **Header and action search:** whether all is well and how many helpers Claude has, "Eigenes Fenster", a button that
   opens the page in your usual browser, one that loads the page anew, and the settings.
@@ -62,7 +64,7 @@ video, mouse and keyboard (keys reach the stream while the pointer is over the p
 It is Linux and X11 only; on Windows the picture stays in a window of Moonlight's own and the page says so. With
 another tab chosen, the panel closed (both only while the page is in the tab) or the page silent for six seconds the
 picture is hidden and the stream goes on, with its sound. With "Eigenes Fenster" the screen goes along into that
-window, also in full screen; closing that window while a stream is on it takes the picture along, and the computer
+window, and into the full screen from the tab; closing that window while a stream is on it takes the picture along, and the computer
 keeps running what was started. Switching the setting or the widget off and quitting Meerkat give the window back;
 only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does.
 

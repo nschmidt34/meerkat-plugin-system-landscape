@@ -20,6 +20,10 @@ internal sealed class X11WebWindows : IWebWindows
     private const ushort ConfigureXywh = 1 | 2 | 4 | 8;
     private const uint SubstructureNotifyAndRedirect = (1 << 19) | (1 << 20);
     private const byte UnmapNotify = 18;
+    private const byte ClientMessage = 33;
+    private const uint CwEventMask = 1 << 11;
+    private const uint SubstructureNotify = 1 << 19;
+    private const uint SourcePager = 2;
     private const uint AnyPropertyType = 0;
     private const uint AtomType = 4;
     private const int SmallestSize = 32;
@@ -31,6 +35,9 @@ internal sealed class X11WebWindows : IWebWindows
     private readonly uint _netWmPid;
     private readonly uint _netWmState;
     private readonly uint _netWmStateHidden;
+    private readonly uint _netWmStateFullscreen;
+    private readonly uint _netActiveWindow;
+    private readonly Dictionary<uint, bool> _asked = [];
     private readonly uint _wmState;
     private uint _holder;
 
@@ -43,7 +50,13 @@ internal sealed class X11WebWindows : IWebWindows
         _netWmPid = Atom("_NET_WM_PID");
         _netWmState = Atom("_NET_WM_STATE");
         _netWmStateHidden = Atom("_NET_WM_STATE_HIDDEN");
+        _netWmStateFullscreen = Atom("_NET_WM_STATE_FULLSCREEN");
+        _netActiveWindow = Atom("_NET_ACTIVE_WINDOW");
         _wmState = Atom("WM_STATE");
+
+        // What a program asks the window manager for is sent to the root window, where others may listen too.
+        uint[] listen = [SubstructureNotify];
+        Failed(xcb_change_window_attributes_checked(connection, root, CwEventMask, listen));
     }
 
     public string HandleKind => "XID";
@@ -131,6 +144,8 @@ internal sealed class X11WebWindows : IWebWindows
     public void BeginAdopt(nint window)
     {
         var id = (uint)window;
+        Drain();
+        _asked.Remove(id);
         Failed(xcb_unmap_window_checked(_connection, id));
 
         // ICCCM 4.1.4: whoever withdraws a window says so to the root window as well.
@@ -204,6 +219,52 @@ internal sealed class X11WebWindows : IWebWindows
         Failed(xcb_map_window_checked(_connection, id));
     }
 
+    public bool? TakeFullScreenRequest(nint window)
+    {
+        Drain();
+        return _asked.Remove((uint)window, out var full) ? full : null;
+    }
+
+    public void ShowFullScreen(nint window)
+    {
+        var id = (uint)window;
+        Failed(xcb_unmap_window_checked(_connection, id));
+        Failed(xcb_reparent_window_checked(_connection, id, _root, 0, 0));
+
+        // Said before the window appears, the window manager shows it filling the screen from the start.
+        uint[] state = [_netWmStateFullscreen];
+        Failed(xcb_change_property_checked(_connection, 0, id, _netWmState, AtomType, 32, (uint)state.Length, state));
+        Failed(xcb_map_window_checked(_connection, id));
+
+        // The panel stays above other windows, but not above one that fills the screen and has the keyboard.
+        var message = new byte[32];
+        message[0] = ClientMessage;
+        message[1] = 32;
+        BitConverter.TryWriteBytes(message.AsSpan(4), id);
+        BitConverter.TryWriteBytes(message.AsSpan(8), _netActiveWindow);
+        BitConverter.TryWriteBytes(message.AsSpan(12), SourcePager);
+        Failed(xcb_send_event_checked(_connection, 0, _root, SubstructureNotifyAndRedirect, message));
+    }
+
+    // xcb_client_message_event_t: format @1, window @4, type @8, data @12. For _NET_WM_STATE the data are what
+    // to do (0 take away, 1 add, 2 toggle) and up to two states.
+    private void Note(nint received)
+    {
+        if ((Marshal.ReadByte(received) & 0x7f) != ClientMessage
+            || Marshal.ReadByte(received, 1) != 32
+            || (uint)Marshal.ReadInt32(received, 8) != _netWmState
+            || ((uint)Marshal.ReadInt32(received, 16) != _netWmStateFullscreen && (uint)Marshal.ReadInt32(received, 20) != _netWmStateFullscreen))
+        {
+            return;
+        }
+
+        var action = Marshal.ReadInt32(received, 12);
+        if (action is 0 or 1)
+        {
+            _asked[(uint)Marshal.ReadInt32(received, 4)] = action == 1;
+        }
+    }
+
     private void Fill(uint window, uint holder)
     {
         if (Geometry(holder) is not { Width: >= SmallestSize, Height: >= SmallestSize } size || Geometry(window) is not { } now)
@@ -253,6 +314,7 @@ internal sealed class X11WebWindows : IWebWindows
         nint received;
         while ((received = xcb_poll_for_event(_connection)) != 0)
         {
+            Note(received);
             Marshal.FreeHGlobal(received);
         }
     }
@@ -360,6 +422,9 @@ internal sealed class X11WebWindows : IWebWindows
     private static extern uint xcb_create_window_checked(
         nint connection, byte depth, uint window, uint parent, short x, short y, ushort width, ushort height,
         ushort border, ushort windowClass, uint visual, uint mask, uint[] values);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_change_window_attributes_checked(nint connection, uint window, uint mask, uint[] values);
 
     [DllImport(Xcb)]
     private static extern uint xcb_unmap_window_checked(nint connection, uint window);

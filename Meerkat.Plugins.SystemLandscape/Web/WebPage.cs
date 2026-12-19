@@ -51,6 +51,7 @@ public sealed class WebPage
     private DateTimeOffset _seen;
     private DateTimeOffset? _unwatchedSince;
     private bool _drawing;
+    private bool _fullScreen;
     private int _escapes;
     private bool _isShutDown;
     private bool _triedAgain;
@@ -75,7 +76,7 @@ public sealed class WebPage
     /// <summary>The window to put into the panel; 0 until a browser was started for the first time.</summary>
     public nint Holder { get; private set; }
 
-    /// <summary>The window of the browser while the page has a window of its own on the desktop; otherwise 0.</summary>
+    /// <summary>The window of the browser while the page has a window of its own on the desktop, also one that fills the screen; otherwise 0.</summary>
     public nint OwnWindow => State == PageState.Outside ? _window : 0;
 
     /// <summary>Raised before the browser is ended, so that what was put into its window can be taken out first.</summary>
@@ -160,6 +161,7 @@ public sealed class WebPage
             _windows.SetRunning(_window, true);
             _drawing = true;
             _windows.Release(_window);
+            _fullScreen = false;
             State = PageState.Outside;
             _since = _time.GetUtcNow();
         }
@@ -209,6 +211,9 @@ public sealed class WebPage
     private void Step()
     {
         var now = _time.GetUtcNow();
+
+        // Read on every step, whether it matters or not: what the desktop tells must not pile up.
+        var asked = _windows?.TakeFullScreenRequest(_window);
         switch (State)
         {
             case PageState.Idle:
@@ -225,13 +230,19 @@ public sealed class WebPage
                 Enter(now);
                 break;
             case PageState.Inside:
-                Hold(now);
+                Hold(now, asked);
                 break;
             case PageState.Outside:
                 if (_process!.HasExited || !_windows!.Exists(_window))
                 {
                     // The user closed the window: the page comes back into the tab when it is looked at.
                     Stop();
+                }
+                else if (_fullScreen && asked == false)
+                {
+                    // The page has left the screen it filled from the tab, so that is where it returns to.
+                    _escapes = 0;
+                    BeginEntering();
                 }
 
                 break;
@@ -311,6 +322,7 @@ public sealed class WebPage
 
     private void BeginEntering()
     {
+        _fullScreen = false;
         State = PageState.Entering;
         _since = _time.GetUtcNow();
         _windows!.BeginAdopt(_window);
@@ -340,7 +352,7 @@ public sealed class WebPage
         }
     }
 
-    private void Hold(DateTimeOffset now)
+    private void Hold(DateTimeOffset now, bool? asked)
     {
         if (_process!.HasExited)
         {
@@ -366,6 +378,18 @@ public sealed class WebPage
                 BeginEntering();
             }
 
+            return;
+        }
+
+        if (asked == true)
+        {
+            // The browser cannot fill the screen with a window that is inside another one.
+            _windows.SetRunning(_window, true);
+            _drawing = true;
+            _windows.ShowFullScreen(_window);
+            _fullScreen = true;
+            State = PageState.Outside;
+            _since = now;
             return;
         }
 

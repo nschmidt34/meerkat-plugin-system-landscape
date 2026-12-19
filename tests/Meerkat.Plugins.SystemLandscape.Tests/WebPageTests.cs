@@ -302,6 +302,38 @@ public class WebPageTests
     }
 
     [Fact]
+    public void AskingToFillTheScreen_FromTheTab_DoesSo_AndLeavingItReturnsToTheTab()
+    {
+        GetInside();
+        _windows.Asks = true;
+        Tick();
+        Assert.Equal(PageState.Outside, _page.State);
+        Assert.Equal(_windows.Window, _page.OwnWindow);
+        _page.Watched = false;
+        Tick();
+        Tick(700);
+        Assert.Equal(PageState.Outside, _page.State);
+
+        _windows.Asks = false;
+        _page.Watched = true;
+        GetInside();
+
+        Assert.Equal(["withdraw", "adopt", "draw", "full screen", "withdraw", "adopt"], _windows.Done);
+    }
+
+    [Fact]
+    public void AWindowOfItsOwn_StaysOne_WhenItsPageLeavesTheFullScreen()
+    {
+        GetInside();
+        _page.PopOut();
+        _windows.Asks = false;
+
+        Tick();
+
+        Assert.Equal(PageState.Outside, _page.State);
+    }
+
+    [Fact]
     public void ThePoppedOutWindow_IsNamed_AndItsEndIsToldBefore()
     {
         GetInside();
