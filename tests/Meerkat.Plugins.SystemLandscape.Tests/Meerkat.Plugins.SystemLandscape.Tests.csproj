@@ -22,8 +22,10 @@
   <!-- The contracts once more, with their libraries: no Meerkat brings them to the tests. -->
   <ItemGroup Condition="'$(MeerkatSource)' == ''">
     <PackageReference Include="DominiqueBoerner.Meerkat.Abstractions" Version="$(ContractsVersion)" />
+    <PackageReference Include="DominiqueBoerner.Meerkat.Ssh" Version="$(ContractsVersion)" />
   </ItemGroup>
   <ItemGroup Condition="'$(MeerkatSource)' != ''">
     <ProjectReference Include="$(MeerkatRoot)src/Meerkat.Abstractions/Meerkat.Abstractions.csproj" />
+    <ProjectReference Include="$(MeerkatRoot)src/Meerkat.Ssh/Meerkat.Ssh.csproj" />
   </ItemGroup>
 </Project>

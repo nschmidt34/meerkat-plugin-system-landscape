@@ -36,6 +36,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Moonlight plugin
+
+The files in `Meerkat.Plugins.SystemLandscape/Cinema` that move the window of a stream (`IWindowServer.cs`,
+`XcbWindowServer.cs`, `StreamPicture.cs`, `StreamWindowFinder.cs`, `ProcessTree.cs`) are adapted from the Moonlight
+plugin for Meerkat by the same author, under the MIT licence.
+
 ## Laborkarte
 
 The folder `laborkarte` is part of this project and under the licence in `laborkarte/LICENSE`. It uses the Python
@@ -44,11 +50,11 @@ standard library only; its web page loads no external libraries or fonts.
 ## NuGet packages
 
 None of their code is part of this repository; the build downloads them. The plugin is built against the first
-three, which Meerkat brings; the others are used by the tests only.
+four, which Meerkat brings; the others are used by the tests only.
 
 | Package | Version | Licence | Copyright holder |
 |---|---|---|---|
-| DominiqueBoerner.Meerkat.Abstractions | 2.0.0 | MIT | Meerkat contributors |
+| DominiqueBoerner.Meerkat.Abstractions, DominiqueBoerner.Meerkat.Ssh | 2.1.0 | MIT | Meerkat contributors |
 | Avalonia | 12.2.1 | MIT | The AvaloniaUI Project |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | .NET Foundation and Contributors |
 | Avalonia.Headless, Avalonia.Skia | 12.2.1 | MIT | The AvaloniaUI Project |

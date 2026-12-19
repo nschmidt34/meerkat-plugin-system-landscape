@@ -302,6 +302,58 @@ public class WebPageTests
     }
 
     [Fact]
+    public void AskingToFillTheScreen_FromTheTab_DoesSo_AndLeavingItReturnsToTheTab()
+    {
+        GetInside();
+        _windows.Asks = true;
+        Tick();
+        Assert.Equal(PageState.Outside, _page.State);
+        Assert.Equal(_windows.Window, _page.OwnWindow);
+        Assert.True(_page.IsCovered);
+        _page.Watched = false;
+        Tick();
+        Tick(700);
+        Assert.Equal(PageState.Outside, _page.State);
+        Tick(3000);
+        Assert.False(_page.IsCovered);
+
+        _windows.Asks = false;
+        _page.Watched = true;
+        GetInside();
+
+        Assert.Equal(["withdraw", "adopt", "draw", "full screen", "withdraw", "adopt"], _windows.Done);
+    }
+
+    [Fact]
+    public void AWindowOfItsOwn_StaysOne_WhenItsPageLeavesTheFullScreen()
+    {
+        GetInside();
+        _page.PopOut();
+        Assert.False(_page.IsCovered);
+        _windows.Asks = false;
+
+        Tick();
+
+        Assert.Equal(PageState.Outside, _page.State);
+    }
+
+    [Fact]
+    public void ThePoppedOutWindow_IsNamed_AndItsEndIsToldBefore()
+    {
+        GetInside();
+        Assert.Equal((nint)0, _page.OwnWindow);
+        _page.PopOut();
+        Assert.Equal(_windows.Window, _page.OwnWindow);
+        var toldWhileRunning = new List<bool>();
+        _page.Ending += (_, _) => toldWhileRunning.Add(!_browser.Last.WasStopped);
+
+        _page.Restart();
+
+        Assert.Equal([true], toldWhileRunning);
+        Assert.True(_browser.Last.WasStopped);
+    }
+
+    [Fact]
     public void ClosingThePoppedOutWindow_EndsTheBrowser()
     {
         GetInside();

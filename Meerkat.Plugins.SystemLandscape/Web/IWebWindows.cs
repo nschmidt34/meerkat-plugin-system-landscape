@@ -47,4 +47,16 @@ public interface IWebWindows
 
     /// <summary>Makes the window a window of its own on the screen again.</summary>
     void Release(nint window);
+
+    /// <summary>
+    /// What the page in this window has asked for since the last call: true to fill the screen, false to stop
+    /// filling it, null if it has asked for nothing. Always null where the desktop does not tell.
+    /// </summary>
+    bool? TakeFullScreenRequest(nint window);
+
+    /// <summary>
+    /// Takes the window out of the holder and lets it fill the screen. The holder keeps showing the last picture of
+    /// it, for the moment the browser needs to draw the large one.
+    /// </summary>
+    void ShowFullScreen(nint window, nint holder);
 }

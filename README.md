@@ -32,17 +32,56 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
     told that it cannot be seen and draws nothing; after ten minutes it is ended. It ends with the plugin and with
     Meerkat, also when Meerkat is killed.
   - "Eigenes Fenster" gives the page a window of its own on the desktop; "Zurück in den Reiter" takes it back.
+  - On Linux the full screen button of the map fills the whole screen straight from the tab; leaving the full screen
+    (the same button or Esc) puts the page back into the tab. On Windows use "Eigenes Fenster" first.
   - Without a usable browser the tab says so and offers to open the page in your usual one.
 - **Header and action search:** whether all is well and how many helpers Claude has, "Eigenes Fenster", a button that
   opens the page in your usual browser, one that loads the page anew, and the settings.
 - **Setup:** on Linux and Windows, where no Laborkarte runs on this computer yet, the page and the settings offer to
   set up the one that came with the plugin. Where the setup cannot work (any other system), they say so instead, and
   that the Laborkarte has to run on a Linux or Windows computer and its address goes into the settings.
-- **Settings:** address, optional access key, and how often to ask.
+- **Settings:** address, optional access key, how often to ask, and whether the map may run actions.
+
+## Buttons on the map
+
+Switched on with "Die Karte darf Aktionen ausführen" in the settings (**off** unless you do it), the page of the map
+can act on your machines. It does so through the bridge of the Laborkarte: the plugin asks the service what its page
+wants and does it with what Meerkat and its plugins offer for that machine at that moment. Nothing is done a second
+way; a plugin that is not installed offers no button. **The Laborkarte in `laborkarte/` does not have the bridge
+yet**; it takes one that serves `/api/bridge/`, on this computer.
+
+The machines are the ones of Meerkat's list; the Laborkarte matches them to its own by name or address.
+
+| On the map | What happens | Needs |
+|---|---|---|
+| Wake, shut down, restart into … | the action of the plugin for that machine; what it asks about, the page asks about first | such as the Wake-on-LAN and EFI boot manager plugins |
+| Shell | Meerkat opens your terminal program with `ssh` to the machine | |
+| Menu entries | the program of the entry, started without a shell, with your rights | entries of your own, written into the settings file: `WidgetSettings.server.Machines[].MenuEntries` once, from where the plugin copies them into `WidgetSettings.system-landscape.MapMenu` and keeps them, as the Server widget may drop them when it saves |
+| Stream on the cinema screen | a stream in a window, which is laid over the screen in the map | the Moonlight plugin with the action `stream-window` |
+
+**The cinema screen** is the window of Moonlight itself, moved over the page where the page shows its screen, with
+video, mouse and keyboard (keys reach the stream while the pointer is over the picture and Meerkat has the keyboard).
+It is Linux and X11 only; on Windows the picture stays in a window of Moonlight's own and the page says so. With
+another tab chosen, the panel closed (both only while the page is in the tab) or the page silent for six seconds the
+picture is hidden and the stream goes on, with its sound. With "Eigenes Fenster" the screen goes along into that
+window, and into the full screen from the tab; closing that window while a stream is on it takes the picture along, and the computer
+keeps running what was started. Switching the setting or the widget off and quitting Meerkat give the window back;
+only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does.
 
 ## What it can change, send and store
 
-- **In normal use it changes nothing** on any machine or on the service: it only reads.
+- **In normal use it changes nothing** on any machine or on the service: it only reads. That ends where you switch on
+  "Die Karte darf Aktionen ausführen", see [Buttons on the map](#buttons-on-the-map).
+- **With that switch on**, whatever the page of the map asks for is done: machines are woken, shut down or restarted,
+  losing unsaved work on them, terminals and your own programs are started, streams begin and end. The protection is
+  that of the Laborkarte: its page has to show a token, and the plugin a key from
+  `~/.config/laborkarte/bridge.key`, which only your user can read. The plugin talks to a service on this computer
+  only (loopback address), sends it the names and addresses of your machines, what can be done with them and the
+  titles of your menu entries, and runs only what is offered at that moment; an action that asks first runs only
+  after the page fetched and showed the question. Whether the user clicked is the page's word: **a program on this
+  computer that can act as your user can do all of this anyway, and one that takes over the port while the service is
+  down would be handed the key** and could ask for the same things. Leave the switch off if you do not use the
+  buttons.
 - **It starts a browser**, as described above, with a profile folder of its own below your local application data
   (`Meerkat/system-landscape-browser`). Your own browser profile is not touched. With an access key the browser is
   first given a file that only your user can read and that passes the key on to the service; it is deleted shortly
@@ -78,7 +117,8 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
   that**. With the first topology it also keeps checking whether `1.1.1.1` and `api.anthropic.com` answer. Read
   [its own README](laborkarte/README.md#privacy-and-security) before you press the button.
 - **Removing the plugin does not remove the service**, see [Remove](#remove).
-- **The plugin sends** `GET` requests to the one address you set (by default the loopback address of this computer);
+- **The plugin sends** `GET` requests to the one address you set (by default the loopback address of this computer)
+  and, with the switch for the buttons of the map on, the `POST` of the bridge to it;
   the browser it starts loads the page from that address. With an `http` address that is not on this computer, the
   access key travels unencrypted.
 - **It opens in your browser** only the address from the settings, when you click. Links inside the page are the
@@ -89,7 +129,7 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
 
 ## Requirements
 
-- **Meerkat 2.0.0 or later** (widget contracts 2.x); an earlier Meerkat does not load this plugin.
+- **Meerkat 2.12.0 or later** (widget contracts 2.7, for the full screen page); an earlier Meerkat does not load this plugin.
 - **Linux or Windows**, from one code base and one assembly; where the systems differ, the plugin asks the system at
   run time. See [What is tested and what is not](#what-is-tested-and-what-is-not).
 - **For the map in the tab:** on Linux Google Chrome or Chromium (not the snap) and an X11 or XWayland display; on
@@ -124,8 +164,8 @@ To build against a source tree of Meerkat instead, give `-p:MeerkatSource=/full/
 </Project>
 ```
 
-With a source whose contracts are newer than 2.0 the plugin only loads in a Meerkat at least as new, and the test
-`Contracts_AreTheFirstOfTheirMajorVersion` fails to say so. Releases are built with the package.
+With a source whose contracts are newer than 2.7 the plugin only loads in a Meerkat at least as new, and the test
+`Contracts_AreTheOldestThatOfferTheFullScreenPage` fails to say so. Releases are built with the package.
 
 ## Install
 
@@ -202,6 +242,7 @@ Your setup in `~/.config/laborkarte/` (Windows: `%APPDATA%\laborkarte\`) is kept
 | Access key | none | Only needed if the Laborkarte is reached over the network; from the same computer it lets everything in. Kept in the secret store, never in the settings file. |
 | Interval, panel closed | 15 s (5 to 600) | How often the status bar is brought up to date. |
 | Interval, panel open | 3 s (1 to 30) | How often the page is brought up to date. |
+| "Die Karte darf Aktionen ausführen" | off | Lets the buttons of the map act, see [Buttons on the map](#buttons-on-the-map). Without effect unless the address is on this computer. |
 
 "Verbindung prüfen" reads the summary once with the stored settings and says what came back.
 
@@ -211,6 +252,9 @@ Your setup in `~/.config/laborkarte/` (Windows: `%APPDATA%\laborkarte\`) is kept
   else is asked by the page in the browser.
 - Nothing is asked while Meerkat is hidden. A request has five seconds; answers over 4 MiB are not read;
   redirects are not followed, and no proxy is used.
+- The one exception is the bridge, while the switch for the buttons is on: it keeps one `POST /api/bridge/poll`
+  open with the service of this computer, also while Meerkat is hidden, as the map may be open in your browser.
+  The service holds it for up to a second, so this is about one request a second.
 - The plugin sends the access key in the cookie `lk_key`. The browser gets it once as `?key=` and the service answers
   with the same cookie. The button that opens the page in your usual browser opens the plain address.
 - After three failed requests in a row the status bar shows one warning ("Laborkarte nicht erreichbar",
@@ -231,6 +275,9 @@ one more test runs a small script through the real `bash` and is skipped, and sa
 runs a small script through the real PowerShell and is skipped where there is no Windows.
 The Laborkarte has tests of its own in `laborkarte/tests`; they were run on Linux and on Windows 11 (Python 3.12), where the
 few that need `bash` or Windows itself are skipped on the other system.
+
+**The buttons on the map** are covered by automated tests with stand-ins for the service, the plugins, the X server
+and every program. They were not tried on Windows, with a real desktop, with a real stream, or against a real machine.
 
 **The map in the tab on Windows** was tried with version 2.0.0 in Meerkat 2.7.0 on Windows 11 with the Edge that comes
 with it, against the Laborkarte: flat map, 3D city, free flight with captured mouse and keys, other tab and closed panel

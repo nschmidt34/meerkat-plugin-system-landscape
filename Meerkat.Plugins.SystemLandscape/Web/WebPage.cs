@@ -36,6 +36,7 @@ public sealed class WebPage
     internal static readonly TimeSpan OverdueTime = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan PauseAfter = TimeSpan.FromMilliseconds(600);
     internal static readonly TimeSpan EndAfter = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan CoverTime = TimeSpan.FromSeconds(3);
     private const int MostEscapes = 5;
 
     private readonly IBrowser _browser;
@@ -51,6 +52,8 @@ public sealed class WebPage
     private DateTimeOffset _seen;
     private DateTimeOffset? _unwatchedSince;
     private bool _drawing;
+    private bool _fullScreen;
+    private bool _covered;
     private int _escapes;
     private bool _isShutDown;
     private bool _triedAgain;
@@ -74,6 +77,18 @@ public sealed class WebPage
 
     /// <summary>The window to put into the panel; 0 until a browser was started for the first time.</summary>
     public nint Holder { get; private set; }
+
+    /// <summary>The window of the browser while the page has a window of its own on the desktop, also one that fills the screen; otherwise 0.</summary>
+    public nint OwnWindow => State == PageState.Outside ? _window : 0;
+
+    /// <summary>
+    /// Whether the holder is to stay on view although the page is not in it: on the way into the full screen and back
+    /// it shows the last picture of the page, so that nothing else appears in between.
+    /// </summary>
+    public bool IsCovered => _covered && State is PageState.Outside or PageState.Entering;
+
+    /// <summary>Raised before the browser is ended, so that what was put into its window can be taken out first.</summary>
+    public event EventHandler? Ending;
 
     public string HandleKind => _windows?.HandleKind ?? string.Empty;
 
@@ -103,7 +118,7 @@ public sealed class WebPage
 
     public void Tick()
     {
-        var before = (State, Problem, Holder);
+        var before = (State, Problem, Holder, IsCovered);
         lock (_gate)
         {
             if (!_isShutDown)
@@ -112,7 +127,7 @@ public sealed class WebPage
             }
         }
 
-        if (before != (State, Problem, Holder))
+        if (before != (State, Problem, Holder, IsCovered))
         {
             Changed?.Invoke(this, EventArgs.Empty);
         }
@@ -154,6 +169,8 @@ public sealed class WebPage
             _windows.SetRunning(_window, true);
             _drawing = true;
             _windows.Release(_window);
+            _fullScreen = false;
+            _covered = false;
             State = PageState.Outside;
             _since = _time.GetUtcNow();
         }
@@ -183,7 +200,7 @@ public sealed class WebPage
         lock (_gate)
         {
             _isShutDown = true;
-            _process?.Stop();
+            EndBrowser();
         }
     }
 
@@ -203,6 +220,9 @@ public sealed class WebPage
     private void Step()
     {
         var now = _time.GetUtcNow();
+
+        // Read on every step, whether it matters or not: what the desktop tells must not pile up.
+        var asked = _windows?.TakeFullScreenRequest(_window);
         switch (State)
         {
             case PageState.Idle:
@@ -219,13 +239,25 @@ public sealed class WebPage
                 Enter(now);
                 break;
             case PageState.Inside:
-                Hold(now);
+                Hold(now, asked);
                 break;
             case PageState.Outside:
                 if (_process!.HasExited || !_windows!.Exists(_window))
                 {
                     // The user closed the window: the page comes back into the tab when it is looked at.
                     Stop();
+                }
+                else if (_fullScreen && asked == false)
+                {
+                    // The page has left the screen it filled from the tab, so that is where it returns to.
+                    _escapes = 0;
+                    BeginEntering();
+                    _covered = true;
+                }
+                else if (_covered && now - _since >= CoverTime)
+                {
+                    // Should the window not fill the screen after all, the tab has to say where the page is.
+                    _covered = false;
                 }
 
                 break;
@@ -305,6 +337,8 @@ public sealed class WebPage
 
     private void BeginEntering()
     {
+        _fullScreen = false;
+        _covered = false;
         State = PageState.Entering;
         _since = _time.GetUtcNow();
         _windows!.BeginAdopt(_window);
@@ -323,6 +357,7 @@ public sealed class WebPage
         {
             case AdoptStep.Done:
                 State = PageState.Inside;
+                _covered = false;
                 _drawing = true;
                 _triedAgain = false;
                 break;
@@ -334,7 +369,7 @@ public sealed class WebPage
         }
     }
 
-    private void Hold(DateTimeOffset now)
+    private void Hold(DateTimeOffset now, bool? asked)
     {
         if (_process!.HasExited)
         {
@@ -360,6 +395,19 @@ public sealed class WebPage
                 BeginEntering();
             }
 
+            return;
+        }
+
+        if (asked == true)
+        {
+            // The browser cannot fill the screen with a window that is inside another one.
+            _windows.SetRunning(_window, true);
+            _drawing = true;
+            _windows.ShowFullScreen(_window, Holder);
+            _fullScreen = true;
+            _covered = true;
+            State = PageState.Outside;
+            _since = now;
             return;
         }
 
@@ -390,13 +438,24 @@ public sealed class WebPage
     private void Fail(string problem)
     {
         Problem = problem;
-        _process?.Stop();
+        EndBrowser();
         State = PageState.Stopping;
     }
 
     private void Stop()
     {
-        _process?.Stop();
+        EndBrowser();
         State = PageState.Stopping;
+    }
+
+    private void EndBrowser()
+    {
+        if (_process is null)
+        {
+            return;
+        }
+
+        Ending?.Invoke(this, EventArgs.Empty);
+        _process.Stop();
     }
 }

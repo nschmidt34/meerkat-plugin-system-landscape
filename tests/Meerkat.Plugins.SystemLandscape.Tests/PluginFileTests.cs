@@ -38,12 +38,12 @@ public class PluginFileTests
     }
 
     [Fact]
-    public void Contracts_AreTheFirstOfTheirMajorVersion()
+    public void Contracts_AreTheOldestThatOfferTheFullScreenPage()
     {
-        // Meerkat refuses a plugin built against a later minor version than its own: 2.0 is loaded by every 2.x.
+        // Meerkat refuses a plugin built against a later minor version than its own; IOverlayWidget.PrefersFullScreen came with 2.7.
         var contracts = Contracts();
 
-        Assert.Equal((2, 0), (contracts.Major, contracts.Minor));
+        Assert.Equal((2, 7), (contracts.Major, contracts.Minor));
     }
 
     private static Version Contracts() =>

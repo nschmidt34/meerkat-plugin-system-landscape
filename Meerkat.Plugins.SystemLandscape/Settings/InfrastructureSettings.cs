@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Meerkat.Abstractions;
+using Meerkat.Plugins.SystemLandscape.Bridge;
 
 namespace Meerkat.Plugins.SystemLandscape.Settings;
 
@@ -21,6 +22,15 @@ public sealed class InfrastructureSettings
 
     /// <summary>How often the page is brought up to date while the panel is open.</summary>
     public int LiveIntervalSeconds { get; set; } = DefaultLiveSeconds;
+
+    /// <summary>
+    /// Whether the buttons of the map may run what Meerkat and its plugins offer for a machine. Off unless the
+    /// user switches it on: it lets a web page shut machines down.
+    /// </summary>
+    public bool AllowMapActions { get; set; }
+
+    /// <summary>The menu entries for the machines, by machine id, as copied from the section of the Server widget.</summary>
+    public Dictionary<string, List<ServerMenuEntry?>>? MapMenu { get; set; }
 
     [JsonIgnore]
     public TimeSpan StatusInterval => TimeSpan.FromSeconds(Math.Clamp(StatusIntervalSeconds, MinStatusSeconds, MaxStatusSeconds));
