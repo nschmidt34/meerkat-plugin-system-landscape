@@ -23,9 +23,11 @@
   </ItemGroup>
   <ItemGroup Condition="'$(MeerkatSource)' == ''">
     <PackageReference Include="DominiqueBoerner.Meerkat.Abstractions" Version="$(ContractsVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="DominiqueBoerner.Meerkat.Ssh" Version="$(ContractsVersion)" ExcludeAssets="runtime" />
   </ItemGroup>
   <ItemGroup Condition="'$(MeerkatSource)' != ''">
     <ProjectReference Include="$(MeerkatRoot)src/Meerkat.Abstractions/Meerkat.Abstractions.csproj" Private="false" />
+    <ProjectReference Include="$(MeerkatRoot)src/Meerkat.Ssh/Meerkat.Ssh.csproj" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Meerkat.Plugins.SystemLandscape.Tests" />

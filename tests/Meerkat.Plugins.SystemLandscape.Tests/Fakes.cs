@@ -1,11 +1,14 @@
 using System.Text.Json;
 using Meerkat.Abstractions;
 using Meerkat.Plugins.SystemLandscape.Api;
+using Meerkat.Plugins.SystemLandscape.Bridge;
+using Meerkat.Plugins.SystemLandscape.Cinema;
 using Meerkat.Plugins.SystemLandscape.Install;
 using Meerkat.Plugins.SystemLandscape.Model;
 using Meerkat.Plugins.SystemLandscape.Settings;
 using Meerkat.Plugins.SystemLandscape.ViewModels;
 using Meerkat.Plugins.SystemLandscape.Web;
+using Meerkat.Ssh;
 
 namespace Meerkat.Plugins.SystemLandscape.Tests;
 
@@ -251,7 +254,38 @@ internal sealed class Setup
 
     public InfrastructureController Controller => field ??= new InfrastructureController(Source, Api, Overlay, Time);
 
-    public InfrastructureWidget Create() => new(Store, Secrets, Overlay, Overlay, new InfrastructureEnvironment(Api, Time, Installer, Browser, Windows));
+    public FakeApp App { get; } = new();
+
+    public MachineRegistry Machines => field ??= new MachineRegistry(Store, Secrets);
+
+    public FakeSsh Ssh { get; } = new();
+
+    public FakeBridgeApi Bridge { get; } = new();
+
+    public string? BridgeKey { get; set; } = "bridge-key";
+
+    public FakeXServer X { get; } = new();
+
+    public bool HasXServer { get; set; } = true;
+
+    public FakeProcesses Processes { get; } = new();
+
+    public FakeMoonlight Moonlight { get; } = new();
+
+    public FakePrograms Programs { get; } = new();
+
+    public Lazy<IWindowServer?> XServer => new(() => HasXServer ? X : null);
+
+    public InfrastructureWidget Create() => new(
+        Store,
+        Secrets,
+        Overlay,
+        Overlay,
+        App,
+        Machines,
+        Ssh,
+        new InfrastructureEnvironment(
+            Api, Time, Installer, Browser, Windows, new BridgeEnvironment(Bridge, () => BridgeKey, XServer, Processes, Moonlight, Programs)));
 
     /// <summary>A widget that is started and has looked once.</summary>
     public async Task<InfrastructureWidget> StartAsync()

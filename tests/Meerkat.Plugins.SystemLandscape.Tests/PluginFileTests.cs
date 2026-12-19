@@ -38,12 +38,12 @@ public class PluginFileTests
     }
 
     [Fact]
-    public void Contracts_AreTheFirstOfTheirMajorVersion()
+    public void Contracts_AreTheOldestThatOfferTheActionsOnMachines()
     {
-        // Meerkat refuses a plugin built against a later minor version than its own: 2.0 is loaded by every 2.x.
+        // Meerkat refuses a plugin built against a later minor version than its own; IMeerkatApp.Machines came with 2.1.
         var contracts = Contracts();
 
-        Assert.Equal((2, 0), (contracts.Major, contracts.Minor));
+        Assert.Equal((2, 1), (contracts.Major, contracts.Minor));
     }
 
     private static Version Contracts() =>

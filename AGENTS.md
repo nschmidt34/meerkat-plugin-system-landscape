@@ -2,10 +2,10 @@
 
 This project is a plugin for [Meerkat](https://github.com/dominique-boerner/meerkat) 2.x on Linux and Windows,
 from one code base. Claim no more for a system than has been run there. The Laborkarte it reads from runs on Linux and on Windows (one code base too). Meerkat loads the assembly from its plugins folder; every public class in it that implements `IOverlayWidget`
-becomes a widget. The contracts come as the package `DominiqueBoerner.Meerkat.Abstractions` from nuget.org, or
+becomes a widget. The contracts come as the packages `DominiqueBoerner.Meerkat.Abstractions` and `.Ssh` from nuget.org, or
 from the source tree named by `MeerkatSource`; read its types instead of guessing them, and
-`docs/building-widgets.md` of Meerkat for how they are meant to be used. Stay on the contracts 2.0.0: a Meerkat
-refuses a plugin built against a later minor version than its own. See [README.md](README.md) for building,
+`docs/building-widgets.md` of Meerkat for how they are meant to be used. Stay on the contracts 2.1.0, the first with
+`IMeerkatApp.Machines`: a Meerkat refuses a plugin built against a later minor version than its own. See [README.md](README.md) for building,
 behaviour and settings.
 `Meerkat.Plugins.SystemLandscape/Meerkat.Plugins.SystemLandscape.xml` is what the plugin says
 about itself: keep it true. `Version` in the project is what a release tag `v…` has to name, see
@@ -37,19 +37,26 @@ standard library, `python3 -m unittest discover -s tests` in that folder) and go
 - The Laborkarte (`laborkarte/`) is one code base for both systems as well: Python standard library only, no second
   fork; where the systems differ it asks `sys.platform == "win32"` at run time (paths in `lk/paths.py`, the measurement of
   Windows in `lk/winstats.py`). What Windows does not tell is left out, never invented.
-- The widget only reads: GET requests to `/api/summary`, and the page of the service in a browser. The one exception
-  is the setup of the bundled Laborkarte below.
+- The widget only reads: GET requests to `/api/summary`, and the page of the service in a browser. The exceptions
+  are the setup of the bundled Laborkarte below and the bridge (`Bridge/`).
+- The bridge acts only while the user switched it on (off by default) and the service is on this computer. It runs
+  what `IMeerkatApp.Machines.ActionsFor` offers at that moment and nothing of its own instead; an action with
+  `Confirm` only after a `confirm` for the same choice; a choice only as the action offered it. The key of the
+  service is never logged. No test may wake, shut down or stream anything real.
+- The cinema screen (`Cinema/`) gives the window of Moonlight back and never ends a stream unless the page asked for
+  it. Keep its holder: X destroys the windows inside a window with it.
 - The access key goes into `IWidgetSecretStore` only; onto the wire in a cookie, and for the browser through the short
   lived private file of `StartPage`: not in the settings, a command line, a log, a message or a test name. Error texts
   never contain it.
 - Only http and https addresses without a user name or a password are opened, through
   `IOverlayCommands.OpenUrl`.
-- Two kinds of program are ever started. A browser of the system for the tab (`Web/`), with a profile of its own, only
+- Three kinds of program are ever started. A program of a menu entry of the user's Server widget, without a shell,
+  when the page asks for it through the bridge (terminals and Moonlight are started by Meerkat and its plugins). A browser of the system for the tab (`Web/`), with a profile of its own, only
   once the tab is looked at, and never one that outlives Meerkat. And `bash` with `laborkarte/deploy/install.sh` or the
   PowerShell of Windows with `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File laborkarte/deploy/install.ps1`
   next to the assembly, only after the user pressed "Laborkarte einrichten" and confirmed what the question says. Keep
   that question true to the script, keep `Install/` free of anything the user typed, and let no test run the real script.
-- Nothing is asked while Meerkat is hidden (`IOverlayState.IsVisible`); the pace is the status interval while
+- Nothing but the bridge asks while Meerkat is hidden (`IOverlayState.IsVisible`); the pace is the status interval while
   the panel is closed and the live interval while it is open. A service that is gone is one quiet warning,
   not a stream of alerts.
 - There is no map of the plugin's own: the tab holds the window of the browser (`Web/WebPage.cs` decides when it runs,

@@ -18,7 +18,7 @@
         <TextBlock Theme="{DynamicResource Overlay.Hint}"
                    TextWrapping="Wrap"
                    TextTrimming="None"
-                   Text="Zeigt die Webseite des Dienstes Laborkarte, mit deinem Chrome oder Edge in einem eigenen Profil. Sonst startet das Widget nur auf Knopfdruck etwas: die Einrichtung der mitgelieferten Laborkarte." />
+                   Text="Zeigt die Webseite des Dienstes Laborkarte, mit deinem Chrome oder Edge in einem eigenen Profil. Sonst startet das Widget nur, was du anstößt: die Einrichtung der mitgelieferten Laborkarte und, wenn du es unten erlaubst, die Aktionen der Karte." />
 
         <TextBlock Theme="{DynamicResource Overlay.FormLabel}" Text="Adresse des Dienstes Laborkarte" Margin="0,12,0,0" />
         <TextBox x:Name="UrlBox"
@@ -67,6 +67,16 @@
                    TextTrimming="None"
                    Margin="0,4,0,0"
                    Text="Ist Meerkat versteckt, wird nichts abgefragt." />
+
+        <CheckBox x:Name="ActionsBox" Margin="0,16,0,0" IsChecked="{Binding AllowMapActions}"
+                  Content="Die Karte darf Aktionen ausführen" />
+        <TextBlock Theme="{DynamicResource Overlay.Hint}"
+                   TextWrapping="Wrap"
+                   TextTrimming="None"
+                   Margin="0,4,0,0"
+                   Text="Ihre Knöpfe lösen dann aus, was Meerkat und seine Plugins für eine Maschine anbieten: aufwecken, herunterfahren, neu starten, Shell, eigene Menüeinträge des Server-Reiters und Streams. Damit kann eine Webseite dieses Rechners deine Maschinen ausschalten." />
+        <TextBlock x:Name="ActionsNoteText" Classes="problem" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0"
+                   Text="{Binding ActionsNote}" IsVisible="{Binding HasActionsNote}" />
 
         <Button x:Name="TestButton" Content="Verbindung prüfen" Margin="0,14,0,0" HorizontalAlignment="Left"
                 Command="{Binding TestCommand}" IsEnabled="{Binding !IsTesting}" />

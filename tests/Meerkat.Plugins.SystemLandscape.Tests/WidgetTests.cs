@@ -1,5 +1,6 @@
 using Meerkat.Abstractions;
 using Meerkat.Plugins.SystemLandscape.Api;
+using Meerkat.Ssh;
 
 namespace Meerkat.Plugins.SystemLandscape.Tests;
 
@@ -25,7 +26,10 @@ public class WidgetTests
         Assert.Null(widget.Status);
         var constructor = Assert.Single(typeof(InfrastructureWidget).GetConstructors());
         Assert.Equal(
-            [typeof(IWidgetSettingsStore), typeof(IWidgetSecretStore), typeof(IOverlayState), typeof(IOverlayCommands)],
+            [
+                typeof(IWidgetSettingsStore), typeof(IWidgetSecretStore), typeof(IOverlayState), typeof(IOverlayCommands),
+                typeof(IMeerkatApp), typeof(MachineRegistry), typeof(ISshClient),
+            ],
             constructor.GetParameters().Select(parameter => parameter.ParameterType));
     });
 

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Meerkat.Abstractions;
 using Meerkat.Plugins.SystemLandscape.Api;
+using Meerkat.Plugins.SystemLandscape.Bridge;
 using Meerkat.Plugins.SystemLandscape.ViewModels;
 using Meerkat.Plugins.SystemLandscape.Views;
 
@@ -62,6 +63,13 @@ public sealed partial class InfrastructureSettingsPageViewModel : ObservableObje
     [ObservableProperty]
     private bool _isTesting;
 
+    [ObservableProperty]
+    private bool _allowMapActions;
+
+    /// <summary>Why the switch has no effect, where it has none.</summary>
+    [ObservableProperty]
+    private string _actionsNote = string.Empty;
+
     public InfrastructureSettingsPageViewModel(InfrastructureSettingsSource source, ILaborkarteApi api, CardSetupViewModel cardSetup)
     {
         CardSetup = cardSetup;
@@ -71,6 +79,8 @@ public sealed partial class InfrastructureSettingsPageViewModel : ObservableObje
         _baseUrl = current.BaseUrl;
         _statusSeconds = current.StatusIntervalSeconds.ToString(CultureInfo.InvariantCulture);
         _liveSeconds = current.LiveIntervalSeconds.ToString(CultureInfo.InvariantCulture);
+        _allowMapActions = current.AllowMapActions;
+        NoteActions();
         Initialization = ReadStoredKeyAsync();
         _ = cardSetup.ProbeAsync();
     }
@@ -91,6 +101,25 @@ public sealed partial class InfrastructureSettingsPageViewModel : ObservableObje
     public bool HasKeyMessage => KeyMessage.Length > 0;
 
     public bool HasTestMessage => TestMessage.Length > 0;
+
+    public bool HasActionsNote => ActionsNote.Length > 0;
+
+    partial void OnActionsNoteChanged(string value) => OnPropertyChanged(nameof(HasActionsNote));
+
+    partial void OnAllowMapActionsChanged(bool value)
+    {
+        if (value != _source.Current.AllowMapActions)
+        {
+            _source.Update(settings => settings.AllowMapActions = value);
+        }
+
+        NoteActions();
+    }
+
+    private void NoteActions() =>
+        ActionsNote = AllowMapActions && !(_source.Current.BaseAddress is { } address && MachineBridge.IsThisComputer(address))
+            ? "Wirkt nur, wenn die Laborkarte auf diesem Rechner läuft (Adresse 127.0.0.1 oder localhost)."
+            : string.Empty;
 
     partial void OnUrlProblemChanged(string value) => OnPropertyChanged(nameof(HasUrlProblem));
 
@@ -115,6 +144,7 @@ public sealed partial class InfrastructureSettingsPageViewModel : ObservableObje
         if (text != _source.Current.BaseUrl)
         {
             _source.Update(settings => settings.BaseUrl = text);
+            NoteActions();
             _ = CardSetup.ProbeAsync();
         }
     }

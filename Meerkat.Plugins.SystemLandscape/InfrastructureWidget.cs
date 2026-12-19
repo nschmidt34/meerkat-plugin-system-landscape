@@ -3,29 +3,52 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using Meerkat.Abstractions;
 using Meerkat.Plugins.SystemLandscape.Api;
+using Meerkat.Plugins.SystemLandscape.Bridge;
+using Meerkat.Plugins.SystemLandscape.Cinema;
 using Meerkat.Plugins.SystemLandscape.Install;
 using Meerkat.Plugins.SystemLandscape.Settings;
 using Meerkat.Plugins.SystemLandscape.ViewModels;
 using Meerkat.Plugins.SystemLandscape.Views;
 using Meerkat.Plugins.SystemLandscape.Web;
+using Meerkat.Ssh;
 
 namespace Meerkat.Plugins.SystemLandscape;
 
 /// <summary>What the widget reaches outside of Meerkat with; tests put their own in its place.</summary>
-internal sealed record InfrastructureEnvironment(ILaborkarteApi Api, TimeProvider TimeProvider, ICardInstaller Installer, IBrowser Browser, IWebWindows? Windows)
+internal sealed record InfrastructureEnvironment(
+    ILaborkarteApi Api, TimeProvider TimeProvider, ICardInstaller Installer, IBrowser Browser, IWebWindows? Windows, BridgeEnvironment Bridge)
 {
     public static InfrastructureEnvironment OfThisComputer() => new(
         new HttpLaborkarteApi(),
         TimeProvider.System,
         CardInstaller.OfThisPlugin(),
         new SystemBrowser(),
-        OperatingSystem.IsWindows() ? new Win32WebWindows() : X11WebWindows.TryConnect());
+        OperatingSystem.IsWindows() ? new Win32WebWindows() : X11WebWindows.TryConnect(),
+        BridgeEnvironment.OfThisComputer());
+}
+
+/// <summary>What the bridge to Meerkat and the cinema screen reach outside of Meerkat with.</summary>
+internal sealed record BridgeEnvironment(
+    IBridgeApi Api, Func<string?> ReadKey, Lazy<IWindowServer?> Windows, IProcessTree Processes, IMoonlightProcesses Moonlight, IProgramStarter Programs)
+{
+    public static BridgeEnvironment OfThisComputer()
+    {
+        var processes = new ProcessTree();
+        return new BridgeEnvironment(
+            new HttpBridgeApi(),
+            BridgeKey.Read,
+            new Lazy<IWindowServer?>(XcbWindowServer.TryConnect),
+            processes,
+            new MoonlightProcesses(processes),
+            new ProgramStarter());
+    }
 }
 
 /// <summary>
 /// Shows the Laborkarte, a service of the user's own that watches the lab: a chip with the machines that answer
 /// and the jobs that run, its alarms, and on its tab the web page of the service itself. It only reads; where
-/// none runs on this computer it offers to set up the one that comes with the plugin.
+/// none runs on this computer it offers to set up the one that comes with the plugin. Where the user allows it,
+/// the buttons of the map run what Meerkat and its plugins offer for a machine.
 /// </summary>
 public sealed class InfrastructureWidget : IOverlayWidget
 {
@@ -39,6 +62,8 @@ public sealed class InfrastructureWidget : IOverlayWidget
     private readonly IOverlayState _overlay;
     private readonly InfrastructureSettingsSource _source;
     private readonly WebPage _page;
+    private readonly CinemaScreen _cinema;
+    private readonly MachineBridge _bridge;
     private readonly List<PosixSignalRegistration> _endOfProcess = [];
     private DispatcherTimer? _timer;
     private DispatcherTimer? _pageTimer;
@@ -46,8 +71,15 @@ public sealed class InfrastructureWidget : IOverlayWidget
     private InfrastructureHeaderView? _headerView;
 
     /// <summary>Meerkat creates the widget of a plugin with the services it offers; the rest is built here.</summary>
-    public InfrastructureWidget(IWidgetSettingsStore settingsStore, IWidgetSecretStore secretStore, IOverlayState overlayState, IOverlayCommands overlayCommands)
-        : this(settingsStore, secretStore, overlayState, overlayCommands, InfrastructureEnvironment.OfThisComputer())
+    public InfrastructureWidget(
+        IWidgetSettingsStore settingsStore,
+        IWidgetSecretStore secretStore,
+        IOverlayState overlayState,
+        IOverlayCommands overlayCommands,
+        IMeerkatApp app,
+        MachineRegistry machines,
+        ISshClient ssh)
+        : this(settingsStore, secretStore, overlayState, overlayCommands, app, machines, ssh, InfrastructureEnvironment.OfThisComputer())
     {
     }
 
@@ -56,6 +88,9 @@ public sealed class InfrastructureWidget : IOverlayWidget
         IWidgetSecretStore secretStore,
         IOverlayState overlayState,
         IOverlayCommands overlayCommands,
+        IMeerkatApp app,
+        MachineRegistry machines,
+        ISshClient ssh,
         InfrastructureEnvironment environment)
     {
         _commands = overlayCommands;
@@ -66,6 +101,19 @@ public sealed class InfrastructureWidget : IOverlayWidget
         _cardSetup = new CardSetupViewModel(source, environment.Api, environment.Installer);
         _viewModel = new InfrastructureViewModel(_controller, overlayCommands, overlayState, _cardSetup, _page);
         _settingsPage = new InfrastructureSettingsPage(source, environment.Api, _cardSetup);
+        var bridge = environment.Bridge;
+        _cinema = new CinemaScreen(bridge.Windows, bridge.Processes, bridge.Moonlight, environment.TimeProvider, Environment.ProcessId);
+        _bridge = new MachineBridge(
+            source,
+            bridge.Api,
+            bridge.ReadKey,
+            () => MachineActionsOf(app),
+            machines,
+            ssh,
+            new ServerMenu(settingsStore),
+            bridge.Programs,
+            _cinema,
+            environment.TimeProvider);
         _controller.Changed += (_, _) =>
         {
             _cardSetup.Observe(_controller.Snapshot);
@@ -114,6 +162,10 @@ public sealed class InfrastructureWidget : IOverlayWidget
 
     internal WebPage Page => _page;
 
+    internal MachineBridge Bridge => _bridge;
+
+    internal CinemaScreen Cinema => _cinema;
+
     internal InfrastructureViewModel ViewModel => _viewModel;
 
     internal CardSetupViewModel CardSetup => _cardSetup;
@@ -122,6 +174,7 @@ public sealed class InfrastructureWidget : IOverlayWidget
     {
         _controller.Start();
         _page.Revive();
+        _bridge.Start();
         WatchForTheEnd();
         _pageTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _pageTimer.Tick += OnPageTick;
@@ -149,6 +202,8 @@ public sealed class InfrastructureWidget : IOverlayWidget
             _pageTimer = null;
         }
 
+        // Before the browser goes: the picture of a stream is given back and the stream goes on.
+        _bridge.Stop();
         _page.Shutdown();
         StopWatchingForTheEnd();
         _controller.Stop();
@@ -157,7 +212,33 @@ public sealed class InfrastructureWidget : IOverlayWidget
 
     private void OnTick(object? sender, EventArgs e) => _ = _controller.TickAsync();
 
-    private void OnPageTick(object? sender, EventArgs e) => TickPage();
+    private void OnPageTick(object? sender, EventArgs e)
+    {
+        TickPage();
+        TickMachines();
+    }
+
+    /// <summary>Lets the bridge ask what the map wants, and keeps the picture of a stream where it belongs.</summary>
+    internal void TickMachines()
+    {
+        _ = _bridge.TickAsync();
+        var page = _page.State == PageState.Outside ? PagePlace.PoppedOut
+            : _page is { State: PageState.Inside, Watched: true, Available: true } ? PagePlace.Shown
+            : PagePlace.Away;
+        _cinema.Tick((uint)_page.Holder, page);
+    }
+
+    private static IMeerkatMachines? MachineActionsOf(IMeerkatApp app)
+    {
+        try
+        {
+            return app.Machines;
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Tells the page what it has to know and lets it take its next step.</summary>
     internal void TickPage()
@@ -187,7 +268,7 @@ public sealed class InfrastructureWidget : IOverlayWidget
         {
             foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGINT, PosixSignal.SIGHUP, PosixSignal.SIGQUIT })
             {
-                _endOfProcess.Add(PosixSignalRegistration.Create(signal, _ => _page.Shutdown()));
+                _endOfProcess.Add(PosixSignalRegistration.Create(signal, _ => EndAll()));
             }
         }
     }
@@ -203,7 +284,13 @@ public sealed class InfrastructureWidget : IOverlayWidget
         _endOfProcess.Clear();
     }
 
-    private void OnProcessExit(object? sender, EventArgs e) => _page.Shutdown();
+    private void OnProcessExit(object? sender, EventArgs e) => EndAll();
+
+    private void EndAll()
+    {
+        _cinema.Release();
+        _page.Shutdown();
+    }
 
     private void Publish()
     {
