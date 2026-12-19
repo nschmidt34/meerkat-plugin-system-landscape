@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Meerkat.Abstractions;
+using Meerkat.Plugins.SystemLandscape.Bridge;
 
 namespace Meerkat.Plugins.SystemLandscape.Settings;
 
@@ -27,6 +28,9 @@ public sealed class InfrastructureSettings
     /// user switches it on: it lets a web page shut machines down.
     /// </summary>
     public bool AllowMapActions { get; set; }
+
+    /// <summary>The menu entries for the machines, by machine id, as copied from the section of the Server widget.</summary>
+    public Dictionary<string, List<ServerMenuEntry?>>? MapMenu { get; set; }
 
     [JsonIgnore]
     public TimeSpan StatusInterval => TimeSpan.FromSeconds(Math.Clamp(StatusIntervalSeconds, MinStatusSeconds, MaxStatusSeconds));

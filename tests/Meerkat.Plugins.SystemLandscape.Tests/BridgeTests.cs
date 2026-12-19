@@ -56,7 +56,7 @@ public class BridgeTests
                 () => Setup.App,
                 Setup.Machines,
                 Setup.Ssh,
-                new ServerMenu(Setup.Store),
+                new ServerMenu(Setup.Store, Setup.Source),
                 Setup.Programs,
                 cinema,
                 Setup.Time)
@@ -312,6 +312,24 @@ public class BridgeTests
         rig.Setup.Ssh.Refuses = new ArgumentException("not a host");
         var refused = await rig.DoAsync(Op("terminal"));
         Assert.Equal((false, "not a host"), (refused!.Ok, refused.Details));
+    }
+
+    [Fact]
+    public async Task Menu_StaysAfterTheServerWidgetDroppedItsEntries()
+    {
+        var rig = new Rig();
+        rig.Setup.Store.Save("server", new
+        {
+            Machines = new[] { new { MachineId = "m1", MenuEntries = new[] { new { Title = "sichern", Program = "backup", AskFirst = true } } } },
+        });
+        Assert.True((await rig.DoAsync(Op("menu", i: 0)))!.Ok);
+
+        // A Server widget that does not know the entries writes its section without them.
+        rig.Setup.Store.Save("server", new { Machines = new[] { new { MachineId = "m1" } } });
+
+        var kept = Assert.Single(new ServerMenu(rig.Setup.Store, rig.Setup.Source).Read()["m1"]);
+        Assert.Equal(("sichern", "backup", true), (kept.DisplayName, kept.Program, kept.AskFirst));
+        Assert.Equal("backup", Assert.Single(rig.Setup.Store.Saved.MapMenu!["m1"])!.Program);
     }
 
     [Fact]

@@ -110,7 +110,7 @@ public sealed class InfrastructureWidget : IOverlayWidget
             () => MachineActionsOf(app),
             machines,
             ssh,
-            new ServerMenu(settingsStore),
+            new ServerMenu(settingsStore, source),
             bridge.Programs,
             _cinema,
             environment.TimeProvider);

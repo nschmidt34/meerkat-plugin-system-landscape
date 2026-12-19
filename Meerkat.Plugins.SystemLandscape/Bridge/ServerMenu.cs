@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Meerkat.Abstractions;
+using Meerkat.Plugins.SystemLandscape.Settings;
 
 namespace Meerkat.Plugins.SystemLandscape.Bridge;
 
 /// <summary>An entry of the user's own in the menu of a machine, as the Server widget keeps it.</summary>
-internal sealed class ServerMenuEntry
+public sealed class ServerMenuEntry
 {
     public string? Title { get; set; }
 
@@ -14,32 +16,49 @@ internal sealed class ServerMenuEntry
 
     public bool AskFirst { get; set; }
 
+    [JsonIgnore]
     public string DisplayName => string.IsNullOrWhiteSpace(Title) ? Path.GetFileName(Program ?? string.Empty) : Title.Trim();
 }
 
 /// <summary>
-/// The menu entries of the Server widget of Meerkat. They are written by hand into its section of the settings
-/// file, which is only read here.
+/// The menu entries of the user's own for the machines. They come from the section of the Server widget in the
+/// settings file, where they were written by hand. A Server widget that does not know them drops them when it
+/// saves its settings, so the first ones found are copied into this widget's settings and kept there.
 /// </summary>
-internal sealed class ServerMenu(IWidgetSettingsStore store)
+internal sealed class ServerMenu(IWidgetSettingsStore store, InfrastructureSettingsSource source)
 {
     private const string Section = "server";
 
     public IReadOnlyDictionary<string, IReadOnlyList<ServerMenuEntry>> Read()
     {
+        if (source.Current.MapMenu is { Count: > 0 } kept)
+        {
+            return kept.Select(pair => (pair.Key, Entries: Usable(pair.Value)))
+                .Where(pair => pair.Entries.Count > 0)
+                .ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ServerMenuEntry>)pair.Entries);
+        }
+
         var menus = new Dictionary<string, IReadOnlyList<ServerMenuEntry>>();
         foreach (var machine in store.Load<ServerSection>(Section).Machines ?? [])
         {
-            // As the Server widget does: an entry that names no program is left out.
-            List<ServerMenuEntry> entries = [.. (machine?.MenuEntries ?? []).Where(entry => !string.IsNullOrWhiteSpace(entry?.Program)).Select(entry => entry!)];
+            var entries = Usable(machine?.MenuEntries);
             if (!string.IsNullOrEmpty(machine?.MachineId) && entries.Count > 0)
             {
                 menus.TryAdd(machine.MachineId, entries);
             }
         }
 
+        if (menus.Count > 0)
+        {
+            source.Update(settings => settings.MapMenu = menus.ToDictionary(pair => pair.Key, pair => pair.Value.ToList<ServerMenuEntry?>()));
+        }
+
         return menus;
     }
+
+    // As the Server widget did: an entry that names no program is left out.
+    private static List<ServerMenuEntry> Usable(List<ServerMenuEntry?>? entries) =>
+        [.. (entries ?? []).Where(entry => !string.IsNullOrWhiteSpace(entry?.Program)).Select(entry => entry!)];
 
     // As much of the settings of the Server widget as is of interest here.
     internal sealed class ServerSection

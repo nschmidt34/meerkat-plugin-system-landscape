@@ -54,7 +54,7 @@ The machines are the ones of Meerkat's list; the Laborkarte matches them to its 
 |---|---|---|
 | Wake, shut down, restart into … | the action of the plugin for that machine; what it asks about, the page asks about first | such as the Wake-on-LAN and EFI boot manager plugins |
 | Shell | Meerkat opens your terminal program with `ssh` to the machine | |
-| Menu entries | the program of the entry, started without a shell, with your rights | entries of your own in the settings of the Server widget (`WidgetSettings.server.Machines[].MenuEntries`), which not every Meerkat has |
+| Menu entries | the program of the entry, started without a shell, with your rights | entries of your own, written into the settings file: `WidgetSettings.server.Machines[].MenuEntries` once, from where the plugin copies them into `WidgetSettings.system-landscape.MapMenu` and keeps them, as the Server widget may drop them when it saves |
 | Stream on the cinema screen | a stream in a window, which is laid over the screen in the map | the Moonlight plugin with the action `stream-window` |
 
 **The cinema screen** is the window of Moonlight itself, moved over the page where the page shows its screen, with
