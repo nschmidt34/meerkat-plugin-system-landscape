@@ -54,6 +54,9 @@ public interface IWebWindows
     /// </summary>
     bool? TakeFullScreenRequest(nint window);
 
-    /// <summary>Takes the window out of the holder and lets it fill the screen, with no other step to be seen.</summary>
-    void ShowFullScreen(nint window);
+    /// <summary>
+    /// Takes the window out of the holder and lets it fill the screen. The holder keeps showing the last picture of
+    /// it, for the moment the browser needs to draw the large one.
+    /// </summary>
+    void ShowFullScreen(nint window, nint holder);
 }

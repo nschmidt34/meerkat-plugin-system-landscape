@@ -309,10 +309,13 @@ public class WebPageTests
         Tick();
         Assert.Equal(PageState.Outside, _page.State);
         Assert.Equal(_windows.Window, _page.OwnWindow);
+        Assert.True(_page.IsCovered);
         _page.Watched = false;
         Tick();
         Tick(700);
         Assert.Equal(PageState.Outside, _page.State);
+        Tick(3000);
+        Assert.False(_page.IsCovered);
 
         _windows.Asks = false;
         _page.Watched = true;
@@ -326,6 +329,7 @@ public class WebPageTests
     {
         GetInside();
         _page.PopOut();
+        Assert.False(_page.IsCovered);
         _windows.Asks = false;
 
         Tick();

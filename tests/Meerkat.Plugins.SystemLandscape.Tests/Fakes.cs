@@ -236,7 +236,7 @@ internal sealed class FakeWindows : IWebWindows
         return asked;
     }
 
-    public void ShowFullScreen(nint window) => Done.Add("full screen");
+    public void ShowFullScreen(nint window, nint holder) => Done.Add("full screen");
 }
 
 internal sealed class Setup

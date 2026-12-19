@@ -191,7 +191,7 @@ internal sealed class Win32WebWindows : IWebWindows
     // Windows does not tell another process what a page asks for; there "Eigenes Fenster" comes first.
     public bool? TakeFullScreenRequest(nint window) => null;
 
-    public void ShowFullScreen(nint window) => Release(window);
+    public void ShowFullScreen(nint window, nint holder) => Release(window);
 
     public void Release(nint window)
     {

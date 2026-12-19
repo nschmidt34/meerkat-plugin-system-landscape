@@ -150,12 +150,13 @@ public sealed partial class InfrastructureViewModel : ObservableObject
     {
         var state = _page.State;
         Holder = _page.Holder;
-        IsInside = state == PageState.Inside && _page.Available;
-        CanPopOut = state == PageState.Inside;
-        CanPopIn = state == PageState.Outside;
+        var covered = _page.IsCovered;
+        IsInside = covered || (state == PageState.Inside && _page.Available);
+        CanPopOut = covered || state == PageState.Inside;
+        CanPopIn = !covered && state == PageState.Outside;
         CanRetry = state == PageState.Failed;
         OffersBrowser = CanOpenBrowser && (state == PageState.Failed || !_page.IsSupported || !_page.HasBrowser);
-        PageMessage = Message(state);
+        PageMessage = covered ? string.Empty : Message(state);
     }
 
     private string Message(PageState state)

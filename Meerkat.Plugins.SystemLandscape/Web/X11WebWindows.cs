@@ -15,7 +15,9 @@ internal sealed class X11WebWindows : IWebWindows
     private const byte MapStateUnmapped = 0;
     private const byte MapStateViewable = 2;
     private const ushort InputOutput = 1;
+    private const uint BackPixmap = 1;
     private const uint BackPixel = 1 << 1;
+    private const byte ZPixmap = 2;
     private const uint OverrideRedirect = 1 << 9;
     private const ushort ConfigureXywh = 1 | 2 | 4 | 8;
     private const uint SubstructureNotifyAndRedirect = (1 << 19) | (1 << 20);
@@ -179,6 +181,8 @@ internal sealed class X11WebWindows : IWebWindows
             return AdoptStep.Failed;
         }
 
+        uint[] black = [_blackPixel];
+        Failed(xcb_change_window_attributes_checked(_connection, (uint)holder, BackPixel, black));
         Fill(id, (uint)holder);
         Failed(xcb_map_window_checked(_connection, id));
         return AdoptStep.Done;
@@ -225,9 +229,10 @@ internal sealed class X11WebWindows : IWebWindows
         return _asked.Remove((uint)window, out var full) ? full : null;
     }
 
-    public void ShowFullScreen(nint window)
+    public void ShowFullScreen(nint window, nint holder)
     {
         var id = (uint)window;
+        Freeze(id, (uint)holder);
         Failed(xcb_unmap_window_checked(_connection, id));
         Failed(xcb_reparent_window_checked(_connection, id, _root, 0, 0));
 
@@ -244,6 +249,42 @@ internal sealed class X11WebWindows : IWebWindows
         BitConverter.TryWriteBytes(message.AsSpan(8), _netActiveWindow);
         BitConverter.TryWriteBytes(message.AsSpan(12), SourcePager);
         Failed(xcb_send_event_checked(_connection, 0, _root, SubstructureNotifyAndRedirect, message));
+    }
+
+    // The picture of the window becomes the background of the holder, which shows once the window has left it.
+    // If it cannot be read the holder stays black.
+    private void Freeze(uint window, uint holder)
+    {
+        if (Geometry(window) is not { } size)
+        {
+            return;
+        }
+
+        var reply = xcb_get_image_reply(_connection, xcb_get_image(_connection, ZPixmap, window, 0, 0, (ushort)size.Width, (ushort)size.Height, uint.MaxValue), 0);
+        var target = xcb_get_geometry_reply(_connection, xcb_get_geometry(_connection, holder), 0);
+        if (reply != 0 && target != 0)
+        {
+            // The holder has the depth of the screen, the window of the browser may have one with transparency;
+            // both take four bytes for a dot, and the fourth is left out. xcb_get_geometry_reply_t: depth @1.
+            var depth = Marshal.ReadByte(target, 1);
+            var pixmap = xcb_generate_id(_connection);
+            var context = xcb_generate_id(_connection);
+            Failed(xcb_create_pixmap_checked(_connection, depth, pixmap, holder, (ushort)size.Width, (ushort)size.Height));
+            Failed(xcb_create_gc_checked(_connection, context, pixmap, 0, []));
+            var length = xcb_get_image_data_length(reply);
+            if (length == size.Width * size.Height * 4
+                && !Failed(xcb_put_image_checked(_connection, ZPixmap, pixmap, context, (ushort)size.Width, (ushort)size.Height, 0, 0, 0, depth, (uint)length, xcb_get_image_data(reply))))
+            {
+                uint[] values = [pixmap];
+                Failed(xcb_change_window_attributes_checked(_connection, holder, BackPixmap, values));
+            }
+
+            Failed(xcb_free_gc_checked(_connection, context));
+            Failed(xcb_free_pixmap_checked(_connection, pixmap));
+        }
+
+        Marshal.FreeHGlobal(reply);
+        Marshal.FreeHGlobal(target);
     }
 
     // xcb_client_message_event_t: format @1, window @4, type @8, data @12. For _NET_WM_STATE the data are what
@@ -425,6 +466,35 @@ internal sealed class X11WebWindows : IWebWindows
 
     [DllImport(Xcb)]
     private static extern uint xcb_change_window_attributes_checked(nint connection, uint window, uint mask, uint[] values);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_get_image(nint connection, byte format, uint drawable, short x, short y, ushort width, ushort height, uint planes);
+
+    [DllImport(Xcb)]
+    private static extern nint xcb_get_image_reply(nint connection, uint cookie, nint error);
+
+    [DllImport(Xcb)]
+    private static extern nint xcb_get_image_data(nint reply);
+
+    [DllImport(Xcb)]
+    private static extern int xcb_get_image_data_length(nint reply);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_create_pixmap_checked(nint connection, byte depth, uint pixmap, uint drawable, ushort width, ushort height);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_free_pixmap_checked(nint connection, uint pixmap);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_create_gc_checked(nint connection, uint context, uint drawable, uint mask, uint[] values);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_free_gc_checked(nint connection, uint context);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_put_image_checked(
+        nint connection, byte format, uint drawable, uint context, ushort width, ushort height, short x, short y,
+        byte leftPad, byte depth, uint length, nint data);
 
     [DllImport(Xcb)]
     private static extern uint xcb_unmap_window_checked(nint connection, uint window);
