@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Serialization;
 using Meerkat.Abstractions;
@@ -114,8 +115,20 @@ internal sealed class ProgramStarter(string? home = null, string? searchPath = n
         }
 
         start.Environment["PATH"] = path;
-        var process = Process.Start(start) ?? throw new InvalidOperationException($"'{name}' ließ sich nicht starten.");
-        return Follow(process);
+        return Follow(Run(start));
+    }
+
+    // Windows finds out only while starting that there is no such program; say it as elsewhere.
+    private static Process Run(ProcessStartInfo start)
+    {
+        try
+        {
+            return Process.Start(start) ?? throw new InvalidOperationException($"'{start.FileName}' ließ sich nicht starten.");
+        }
+        catch (Win32Exception exception) when (exception.NativeErrorCode is 2 or 3)
+        {
+            throw new FileNotFoundException($"'{start.FileName}' wurde nicht gefunden.", exception);
+        }
     }
 
     private static async Task<int> Follow(Process process)
