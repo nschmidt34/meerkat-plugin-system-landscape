@@ -10,7 +10,9 @@ using Meerkat.Plugins.SystemLandscape.Views;
 
 namespace Meerkat.Plugins.SystemLandscape.Settings;
 
+#pragma warning disable CS0618 // Meerkat still shows a page of one's own; moving to Settings is its own task.
 public sealed class InfrastructureSettingsPage(InfrastructureSettingsSource source, ILaborkarteApi api, CardSetupViewModel cardSetup) : IWidgetSettingsPage
+#pragma warning restore CS0618
 {
     public Control CreateView() => new InfrastructureSettingsView { DataContext = new InfrastructureSettingsPageViewModel(source, api, cardSetup) };
 }

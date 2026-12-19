@@ -126,7 +126,7 @@ does.
 
 ## Requirements
 
-- **Meerkat 2.1.0 or later** (widget contracts 2.1); an earlier Meerkat does not load this plugin.
+- **Meerkat 2.12.0 or later** (widget contracts 2.7, for the full screen page); an earlier Meerkat does not load this plugin.
 - **Linux or Windows**, from one code base and one assembly; where the systems differ, the plugin asks the system at
   run time. See [What is tested and what is not](#what-is-tested-and-what-is-not).
 - **For the map in the tab:** on Linux Google Chrome or Chromium (not the snap) and an X11 or XWayland display; on
@@ -161,8 +161,8 @@ To build against a source tree of Meerkat instead, give `-p:MeerkatSource=/full/
 </Project>
 ```
 
-With a source whose contracts are newer than 2.1 the plugin only loads in a Meerkat at least as new, and the test
-`Contracts_AreTheOldestThatOfferTheActionsOnMachines` fails to say so. Releases are built with the package.
+With a source whose contracts are newer than 2.7 the plugin only loads in a Meerkat at least as new, and the test
+`Contracts_AreTheOldestThatOfferTheFullScreenPage` fails to say so. Releases are built with the package.
 
 ## Install
 

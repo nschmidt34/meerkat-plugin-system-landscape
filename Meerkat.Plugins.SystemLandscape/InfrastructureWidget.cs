@@ -131,11 +131,16 @@ public sealed class InfrastructureWidget : IOverlayWidget
 
     public string Icon => "\uE774";
 
+    // The map is a page one works in; the user can switch this off in the settings.
+    public bool PrefersFullScreen => true;
+
     public Control View => _view ??= new InfrastructureView { DataContext = _viewModel };
 
     public Control HeaderView => _headerView ??= new InfrastructureHeaderView { DataContext = _viewModel };
 
+#pragma warning disable CS0618 // Meerkat still shows a page of one's own; moving to Settings is its own task.
     public IWidgetSettingsPage SettingsPage => _settingsPage;
+#pragma warning restore CS0618
 
     public WidgetStatus? Status { get; private set; }
 

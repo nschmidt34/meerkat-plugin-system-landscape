@@ -4,8 +4,8 @@ This project is a plugin for [Meerkat](https://github.com/dominique-boerner/meer
 from one code base. Claim no more for a system than has been run there. The Laborkarte it reads from runs on Linux and on Windows (one code base too). Meerkat loads the assembly from its plugins folder; every public class in it that implements `IOverlayWidget`
 becomes a widget. The contracts come as the packages `DominiqueBoerner.Meerkat.Abstractions` and `.Ssh` from nuget.org, or
 from the source tree named by `MeerkatSource`; read its types instead of guessing them, and
-`docs/building-widgets.md` of Meerkat for how they are meant to be used. Stay on the contracts 2.1.0, the first with
-`IMeerkatApp.Machines`: a Meerkat refuses a plugin built against a later minor version than its own. See [README.md](README.md) for building,
+`docs/building-widgets.md` of Meerkat for how they are meant to be used. Stay on the contracts 2.7.0, the first with
+`IOverlayWidget.PrefersFullScreen`: a Meerkat refuses a plugin built against a later minor version than its own. See [README.md](README.md) for building,
 behaviour and settings.
 `Meerkat.Plugins.SystemLandscape/Meerkat.Plugins.SystemLandscape.xml` is what the plugin says
 about itself: keep it true. `Version` in the project is what a release tag `v…` has to name, see
