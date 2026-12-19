@@ -122,7 +122,7 @@ public class CinemaTests
     }
 
     [Fact]
-    public void Screen_StaysMappedBeneathThePageWhileThePageWatchesIt()
+    public void Screen_StaysMappedBesideThePageWhileThePageWatchesIt()
     {
         var rig = new Rig();
         rig.Start();
@@ -135,14 +135,15 @@ public class CinemaTests
 
         Assert.True(screen.IsMapped);
         Assert.True(picture.IsMapped);
-        Assert.Equal([screen.Id, rig.Browser.Id], rig.X.ChildrenOf(rig.Page));
+        Assert.True(screen.X >= rig.X.All[rig.Page].Width);
+        Assert.Equal((600, 340), (screen.Width, screen.Height));
 
-        // Looked at head on again, it is on top.
+        // Looked at head on again, it is where the page says.
         rig.Cinema.Place(new ScreenRect(50, 40, 300, 170, 500, 300), visible: true);
         rig.Run(0.5);
 
         Assert.True(screen.IsMapped);
-        Assert.Equal([rig.Browser.Id, screen.Id], rig.X.ChildrenOf(rig.Page));
+        Assert.Equal((100, 80, 600, 340), (screen.X, screen.Y, screen.Width, screen.Height));
 
         // And gone when the page no longer watches.
         rig.Cinema.Place(new ScreenRect(50, 40, 300, 170, 500, 300), visible: false);

@@ -65,9 +65,6 @@ internal interface IWindowServer
     /// <summary>Puts a window above the others inside the same window.</summary>
     void Raise(uint window);
 
-    /// <summary>Puts a window below the others inside the same window.</summary>
-    void Lower(uint window);
-
     /// <summary>The window directly inside this one that the pointer is over; 0 if it is over none.</summary>
     uint PointerChild(uint window);
 

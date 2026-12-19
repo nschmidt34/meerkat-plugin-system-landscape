@@ -299,13 +299,6 @@ internal sealed class XcbWindowServer : IWindowServer, IDisposable
         Failed(xcb_configure_window_checked(_connection, window, ConfigureStackMode, values));
     }
 
-    public void Lower(uint window)
-    {
-        // The stack modes of X: 0 above, 1 below.
-        uint[] values = [1];
-        Failed(xcb_configure_window_checked(_connection, window, ConfigureStackMode, values));
-    }
-
     public uint PointerChild(uint window)
     {
         var reply = xcb_query_pointer_reply(_connection, xcb_query_pointer(_connection, window), 0);

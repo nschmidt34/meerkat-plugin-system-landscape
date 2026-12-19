@@ -144,7 +144,7 @@ internal sealed class CinemaScreen
 
     /// <summary>The page says where its screen is; it says so again at least every two seconds.</summary>
     /// <param name="watch">The screen is not looked at head on, and the page draws the picture itself: the window stays
-    /// mapped beneath the page, so that its contents can still be read.</param>
+    /// mapped beside the page, where nothing of it is seen, so that its contents can still be read.</param>
     public void Place(ScreenRect rect, bool visible, bool watch = false)
     {
         lock (_gate)
@@ -183,10 +183,10 @@ internal sealed class CinemaScreen
                 picture.PopIn();
             }
 
-            var fits = mayEnter && Arrange(windows, pageHolder);
+            var isAside = mayEnter && _place!.Value is { Visible: false, Watch: true } && picture.State == PictureState.Inside;
+            var fits = mayEnter && Arrange(windows, pageHolder, isAside);
             var isShown = fits && _place!.Value.Visible && picture.State == PictureState.Inside;
-            var isWatched = !isShown && fits && _place!.Value.Watch && picture.State == PictureState.Inside;
-            Show(windows, pageHolder, isShown, isWatched);
+            Show(windows, pageHolder, isShown, fits && isAside);
             picture.Tick();
             Keyboard(windows, pageHolder, picture, isShown && picture.State == PictureState.Inside);
             Watch(windows, session, picture, now);
@@ -326,7 +326,9 @@ internal sealed class CinemaScreen
     }
 
     // Puts the screen into the holder of the page, where the page says it is. The page speaks in its own pixels.
-    private bool Arrange(IWindowServer windows, uint pageHolder)
+    // One that is only watched goes beside the page, where its parent cuts all of it off: a window filling the screen
+    // draws the page itself, so nothing inside it can be put beneath what it draws.
+    private bool Arrange(IWindowServer windows, uint pageHolder, bool isAside)
     {
         var rect = _place!.Value.Rect;
         if (windows.Locate(pageHolder) is not { } page || windows.Locate(_screen) is not { } screen
@@ -346,6 +348,11 @@ internal sealed class CinemaScreen
         if (width < SmallestSize || height < SmallestSize)
         {
             return false;
+        }
+
+        if (isAside)
+        {
+            (x, y) = (page.Width + 16, 0);
         }
 
         if (screen.Parent != pageHolder && !windows.Reparent(_screen, pageHolder, x, y))
@@ -373,13 +380,8 @@ internal sealed class CinemaScreen
 
         if (isWatched)
         {
-            // Beneath the page first, then on the screen: it is never seen on top of the map. A window that is
-            // covered keeps its contents only where somebody redirects it, which is what the reader of them does.
-            if (windows.ChildrenOf(pageHolder) is { Count: > 1 } under && under[0] != _screen)
-            {
-                windows.Lower(_screen);
-            }
-
+            // Beside the page (see Arrange). A window keeps its contents there only where somebody redirects it,
+            // which is what the reader of them does.
             if (!screen.IsMapped)
             {
                 windows.Map(_screen);
