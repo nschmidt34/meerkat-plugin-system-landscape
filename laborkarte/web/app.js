@@ -321,8 +321,18 @@ async function refreshPanel(force) {
   } catch (e) { return; }
   renderPanel();
 }
+// Solange eine Taste gedrueckt ist, baut sich die Inhaltsseite nicht neu auf: sonst verschwindet der Knopf unter dem Zeiger und der Klick geht verloren.
+// (Am Fenster und in der Fangphase: die 3D-Ansicht haelt das Ereignis danach an. Dieses Skript laeuft vor ihr.)
+let held = 0, owed = false;
+function release() { setTimeout(() => { held = 0; if (owed) { owed = false; renderPanel(); } }, 0); }     // erst nach dem Klick
+window.addEventListener('pointerdown', () => { held = Date.now(); }, true);
+window.addEventListener('pointerup', release, true);
+window.addEventListener('pointercancel', release, true);
+window.addEventListener('blur', release);
 function renderPanel() {
-  const sel = S.sel; if (!sel) return; const body = $('#pBody'), sc = $('#panel').scrollTop;
+  const sel = S.sel; if (!sel) return;
+  if (held && Date.now() - held < 5000 && $('#pBody').childElementCount && $('#pBody')._sel === sel.id) { owed = true; return; }
+  $('#pBody')._sel = sel.id; const body = $('#pBody'), sc = $('#panel').scrollTop;
   body.innerHTML = sel.type === 'job' ? jobPanel() : nodePanel(sel.id); $('#panel').scrollTop = sc;
 }
 function nodePanel(id) {

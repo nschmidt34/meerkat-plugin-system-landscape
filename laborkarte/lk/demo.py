@@ -116,7 +116,7 @@ def build(topology=None):
         watcher.link_parents()
     events = [{"type": "evt", **e} for j in watcher.jobs.values() for e in j.events if e["kind"] == "tool"]
     bus.recent.extend(sorted(events, key=lambda e: e["t"]))
-    return App(topo, state, bus, watcher, {})
+    return App(topo, state, bus, watcher, {"bridge": False})          # die Demo steuert nichts und legt keine Schluesseldatei an
 
 
 def run(port=8799, topology=None):

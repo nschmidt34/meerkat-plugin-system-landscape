@@ -57,6 +57,12 @@ def default_key(**kw):
     return (ntpath if is_windows(kw.get("platform")) else posixpath).join(config_dir(**kw), "key")
 
 
+def bridge_key(platform=None, environ=None, home=None):
+    """Schluessel der Bruecke zu Meerkat. Das Plugin sucht ihn auf jedem System im Heimordner unter .config, auch unter Windows."""
+    p, env, home = _parts(platform, environ, home)
+    return p.join(home, ".config", NAME, "bridge.key")
+
+
 def expand(path, platform=None):
     """~ und (unter Windows auch) %VAR% in einer Pfadangabe der Konfiguration aufloesen."""
     p = os.path.expanduser(str(path))

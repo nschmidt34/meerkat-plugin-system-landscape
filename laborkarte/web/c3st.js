@@ -21,7 +21,7 @@ const rgb = c => [c.r, c.g, c.b];
 /* ------------------------------------------------------------------ Baukasten: viele Teile -> eine Geometrie mit Farben je Ecke */
 const UNIT = {};
 const unit = (key, make) => UNIT[key] ||= make();
-class Parts {
+export class Parts {
   constructor() { this.list = []; this.m = new M4(); }
   at(m) { this.m = m || new M4(); return this; }
   add(geo, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
@@ -61,13 +61,13 @@ class Parts {
     g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); return g;
   }
 }
-const hullMat = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .76, metalness: .34 });
-function glowMat() {
+export const hullMat = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .76, metalness: .34 });
+export function glowMat() {
   const m = new THREE.MeshBasicMaterial({ vertexColors: true }); let k = 1;
   Object.defineProperty(m, 'emissiveIntensity', { get: () => k, set: v => { k = v; m.color.setScalar(v); } });
   return m;
 }
-const meshOf = (parts, mat) => new THREE.Mesh(parts.geometry(), mat);
+export const meshOf = (parts, mat) => new THREE.Mesh(parts.geometry(), mat);
 
 /* ------------------------------------------------------------------ Module (lokal: Ursprung auf dem Deck, +z zeigt nach aussen) */
 const ICON_KIND = { brain: 'hub', router: 'router', laptop: 'cupola', gpu: 'reactor', server: 'vault', mini: 'iss', printer: 'fab', board: 'probe', globe: 'globe', cloud: 'shield', cloudserver: 'habitat', disk: 'cargo', mail: 'mail', git: 'yard', spark: 'spire', pulse: 'radar' };
@@ -806,6 +806,7 @@ export function createStation() {
 
   /* -------------------------------------------- Schilder, Kamera, Minimap */
   api.labelHtml = (s, esc) => {
+    if (s.kind === 'kino') return s.html();                    // das Kino (c3kino.js) bringt Schild und Blickpunkt selbst mit
     let dot = 'on', sub = '';
     const jobs = Object.values(S.jobs || {});
     if (s.kind === 'claude') {
@@ -820,6 +821,7 @@ export function createStation() {
   };
   /* Stationsname steht ueber dem von der Kamera abgewandten Rand, damit er die Station nicht zudeckt */
   api.labelAnchor = (s, cam, out) => {
+    if (s.kind === 'kino') return s.anchor(out);
     const dx = s.cx - cam.x, dz = s.cz - cam.z, h = Math.hypot(dx, dz) || 1, f = s.R * { claude: .85, ring: 1, cluster: .98, post: .9 }[s.kind] / h;
     return out.set(s.cx + dx * f, { claude: 50, ring: -25, cluster: 8, post: 30 }[s.kind], s.cz + dz * f);
   };
@@ -834,6 +836,7 @@ export function createStation() {
     api.focus = best; return best;
   };
   api.viewOf = (s, cam) => {
+    if (s.kind === 'kino') return s.view(cam);
     const d = s.R * { claude: 2.55, ring: 1.75, cluster: 1.9, post: 3.3 }[s.kind];
     return cam === 'rts' ? { tx: s.cx, ty: 0, tz: s.cz + s.R * .08, yaw: 0, pitch: .8, dist: d }
       : { x: s.cx, y: Math.sin(.6) * d, z: s.cz + Math.cos(.6) * d, yaw: 0, pitch: -.6 };

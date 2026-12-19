@@ -425,9 +425,12 @@ export function createHolo(api) {
     c3.classList.remove('c3-focus'); bg.style.display = 'none'; fhint.style.display = 'none';
   }
 
+  /* die Kamera ist woandershin gefahren: die Tafel neu vor sie haengen, sobald sie steht */
+  function again() { if (content && content.placed && !(focus && focus.h === content)) { content.placed = false; content.since = performance.now(); content.wait = true; } }
+
   session();
   return {
-    update, sync, onSelect, openWeb, calm,
+    update, sync, onSelect, again, openWeb, calm,
     any: () => all().length > 0,
     over: () => !!over || !!drag || !!focus,
     on: live,

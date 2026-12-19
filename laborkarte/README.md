@@ -236,6 +236,11 @@ service starts a headless Chrome or Edge of this computer (not a snap) with a pr
 streams its picture to the map and passes clicks and keys back; it ends the browser again when no screen is open. The
 endpoints for this answer only requests from this computer. Pages opened this way are loaded without your sign-ins.
 
+**Buttons on the map (with Meerkat).** If the System-Landscape-Plugin runs in Meerkat on this computer and its setting
+"Die Karte darf Aktionen ausführen" is on, the panel of a machine gets buttons: wake, shut down, restart, a shell, your
+menu entries and streams, as far as Meerkat and its plugins offer them for that machine. In the space station setting a
+stream is shown on the screen of a cinema ship. Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
+
 ## Topology file
 
 | Key | Meaning |
@@ -252,7 +257,9 @@ endpoints for this answer only requests from this computer. Pages opened this wa
 
 **Nodes:** `id`, `kind` (`claude`, `host`, `device`, `network`, `cloud`, `remote`), `label`, `sub`, `zone`, `pos` and
 `spos` (only column and order matter), `color`, `icon` (a name from `web/icons.js`), `friendly` (`name`, `what`,
-`short` for the simple view), `role`, `links`, `may_be_off`, `always_on`, `small`, `wide`, `probe`, `components`.
+`short` for the simple view), `role`, `links`, `may_be_off`, `always_on`, `small`, `wide`, `probe`, `components`, and for
+the [bridge](docs/BRIDGE.md) `meerkat` (name or address of this machine in Meerkat, where the map would not find it by
+itself) and `cinema` (the cinema ship belongs to this node and is always there).
 
 **Probes** (`probe.type`):
 
@@ -282,7 +289,8 @@ checks show no state there.
 ## Configuration file
 
 `config.json` in the folder of your setup (`~/.config/laborkarte/` on Linux, `%APPDATA%\laborkarte\` on Windows), all keys optional (see `config/config.example.json`): `port`, `bind`, `topology`,
-`claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`.
+`claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`, `bridge` (default `true`;
+`false` removes the [bridge](docs/BRIDGE.md)).
 
 `sources` maps a name to a command given as a list (run without a shell, as your user):
 
@@ -306,7 +314,8 @@ with `STATE` such as `RUNNING`, `PREPARE`, `PAUSE`, `FINISH`, `IDLE`. No such pr
   swap, GPU, temperature, busiest processes and logins are left out rather than guessed. Other computers are measured
   over SSH as on Linux.
 
-It only reads. It writes the access key file (LAN mode), the log file on Windows, and temporary files and SSH control
+It only reads; what the buttons of the map do is done by Meerkat, see [docs/BRIDGE.md](docs/BRIDGE.md). It writes the
+access key file (LAN mode), the key of the bridge (`~/.config/laborkarte/bridge.key`), the log file on Windows, and temporary files and SSH control
 sockets in `$XDG_RUNTIME_DIR` (Windows: the folder `laborkarte-run` in your temporary folder, without SSH control sockets).
 
 ## Privacy and security
@@ -329,13 +338,18 @@ replies, shell commands, file paths and the beginning of tool results.
   URLs, flags, `name=value` pairs and some password pipes. **This is pattern matching and best effort, not a
   guarantee.** A password written in a sentence, an unlabelled short secret in a file Claude printed, or an unusual
   tool will get through.
+* **The buttons of the map** (only while the plugin in Meerkat allows them) wake, shut down and restart machines and start
+  programs. They answer only on this computer, with a session token for the page and a key file for the plugin. On Linux
+  the page has to be open in a browser of the same user; **on Windows the service cannot check that**. Details and limits:
+  [docs/BRIDGE.md](docs/BRIDGE.md#who-may-talk-to-it).
 * The topology and configuration files are trusted input: they name hosts and commands to run. Do not use files from
   others without reading them.
 
 ## HTTP interface
 
 `/api/stream` (SSE), `/api/state`, `/api/summary` (compact), `/api/topology`, `/api/ticker`, `/api/job/<id>`,
-`/api/node/<id>`, `/healthz`. All `GET`. With a key, send it as the cookie `lk_key` or as `?key=`.
+`/api/node/<id>`, `/healthz`. All `GET`. With a key, send it as the cookie `lk_key` or as `?key=`. The `POST` endpoints of
+the bridge are in [docs/BRIDGE.md](docs/BRIDGE.md).
 
 ### Names the System-Landscape-Plugin expects
 

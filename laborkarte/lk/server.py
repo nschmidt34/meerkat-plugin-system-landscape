@@ -12,7 +12,9 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlparse, parse_qs, unquote
 
 from . import __version__
+from . import bridge
 from . import canvas
+from .paths import bridge_key
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
@@ -40,6 +42,7 @@ class App:
         self.started = time.time()
         self.key = cfg.get("_key")
         self.canvases = None                       # setzt serve(), sobald der Port feststeht
+        self.bridge = None                         # ebenso
 
     def nodes_now(self):
         nodes = self.state.snapshot_nodes()
@@ -176,6 +179,8 @@ def make_handler(app):
         def do_POST(self):
             path = urlparse(self.path).path
             try:
+                if app.bridge is not None and path.startswith("/api/bridge/"):
+                    return bridge.handle(self, app.bridge, path, SECURITY_HEADERS)
                 if app.canvases is None or not path.startswith("/api/canvas/"):
                     self.close_connection = True
                     return self._send(404, "nicht gefunden", "text/plain; charset=utf-8", {"Connection": "close"})
@@ -245,4 +250,10 @@ class Server(ThreadingHTTPServer):
 def serve(app, bind, port):
     srv = Server((bind, port), make_handler(app))
     app.canvases = canvas.Canvases(app.cfg, srv.server_address[1])
+    if app.cfg.get("bridge", True):
+        try:
+            app.bridge = bridge.Bridge(app.topo.nodes, lambda: {nid: n["state"] in ("on", "warn") for nid, n in app.state.snapshot_nodes().items()},
+                                       bridge_key(), srv.server_address[1])
+        except OSError as e:              # ohne Schluesseldatei laeuft die Karte weiter, nur ohne Knoepfe
+            print(f"laborkarte: Bruecke zu Meerkat ist aus, der Schluessel laesst sich nicht anlegen: {e}", flush=True)
     srv.serve_forever()
