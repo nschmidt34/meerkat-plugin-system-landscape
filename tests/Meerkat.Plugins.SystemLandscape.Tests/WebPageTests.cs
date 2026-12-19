@@ -302,6 +302,22 @@ public class WebPageTests
     }
 
     [Fact]
+    public void ThePoppedOutWindow_IsNamed_AndItsEndIsToldBefore()
+    {
+        GetInside();
+        Assert.Equal((nint)0, _page.OwnWindow);
+        _page.PopOut();
+        Assert.Equal(_windows.Window, _page.OwnWindow);
+        var toldWhileRunning = new List<bool>();
+        _page.Ending += (_, _) => toldWhileRunning.Add(!_browser.Last.WasStopped);
+
+        _page.Restart();
+
+        Assert.Equal([true], toldWhileRunning);
+        Assert.True(_browser.Last.WasStopped);
+    }
+
+    [Fact]
     public void ClosingThePoppedOutWindow_EndsTheBrowser()
     {
         GetInside();

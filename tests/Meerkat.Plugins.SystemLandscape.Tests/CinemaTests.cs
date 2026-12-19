@@ -32,6 +32,9 @@ public class CinemaTests
 
         public PagePlace Where { get; set; } = PagePlace.Shown;
 
+        /// <summary>The window the page is in; the holder of the tab unless said otherwise.</summary>
+        public uint? Holding { get; set; }
+
         /// <summary>What the page says, again and again, while time passes; null says nothing.</summary>
         public bool? Visible { get; set; } = true;
 
@@ -45,7 +48,7 @@ public class CinemaTests
                     Cinema.Place(new ScreenRect(50, 40, 300, 170, 500, 300), visible);
                 }
 
-                Cinema.Tick(Page, Where);
+                Cinema.Tick(Holding ?? Page, Where);
             }
         }
 
@@ -169,25 +172,45 @@ public class CinemaTests
     }
 
     [Fact]
-    public void Picture_GetsItsOwnWindowWhileThePageHasOne()
+    public void Picture_GoesAlongIntoAWindowOfThePagesOwn()
     {
         var rig = new Rig();
         rig.Start();
         var picture = rig.Appear();
-        var screen = picture.Parent;
+        var screen = rig.X.All[picture.Parent];
+        var window = rig.X.CreateHolder();
+        rig.X.MoveResize(window, 80, 80, 1500, 900);
 
+        rig.Holding = window;
         rig.Where = PagePlace.PoppedOut;
-        rig.Run(4);
+        rig.Run(1);
 
-        Assert.True(picture.IsManaged);
-        Assert.True(picture.IsMapped);
-        Assert.Equal((1280, 720), (picture.Width, picture.Height));
-        Assert.False(rig.X.All[screen].IsMapped);
-        Assert.Equal("Das Bild ist in einem eigenen Fenster.", rig.Cinema.Report.Text);
+        Assert.Equal(window, screen.Parent);
+        Assert.True(screen.IsMapped);
+        Assert.False(picture.IsManaged);
+        Assert.Equal((150, 120, 900, 510), (screen.X, screen.Y, screen.Width, screen.Height));
+        Assert.Equal(string.Empty, rig.Cinema.Report.Text);
 
+        rig.Holding = null;
         rig.Where = PagePlace.Shown;
-        rig.Run(2);
-        Assert.Equal(screen, picture.Parent);
+        rig.Run(1);
+        Assert.Equal(rig.Page, screen.Parent);
+    }
+
+    [Fact]
+    public void Leave_TakesTheScreenOutBeforeTheWindowOfThePageGoes()
+    {
+        var rig = new Rig();
+        rig.Start();
+        var picture = rig.Appear();
+        var screen = rig.X.All[picture.Parent];
+
+        rig.Cinema.Leave();
+
+        Assert.Equal(rig.X.Root, screen.Parent);
+        Assert.False(screen.IsMapped);
+        Assert.Equal(screen.Id, picture.Parent);
+        Assert.Equal("live", rig.Cinema.Report.State);
     }
 
     [Fact]

@@ -143,22 +143,6 @@ internal sealed class StreamPicture
         }
     }
 
-    /// <summary>Gives the stream a window of its own, or leaves it in the one it has.</summary>
-    public void PopOut()
-    {
-        bool changed;
-        lock (_gate)
-        {
-            var before = Facts();
-            LetGo();
-            State = PictureState.Outside;
-            Problem = null;
-            changed = before != Facts();
-        }
-
-        Tell(changed);
-    }
-
     /// <summary>Takes the picture back into the holder.</summary>
     public void PopIn()
     {

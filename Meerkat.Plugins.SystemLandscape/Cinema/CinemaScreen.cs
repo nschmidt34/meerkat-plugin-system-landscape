@@ -151,7 +151,7 @@ internal sealed class CinemaScreen
         }
     }
 
-    /// <param name="pageHolder">The window that holds the page; 0 while there is none.</param>
+    /// <param name="pageHolder">The window that holds the page, in the tab or the one of the browser on the desktop; 0 while there is none.</param>
     /// <param name="page">Where the page is.</param>
     public void Tick(uint pageHolder, PagePlace page)
     {
@@ -174,15 +174,9 @@ internal sealed class CinemaScreen
                 return;
             }
 
-            var mayEnter = page == PagePlace.Shown && pageHolder != 0 && _place is { } place && now - place.At <= ForgetPlaceAfter;
+            var mayEnter = page != PagePlace.Away && pageHolder != 0 && _place is { } place && now - place.At <= ForgetPlaceAfter;
             picture.MayEnter = mayEnter;
-            if (page == PagePlace.PoppedOut && picture.State is PictureState.Entering or PictureState.Inside)
-            {
-                // The page left the tab; a picture hidden there would be of no use.
-                GiveFocusBack(windows, picture.Window, pageHolder);
-                picture.PopOut();
-            }
-            else if (mayEnter && picture is { State: PictureState.Outside, Problem: null, HasWindow: true })
+            if (mayEnter && picture is { State: PictureState.Outside, Problem: null, HasWindow: true })
             {
                 picture.PopIn();
             }
@@ -249,14 +243,28 @@ internal sealed class CinemaScreen
             _session = null;
             _focusBefore = 0;
 
-            // Out of the holder of the page, so that nothing that happens to that takes our screen with it.
-            if (_screen != 0 && _windows.Value is { } windows && windows.Locate(_screen) is { } place)
+            TakeScreenOut();
+        }
+    }
+
+    /// <summary>The window that holds the page is about to go: the screen leaves it first, or X would destroy it with the picture.</summary>
+    public void Leave()
+    {
+        lock (_gate)
+        {
+            TakeScreenOut();
+        }
+    }
+
+    // Out of the window of the page, so that nothing that happens to that takes our screen with it.
+    private void TakeScreenOut()
+    {
+        if (_screen != 0 && _windows.Value is { } windows && windows.Locate(_screen) is { } place)
+        {
+            windows.Unmap(_screen);
+            if (place.Parent != windows.Root)
             {
-                windows.Unmap(_screen);
-                if (place.Parent != windows.Root)
-                {
-                    windows.Reparent(_screen, windows.Root, 0, 0);
-                }
+                windows.Reparent(_screen, windows.Root, 0, 0);
             }
         }
     }

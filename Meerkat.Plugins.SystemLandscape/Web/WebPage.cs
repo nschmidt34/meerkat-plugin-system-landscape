@@ -75,6 +75,12 @@ public sealed class WebPage
     /// <summary>The window to put into the panel; 0 until a browser was started for the first time.</summary>
     public nint Holder { get; private set; }
 
+    /// <summary>The window of the browser while the page has a window of its own on the desktop; otherwise 0.</summary>
+    public nint OwnWindow => State == PageState.Outside ? _window : 0;
+
+    /// <summary>Raised before the browser is ended, so that what was put into its window can be taken out first.</summary>
+    public event EventHandler? Ending;
+
     public string HandleKind => _windows?.HandleKind ?? string.Empty;
 
     /// <summary>Whether this desktop can show a page in the tab at all.</summary>
@@ -183,7 +189,7 @@ public sealed class WebPage
         lock (_gate)
         {
             _isShutDown = true;
-            _process?.Stop();
+            EndBrowser();
         }
     }
 
@@ -390,13 +396,24 @@ public sealed class WebPage
     private void Fail(string problem)
     {
         Problem = problem;
-        _process?.Stop();
+        EndBrowser();
         State = PageState.Stopping;
     }
 
     private void Stop()
     {
-        _process?.Stop();
+        EndBrowser();
         State = PageState.Stopping;
+    }
+
+    private void EndBrowser()
+    {
+        if (_process is null)
+        {
+            return;
+        }
+
+        Ending?.Invoke(this, EventArgs.Empty);
+        _process.Stop();
     }
 }

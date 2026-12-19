@@ -103,6 +103,7 @@ public sealed class InfrastructureWidget : IOverlayWidget
         _settingsPage = new InfrastructureSettingsPage(source, environment.Api, _cardSetup);
         var bridge = environment.Bridge;
         _cinema = new CinemaScreen(bridge.Windows, bridge.Processes, bridge.Moonlight, environment.TimeProvider, Environment.ProcessId);
+        _page.Ending += (_, _) => _cinema.Leave();
         _bridge = new MachineBridge(
             source,
             bridge.Api,
@@ -230,7 +231,9 @@ public sealed class InfrastructureWidget : IOverlayWidget
         var page = _page.State == PageState.Outside ? PagePlace.PoppedOut
             : _page is { State: PageState.Inside, Watched: true, Available: true } ? PagePlace.Shown
             : PagePlace.Away;
-        _cinema.Tick((uint)_page.Holder, page);
+
+        // In a window of its own the page takes the screen of the cinema with it.
+        _cinema.Tick((uint)(page == PagePlace.PoppedOut ? _page.OwnWindow : _page.Holder), page);
     }
 
     private static IMeerkatMachines? MachineActionsOf(IMeerkatApp app)

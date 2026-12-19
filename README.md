@@ -60,10 +60,11 @@ The machines are the ones of Meerkat's list; the Laborkarte matches them to its 
 **The cinema screen** is the window of Moonlight itself, moved over the page where the page shows its screen, with
 video, mouse and keyboard (keys reach the stream while the pointer is over the picture and Meerkat has the keyboard).
 It is Linux and X11 only; on Windows the picture stays in a window of Moonlight's own and the page says so. With
-another tab chosen, the panel closed or the page silent for six seconds the picture is hidden and the stream goes on,
-with its sound. "Eigenes Fenster" gives it a window of its own as well. Switching the setting or the widget off and
-quitting Meerkat give the window back; only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight
-does.
+another tab chosen, the panel closed (both only while the page is in the tab) or the page silent for six seconds the
+picture is hidden and the stream goes on, with its sound. With "Eigenes Fenster" the screen goes along into that
+window, also in full screen; closing that window while a stream is on it takes the picture along, and the computer
+keeps running what was started. Switching the setting or the widget off and quitting Meerkat give the window back;
+only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does.
 
 ## What it can change, send and store
 
