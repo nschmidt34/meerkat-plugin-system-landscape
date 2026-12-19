@@ -1,4 +1,5 @@
 """Leinwaende: wer den Fernbrowser ansprechen darf und was er annimmt. Ohne echten Browser."""
+from unittest import mock
 import json
 import os
 import sys
@@ -162,6 +163,59 @@ class HttpTests(unittest.TestCase):
     def test_no_browser(self):
         self.app.canvases.exe = None
         self.assertEqual(self.post("session", {}), (200, {"available": False}))
+
+
+class UserGateTests(unittest.TestCase):
+    """Die Leinwaende am echten Server: nur eine Verbindung desselben Benutzers bekommt den Sitzungsschluessel und die Bilder."""
+
+    def setUp(self):
+        class Stub:
+            exe, token = "browser", "t-test"
+
+        class App:
+            key, cfg, canvases, bridge = "lan-key", {}, Stub(), None
+        self.srv = Server(("127.0.0.1", 0), make_handler(App))
+        self.port = Stub.own_port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def connect(self, host="127.0.0.1"):
+        c = HTTPConnection(host, self.port, timeout=5)
+        self.addCleanup(c.close)
+        return c
+
+    def post(self, conn, op, token=None):
+        own = f"127.0.0.1:{self.port}"
+        headers = {"Host": own, "Origin": "http://" + own, "Content-Type": "application/json"}
+        if token:
+            headers["X-LK-Canvas"] = token
+        conn.request("POST", "/api/canvas/" + op, b"{}", headers)
+        r = conn.getresponse()
+        return r.status, r.read()
+
+    def test_the_page_of_the_same_user_gets_its_canvases(self):
+        # ein Browser (IPv4) und unter Linux auch ein Programm mit IPv6-Sockel
+        for host in ["127.0.0.1"] + (["::ffff:127.0.0.1"] if sys.platform.startswith("linux") else []):
+            conn = self.connect(host)
+            status, body = self.post(conn, "session")
+            self.assertEqual((status, json.loads(body)["token"]), (200, "t-test"), host)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux: /proc/net/tcp")
+    def test_another_user_gets_nothing(self):
+        with mock.patch.object(canvas, "same_user", return_value=False):
+            for op, token in (("session", None), ("open", "t-test"), ("frames", "t-test"), ("input", "t-test")):
+                status, body = self.post(self.connect(), op, token if op != "stream" else "t-test")
+                self.assertEqual(status, 403, op)
+                self.assertNotIn(b"t-test", body)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux: /proc/net/tcp")
+    def test_looked_up_once_per_connection(self):
+        conn = self.connect()
+        with mock.patch.object(canvas, "same_user", wraps=canvas.same_user) as looked:
+            for _ in range(3):
+                self.assertEqual(self.post(conn, "session")[0], 200)
+        self.assertEqual(looked.call_count, 1)
 
 
 if __name__ == "__main__":

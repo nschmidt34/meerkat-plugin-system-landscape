@@ -2,7 +2,7 @@
 
 Bei Bedarf laeuft ein kopfloses Chrome oder Edge mit eigenem Profil. Gesteuert wird es ueber die DevTools-Pipe (kein Port,
 nichts im Netz): Bilder kommen als Screencast, Maus und Tasten gehen als CDP-Eingaben zurueck. Schliesst sich die Pipe
-(Dienst endet, auch hart), beendet sich der Browser von selbst. Die HTTP-Seite dazu gibt es nur fuer Loopback."""
+(Dienst endet, auch hart), beendet sich der Browser von selbst. Die HTTP-Seite dazu gibt es nur fuer Loopback, unter Linux nur fuer denselben Benutzer."""
 import atexit
 import base64
 import ipaddress
@@ -12,6 +12,7 @@ import os
 import secrets
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -604,6 +605,38 @@ def refuse_reason(client_ip, headers, own_port):
     return None
 
 
+SOCKET_TABLES = ("/proc/net/tcp", "/proc/net/tcp6")
+
+
+def same_user(client, server, tables=SOCKET_TABLES):
+    """Gehoert die Gegenstelle dieser Verbindung (client und server je (ip, port), IPv4) dem Benutzer des Dienstes?
+    Loopback allein trennt die Benutzer eines Rechners nicht."""
+    def hexed(addr, mapped):
+        return ("0000000000000000FFFF0000" if mapped else "") + socket.inet_aton(addr[0])[::-1].hex().upper() + ":%04X" % addr[1]
+    for table in tables:
+        mapped = table.endswith("6")             # ein Browser mit IPv6-Sockel steht mit ::ffff:127.0.0.1 in der zweiten Liste
+        try:
+            local, remote = hexed(client, mapped), hexed(server, mapped)
+            with open(table, encoding="ascii") as f:
+                for line in f:
+                    p = line.split()
+                    if len(p) > 7 and p[1] == local and p[2] == remote:
+                        return int(p[7]) == os.getuid()
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def other_user(h):
+    """True, wenn die Gegenstelle der Anfrage nicht erkennbar demselben Benutzer gehoert wie der Dienst (nur Linux; unter Windows
+    laesst sich das so nicht feststellen). Eine Zusage gilt fuer die ganze Verbindung: bei Dauerabfragen wird /proc nur einmal gelesen."""
+    if not sys.platform.startswith("linux"):
+        return False
+    if not getattr(h, "own_user", False):
+        h.own_user = same_user(h.client_address, h.connection.getsockname())
+    return not h.own_user
+
+
 def handle(h, canvases, path, headers_out):
     """Bedient POST /api/canvas/*. `h` ist der BaseHTTPRequestHandler."""
     def send(code, body, ctype="application/json; charset=utf-8"):
@@ -620,8 +653,7 @@ def handle(h, canvases, path, headers_out):
         h.end_headers()
         h.wfile.write(body)
 
-    why = refuse_reason(h.client_address[0], h.headers, canvases.own_port)
-    if why:
+    if refuse_reason(h.client_address[0], h.headers, canvases.own_port) or other_user(h):
         h.close_connection = True                  # der Rumpf wird nicht gelesen
         return send(403, {"error": "nur von der Karte auf diesem Rechner"})
     op = path[len("/api/canvas/"):]

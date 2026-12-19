@@ -9,13 +9,13 @@ import itertools
 import json
 import os
 import secrets
-import socket
 import sys
 import tempfile
 import threading
 import time
 
 from . import canvas
+from .canvas import same_user
 
 ALIVE_S = 10.0       # so lange nach dem letzten Abholen gilt das Plugin als da
 HOLD_S = 1.0         # so lange haelt ein Abholen ohne Befehle
@@ -28,7 +28,6 @@ NO_RESULT = {"screen"}
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 CLIENTS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP", "Cf-Connecting-Ip")
-SOCKET_TABLES = ("/proc/net/tcp", "/proc/net/tcp6")
 
 
 class BridgeError(Exception):
@@ -216,25 +215,6 @@ class Bridge:
 
 
 # --- Zugang ---------------------------------------------------------------------------------------------------
-
-def same_user(client, server, tables=SOCKET_TABLES):
-    """Gehoert die Gegenstelle dieser Verbindung (client und server je (ip, port), IPv4) dem Benutzer des Dienstes?
-    Loopback allein trennt die Benutzer eines Rechners nicht."""
-    def hexed(addr, mapped):
-        return ("0000000000000000FFFF0000" if mapped else "") + socket.inet_aton(addr[0])[::-1].hex().upper() + ":%04X" % addr[1]
-    for table in tables:
-        mapped = table.endswith("6")             # ein Browser mit IPv6-Sockel steht mit ::ffff:127.0.0.1 in der zweiten Liste
-        try:
-            local, remote = hexed(client, mapped), hexed(server, mapped)
-            with open(table, encoding="ascii") as f:
-                for line in f:
-                    p = line.split()
-                    if len(p) > 7 and p[1] == local and p[2] == remote:
-                        return int(p[7]) == os.getuid()
-        except (OSError, ValueError):
-            continue
-    return False
-
 
 def plugin_refusal(client_ip, headers, own_port, key):
     """None, wenn die Anfrage vom Plugin auf diesem Rechner kommt. Browser schicken bei POST immer Origin."""

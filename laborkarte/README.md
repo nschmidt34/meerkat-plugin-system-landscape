@@ -234,7 +234,8 @@ r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
 **Web pages in the scene.** A web link opened from the 3D view is shown as a screen inside the scene. For that the
 service starts a headless Chrome or Edge of this computer (not a snap) with a profile of its own, loads the page in it,
 streams its picture to the map and passes clicks and keys back; it ends the browser again when no screen is open. The
-endpoints for this answer only requests from this computer. Pages opened this way are loaded without your sign-ins.
+endpoints for this answer only requests from this computer, on Linux only from a browser of the same user (**on Windows the
+service cannot check that**: another user of the computer can use them). Pages opened this way are loaded without your sign-ins.
 
 **Buttons on the map (with Meerkat).** If the System-Landscape-Plugin runs in Meerkat on this computer and its setting
 "Die Karte darf Aktionen ausführen" is on, the panel of a machine gets buttons: wake, shut down, restart, a shell, your
