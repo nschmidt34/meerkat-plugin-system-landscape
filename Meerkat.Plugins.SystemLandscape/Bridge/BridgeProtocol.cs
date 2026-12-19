@@ -36,6 +36,7 @@ internal sealed record BridgeCommand(
     BridgeChoice? Choice = null,
     int? I = null,
     BridgeRect? Rect = null,
-    bool Visible = false);
+    bool Visible = false,
+    bool Watch = false);
 
 internal sealed record BridgeReply(IReadOnlyList<BridgeCommand>? Commands, IReadOnlyDictionary<string, bool>? Online);

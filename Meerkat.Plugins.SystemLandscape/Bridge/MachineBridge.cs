@@ -296,7 +296,7 @@ internal sealed class MachineBridge
     {
         if (command.Rect is { } rect)
         {
-            _cinema.Place(new ScreenRect(rect.X, rect.Y, rect.W, rect.H, rect.Vw, rect.Vh), command.Visible);
+            _cinema.Place(new ScreenRect(rect.X, rect.Y, rect.W, rect.H, rect.Vw, rect.Vh), command.Visible, command.Watch);
         }
 
         return Task.FromResult<BridgeResult?>(null);

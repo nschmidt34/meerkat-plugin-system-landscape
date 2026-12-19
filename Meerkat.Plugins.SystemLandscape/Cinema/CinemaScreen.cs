@@ -66,7 +66,7 @@ internal sealed class CinemaScreen
     private StreamTicket? _pending;
     private Session? _session;
     private (string Title, string Text, DateTimeOffset At)? _failure;
-    private (ScreenRect Rect, bool Visible, DateTimeOffset At)? _place;
+    private (ScreenRect Rect, bool Visible, bool Watch, DateTimeOffset At)? _place;
     private uint _screen;
     private uint _focusBefore;
 
@@ -143,11 +143,13 @@ internal sealed class CinemaScreen
     }
 
     /// <summary>The page says where its screen is; it says so again at least every two seconds.</summary>
-    public void Place(ScreenRect rect, bool visible)
+    /// <param name="watch">The screen is not looked at head on, and the page draws the picture itself: the window stays
+    /// mapped beneath the page, so that its contents can still be read.</param>
+    public void Place(ScreenRect rect, bool visible, bool watch = false)
     {
         lock (_gate)
         {
-            _place = (rect, visible, _time.GetUtcNow());
+            _place = (rect, visible, watch, _time.GetUtcNow());
         }
     }
 
@@ -183,7 +185,8 @@ internal sealed class CinemaScreen
 
             var fits = mayEnter && Arrange(windows, pageHolder);
             var isShown = fits && _place!.Value.Visible && picture.State == PictureState.Inside;
-            Show(windows, pageHolder, isShown);
+            var isWatched = !isShown && fits && _place!.Value.Watch && picture.State == PictureState.Inside;
+            Show(windows, pageHolder, isShown, isWatched);
             picture.Tick();
             Keyboard(windows, pageHolder, picture, isShown && picture.State == PictureState.Inside);
             Watch(windows, session, picture, now);
@@ -361,10 +364,27 @@ internal sealed class CinemaScreen
     // What the window system cannot express is bounded; what reaches beyond the page is cut off by its holder.
     private static int Pixels(double value) => double.IsFinite(value) ? (int)Math.Round(Math.Clamp(value, -16000, 16000)) : 0;
 
-    private void Show(IWindowServer windows, uint pageHolder, bool isShown)
+    private void Show(IWindowServer windows, uint pageHolder, bool isShown, bool isWatched)
     {
         if (_screen == 0 || windows.Locate(_screen) is not { } screen)
         {
+            return;
+        }
+
+        if (isWatched)
+        {
+            // Beneath the page first, then on the screen: it is never seen on top of the map. A window that is
+            // covered keeps its contents only where somebody redirects it, which is what the reader of them does.
+            if (windows.ChildrenOf(pageHolder) is { Count: > 1 } under && under[0] != _screen)
+            {
+                windows.Lower(_screen);
+            }
+
+            if (!screen.IsMapped)
+            {
+                windows.Map(_screen);
+            }
+
             return;
         }
 

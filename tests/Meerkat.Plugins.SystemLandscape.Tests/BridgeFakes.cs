@@ -325,6 +325,12 @@ internal sealed class FakeXServer : IWindowServer
         _stack.Add(window);
     }
 
+    public void Lower(uint window)
+    {
+        _stack.Remove(window);
+        _stack.Insert(0, window);
+    }
+
     // The path from the screen down to the window that is pointed at.
     public uint PointerChild(uint window)
     {
