@@ -11,7 +11,7 @@ import { clamp, canvasTex } from './c3kit.js';
 import { Parts, hullMat, glowMat, meshOf } from './c3st.js';
 
 const V3 = THREE.Vector3;
-const SW = 72, SH = 40.5, CY = 170;                  // LCD 16:9 in Welteinheiten, Hoehe seiner Mitte: hoch ueber der Station, damit nichts dahinter steht
+const SW = 72, SH = 40.5, CY = 310;                  // LCD 16:9 in Welteinheiten, Hoehe seiner Mitte: so hoch, dass keine Station dahinter liegt
 const FOV = 40;                                      // Blickwinkel auf dem Kinoplatz
 const OUT = 305;                                     // Abstand des Schiffs von der Mitte der Station seines Rechners, nach aussen
 const H1 = [.50, .55, .63], H2 = [.25, .29, .37], H3 = [.075, .09, .13], H4 = [.135, .16, .22], SOLAR = [.025, .055, .17], SOLAR2 = [.10, .19, .42];
@@ -48,7 +48,7 @@ export function createKino(api) {
 
   /* ---------------------------------------------------------------- Bedienoberflaeche (liegt nie ueber der Leinwand) */
   const bar = document.createElement('div'); bar.id = 'c3kino-bar'; bar.hidden = true;
-  bar.innerHTML = '<button class="c3b" data-k="leave">Kinoplatz verlassen</button><span></span><button class="c3b" data-k="stop">Stream beenden</button>';
+  bar.innerHTML = '<button class="c3b" data-k="leave">Platz verlassen</button><span></span><button class="c3b" data-k="stop">Stream beenden</button>';
   const pick = document.createElement('div'); pick.id = 'c3kino-pick'; pick.hidden = true;
   c3.append(bar, pick);
   bar.addEventListener('click', e => {
@@ -61,7 +61,7 @@ export function createKino(api) {
   function renderPick() {
     if (pick.hidden) return;
     const s = window.LKB && LKB.state(), hosts = s ? LKB.streamHosts() : [];
-    const h = '<div class="kp-h"><b>Kino – Stream starten</b><button data-k="x" title="Schließen">✕</button></div>' + (!s ? '<p>Zum Streamen braucht es Meerkat mit dem Moonlight-Plugin.</p>'
+    const h = '<div class="kp-h"><b>Remote Desktop – Stream starten</b><button data-k="x" title="Schließen">✕</button></div>' + (!s ? '<p>Zum Streamen braucht es Meerkat mit dem Moonlight-Plugin.</p>'
       : !hosts.length ? '<p>Gerade bietet kein Rechner einen Stream an.</p>'
         : '<p>Von welchem Rechner?</p>' + hosts.map(q => `<button class="kp-host" data-k="host" data-node="${esc(q.node)}"><i class="dot ${q.online ? 'on' : 'off'}"></i><b>${esc(typeof nlabel === 'function' ? nlabel(q.node) : q.label)}</b><small>${q.online ? 'bereit' : 'ist aus'}</small></button>`).join(''));
     if (h !== pickHtml) { pickHtml = h; pick.innerHTML = h; }
@@ -265,7 +265,7 @@ export function createKino(api) {
     const bg = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * .7); bg.addColorStop(0, mode === 'failed' ? '#3a0f18' : '#14264a'); bg.addColorStop(1, '#03060d');
     g.fillStyle = bg; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.textBaseline = 'middle';
     const say = (s, y, px, col, bold = 600) => { g.font = `${bold} ${px}px system-ui,sans-serif`; g.fillStyle = col; wrap(g, s, W / 2, y, W - 160, px * 1.25); };
-    if (mode === 'none') { say('KINO', H * .44, 150, '#8aa6e0', 800); say('Bereit · Klick: Stream wählen', H * .68, 46, '#54678f', 500); }
+    if (mode === 'none') { say('REMOTE DESKTOP', H * .44, 104, '#8aa6e0', 800); say('Bereit · Klick: Stream wählen', H * .68, 46, '#54678f', 500); }
     else {
       if (title) say(title, H * .19, 76, '#ffc56b', 700);
       if (mode === 'failed') { say('Der Stream ist nicht gestartet', H * .42, 62, '#ff9aa8', 700); say(text || 'Kein Grund genannt.', H * .60, 38, '#e8c9cf', 400); }
@@ -278,10 +278,10 @@ export function createKino(api) {
 
   /* ---------------------------------------------------------------- Aufbau */
   const station = {
-    id: '#kino', kind: 'kino', name: 'Kino', R: 92, nodes: [], get cx() { return cx; }, get cz() { return cz; }, get hidden() { return !open; },
-    html: () => { const e = eff(); return `<i class="dot ${e === 'live' ? 'on' : e === 'starting' ? 'warn' : e === 'failed' ? 'down' : 'off'}"></i><span><b>Kino</b><small>${{ live: 'Stream läuft', starting: 'startet …', failed: 'nicht gestartet', none: 'bereit' }[e] || e}</small></span>`; },
+    id: '#kino', kind: 'kino', name: 'Remote Desktop', R: 92, nodes: [], get cx() { return cx; }, get cz() { return cz; }, get hidden() { return !open; },
+    html: () => { const e = eff(); return `<i class="dot ${e === 'live' ? 'on' : e === 'starting' ? 'warn' : e === 'failed' ? 'down' : 'off'}"></i><span><b>Remote Desktop</b><small>${{ live: 'Stream läuft', starting: 'startet …', failed: 'nicht gestartet', none: 'bereit' }[e] || e}</small></span>`; },
     anchor: out => out.set(cx, CY + SH / 2 + 38, cz),
-    view: cam => cam === 'rts' ? { tx: cx, ty: CY * .85, tz: cz, yaw: 0, pitch: .3, dist: 235 } : { x: cx, y: CY + 36, z: cz + 215, yaw: 0, pitch: -.18 },
+    view: cam => cam === 'rts' ? { tx: cx, ty: CY, tz: cz, yaw: 0, pitch: .04, dist: 235 } : { x: cx, y: CY + 6, z: cz + 235, yaw: 0, pitch: -.02 },
   };
   function relabel() { const h = station.html(); if (h !== labelKey) { labelKey = h; api.relabel(); } }
 
@@ -393,8 +393,8 @@ export function createKino(api) {
 
     const doors = [door(1), door(-1)]; ship.add(...doors);
 
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(20, 6.25), new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, map: canvasTex(512, 160, (c, w, h) => {
-      c.font = '800 128px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#ff9a2a'; c.shadowBlur = 24; c.fillStyle = '#ffc35c'; c.fillText('KINO', w / 2, h / 2 + 6); c.shadowBlur = 6; c.fillStyle = '#fff0cc'; c.fillText('KINO', w / 2, h / 2 + 6);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(46, 5.75), new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, map: canvasTex(1280, 160, (c, w, h) => {
+      c.font = '800 112px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#ff9a2a'; c.shadowBlur = 24; c.fillStyle = '#ffc35c'; c.fillText('REMOTE DESKTOP', w / 2, h / 2 + 6, w - 40); c.shadowBlur = 6; c.fillStyle = '#fff0cc'; c.fillText('REMOTE DESKTOP', w / 2, h / 2 + 6, w - 40);
     }) }));
     sign.position.set(-24, CY + 29, -7.8); ship.add(sign);
 
@@ -467,7 +467,7 @@ export function createKino(api) {
       const r = screenRect(), c = c3.getBoundingClientRect();
       const top = Math.round(Math.min(c.height - bar.offsetHeight - 6, r.y + r.h - c.top + Math.max(8, (c.bottom - r.y - r.h - bar.offsetHeight) / 2))) + 'px';
       if (bar.style.top !== top) bar.style.top = top;
-      const t = (info && info.title) ? 'Kino · ' + info.title : 'Kino', s = bar.querySelector('span'); if (s.textContent !== t && !/^Beenden/.test(s.textContent)) s.textContent = t;
+      const t = (info && info.title) ? 'Remote Desktop · ' + info.title : 'Remote Desktop', s = bar.querySelector('span'); if (s.textContent !== t && !/^Beenden/.test(s.textContent)) s.textContent = t;
     }
     const h = hold(); if (h && !wasHold) dirty = true; wasHold = h;
     report();
@@ -477,8 +477,8 @@ export function createKino(api) {
     if (!scene || !open) return;
     const x = cx * m.k + m.ox, y = (cz - 14) * m.k + m.oz, r = 70 * m.k;
     g2.save(); g2.fillStyle = '#f59e0b33'; g2.strokeStyle = '#f59e0bdd'; g2.lineWidth = 1.8; g2.beginPath(); g2.moveTo(x - r, y - r * .35); g2.lineTo(x + r * .5, y - r * .35); g2.lineTo(x + r, y); g2.lineTo(x + r * .5, y + r * .35); g2.lineTo(x - r, y + r * .35); g2.closePath(); g2.fill(); g2.stroke();
-    g2.font = '600 17px system-ui,sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; const w = g2.measureText('Kino').width, ty = Math.min(259, y + r * .7 + 11);
-    g2.fillStyle = 'rgba(8,13,24,.75)'; g2.fillRect(x - w / 2 - 4, ty - 10, w + 8, 20); g2.fillStyle = '#f59e0b'; g2.fillText('Kino', x, ty); g2.restore();
+    g2.font = '600 17px system-ui,sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; const w = g2.measureText('Remote Desktop').width, ty = Math.min(259, y + r * .7 + 11);
+    g2.fillStyle = 'rgba(8,13,24,.75)'; g2.fillRect(x - w / 2 - 4, ty - 10, w + 8, 20); g2.fillStyle = '#f59e0b'; g2.fillText('Remote Desktop', x, ty); g2.restore();
   }
 
   if (window.LKB) LKB.subscribe(onState);          // erst hier: der erste Aufruf kommt sofort und braucht alles oben
@@ -499,7 +499,7 @@ export function createKino(api) {
       for (const [x, y] of [[-108, CY - 36], [118, CY - 6], [-72, CY + 56], [86, CY + 24], [-30, CY + 46], [30, CY + 46]]) { _p.set(cx + x, y, cz).project(cam); if (_p.z > 1) return null; const sx = (_p.x + 1) / 2 * w, sy = (1 - _p.y) / 2 * h; b[0] = Math.min(b[0], sx); b[1] = Math.min(b[1], sy); b[2] = Math.max(b[2], sx); b[3] = Math.max(b[3], sy); }
       return b;
     },
-    tip: () => !pick.hidden ? '' : `<b>Kino</b><span class="st ${eff() === 'live' ? 'on' : ''}">${{ live: 'Stream läuft', starting: 'startet', failed: 'gescheitert' }[eff()] || 'bereit'}</span><p>Moonlight-Stream auf dem großen LCD des Kinoschiffs.</p><p class="act">Klick: ${eff() === 'none' ? 'Stream wählen' : 'Platz nehmen'}</p>`,
+    tip: () => !pick.hidden ? '' : `<b>Remote Desktop</b><span class="st ${eff() === 'live' ? 'on' : ''}">${{ live: 'Stream läuft', starting: 'startet', failed: 'gescheitert' }[eff()] || 'bereit'}</span><p>Moonlight-Stream auf dem großen LCD des Remote-Desktop-Schiffs.</p><p class="act">Klick: ${eff() === 'none' ? 'Stream wählen' : 'Platz nehmen'}</p>`,
     dbg: { get state() { return { cur, eff: eff(), seat, k, gate: ready() ? 1 : 0, shown, open, up, dock, away, host: hostId(), pos: [cx, cz], y: CY }; }, get rect() { return scene && screenRect(); } },
   };
 }
