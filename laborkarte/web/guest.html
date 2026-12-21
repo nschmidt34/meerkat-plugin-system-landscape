@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laborkarte – Einladung</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="guest.css">
+</head>
+<body>
+<main>
+  <div class="card">
+    <div class="brand"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="4.5" cy="6" r="1.8"/><circle cx="19.5" cy="6" r="1.8"/><circle cx="4.5" cy="18" r="1.8"/><circle cx="19.5" cy="18" r="1.8"/><path d="M9.8 10.4 5.9 7.2M14.2 10.4l3.9-3.2M9.8 13.6l-3.9 3.2M14.2 13.6l3.9 3.2"/></svg><b>Laborkarte</b></div>
+
+    <section id="s-form" hidden>
+      <h1>Du bist eingeladen</h1>
+      <p>Schau dich in einer 3D-Karte eines Heimlabors um und arbeite im Konferenzraum mit: zeichnen, schreiben, Bilder einfügen. An den Rechnern selbst kannst du nichts ändern.</p>
+      <form id="form">
+        <label for="name">Wie heißt du?</label>
+        <input id="name" type="text" maxlength="24" autocomplete="nickname" required placeholder="Dein Name">
+        <button type="submit" id="go">Anklopfen</button>
+      </form>
+      <p class="small">Die anderen im Raum sehen deinen Namen und wo du dich in der Szene gerade befindest.</p>
+    </section>
+
+    <section id="s-wait" hidden>
+      <div class="ring" aria-hidden="true"></div>
+      <h1>Du hast angeklopft</h1>
+      <p>Sobald der Gastgeber dich reinlässt, geht es von selbst los. Lass diese Seite einfach offen.</p>
+    </section>
+
+    <section id="s-msg" hidden>
+      <h1 id="m-title"></h1>
+      <p id="m-text"></p>
+      <button type="button" id="m-btn" hidden></button>
+    </section>
+
+    <p id="err" role="alert" hidden></p>
+    <noscript><p>Diese Seite braucht JavaScript.</p></noscript>
+  </div>
+</main>
+<script src="guest.js"></script>
+</body>
+</html>

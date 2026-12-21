@@ -8,6 +8,9 @@ const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 const HUE = { claude: '#ffb38a', shell: '#6ee7a8' };
 
 let T = null;                                                // die laufende Verfolgung
+let nr = Math.floor(Date.now() / 1000) % 1e9;                // laufende Nummer: eine neue Verfolgung erkennen Gaeste auch nach dem Neuladen
+/* was Gaeste einer Konferenz brauchen, um dieselbe Verfolgung zu zeigen (workspace.js meldet es weiter) */
+export const running = () => T && T.input ? { n: T.n, kind: T.input.kind, text: String(T.input.text).slice(0, 4000), session: T.input.session || null, t: T.input.t, slot: T.input.desk.slot, local: T.local || '', follow: !!T.input.follow } : null;
 
 export function hideTrail() {
   if (!T) return;
@@ -19,14 +22,14 @@ export function hideTrail() {
   document.body.classList.remove('lk-trace');
 }
 
-function setup(host, input) {
+function setup(host, input, who) {
   hideTrail();
   const hue = HUE[input.kind] || HUE.claude, t = { host, hue, stop: false, things: [], view: null, goal: null, anchor: null, packet: null, follow: input.follow, ring: null };
   t.panel = el('div'); t.panel.id = 'wstrail';
-  const head = el('div', 'h'), x = el('button', null, '✕'); head.append(el('b', null, input.follow ? 'Auftrag wird verfolgt' : 'Deine Eingabe in der Infrastruktur'), x);
+  const head = el('div', 'h'), x = el('button', null, '✕'); head.append(el('b', null, who ? who + ' verfolgt einen Auftrag' : input.follow ? 'Auftrag wird verfolgt' : 'Deine Eingabe in der Infrastruktur'), x);
   x.addEventListener('click', hideTrail);
   t.list = el('ol'); t.foot = el('div', 'f', '');
-  t.back = el('button', 'go', 'Zurück an den Arbeitsplatz');
+  t.back = el('button', 'go', who ? 'Mit in den Arbeitsplatz' : 'Zurück an den Arbeitsplatz');
   t.panel.append(head, el('p', 'ask', '„' + clip(input.text, 160) + '“'), t.list, t.foot, t.back);
   t.card = el('div'); t.card.id = 'wscard'; t.card.hidden = true;
   t.tag = el('div'); t.tag.id = 'wstag'; t.tag.hidden = true;
@@ -108,6 +111,10 @@ function step(t, text, what) {
   return li;
 }
 
+/* Gaeste einer Konferenz sehen die Verfolgung des Gastgebers mit (ui.guest ist dessen Name) */
+const mine = ui => ui.guest ? 'Rechner von ' + ui.guest : 'Dein Rechner';
+const waiting = ui => ui.guest ? 'läuft noch … Vielleicht wartet Claude auf eine Bestätigung.' : 'läuft noch … Wartet Claude auf eine Bestätigung? Dann zurück an den Arbeitsplatz.';
+
 /* ------------------------------------------------------------ Kommandozeile: was auf dem Bildschirm nach dem Befehl steht */
 const screenText = desk => (desk.rows || []).map(r => r.map(q => q[0]).join('').trimEnd());
 function output(desk, command) {
@@ -131,9 +138,9 @@ async function destination(input, ui) {
 async function shellFlight(t, input, ui) {
   const home = ui.local, desk = input.desk, { path, comp } = await destination(input, ui);
   if (t.stop) return;
-  const node = path.length ? path[path.length - 1] : home, name = node === home ? 'Dein Rechner' : ui.label(node);
-  step(t, 'Du tippst hier', input.text);
-  arrive(t, home, null, 'Dein Rechner', [{ k: 'cmd', t: input.text }]);
+  const node = path.length ? path[path.length - 1] : home, name = node === home ? mine(ui) : ui.label(node);
+  step(t, ui.guest ? ui.guest + ' tippt hier' : 'Du tippst hier', input.text);
+  arrive(t, home, null, mine(ui), [{ k: 'cmd', t: input.text }]);
   await sleep(1300); if (t.stop) return;
   if (node !== home) {
     step(t, 'Unterwegs zu ' + name, path.length > 1 ? 'über ' + path.slice(0, -1).map(ui.label).join(', ') : 'über das Netz');
@@ -158,15 +165,15 @@ async function shellFlight(t, input, ui) {
   step(t, name + ' hat geantwortet', clip(out.split('\n').pop(), 120));
   await sleep(4200); if (t.stop) return;
   if (node !== home) { await fly(t, node, home, 'Antwort', 2.2); if (t.stop) return; step(t, 'Die Antwort ist wieder da', ''); }
-  arrive(t, home, null, 'Antwort auf deinem Rechner', [{ k: 'out', t: out }]);
+  arrive(t, home, null, ui.guest ? 'Antwort bei ' + ui.guest : 'Antwort auf deinem Rechner', [{ k: 'out', t: out }]);
   await sleep(2500);
 }
 
 /* ------------------------------------------------------------ Claude: die Ereignisse seiner Sitzung, eines nach dem anderen */
 async function claudeFlight(t, input, ui) {
   const home = ui.local, CLAUDE = '#claude';
-  step(t, 'Du fragst Claude', input.text);
-  arrive(t, home, null, 'Dein Rechner', [{ k: 'say', t: '„' + clip(input.text, 220) + '“' }]);
+  step(t, ui.guest ? ui.guest + ' fragt Claude' : 'Du fragst Claude', input.text);
+  arrive(t, home, null, mine(ui), [{ k: 'say', t: '„' + clip(input.text, 220) + '“' }]);
   await sleep(1200); if (t.stop) return;
   await fly(t, home, CLAUDE, input.text, 2.4); if (t.stop) return;
   step(t, 'Claude denkt nach', 'in der Cloud von Anthropic');
@@ -181,7 +188,7 @@ async function claudeFlight(t, input, ui) {
     const work = events.filter(e => e.kind === 'tool' || e.kind === 'spawn' || e.kind === 'msg');
     if (shown < work.length) {
       const e = work[shown++], node = (e.targets || []).find(q => q !== 'anthropic' && ui.pos(q)) || home, comp = (e.comps || []).find(c => c.startsWith(node + '.'));
-      const name = node === home ? 'Dein Rechner' : ui.label(node), what = e.plain || 'arbeitet';
+      const name = node === home ? mine(ui) : ui.label(node), what = e.plain || 'arbeitet';
       if (here !== node) { await fly(t, here, node, what, 2.4); if (t.stop) return; here = node; }
       step(t, name + ': ' + what, e.text);
       arrive(t, node, comp, name, [{ k: 'say', t: e.text || what }, { k: 'cmd', t: clip(e.detail, 190) }, { k: 'dim', t: 'läuft …' }]);
@@ -189,7 +196,7 @@ async function claudeFlight(t, input, ui) {
       for (let i = 0; i < 240 && !t.stop && done.result === undefined && done.dur === undefined; i++) {
         await sleep(700);
         try { const r = await fetch('/api/job/' + encodeURIComponent('s:' + input.session)); if (r.ok) done = ((await r.json()).events || []).find(q => q.id === e.id) || done; } catch (x) { }
-        if (i === 40) t.foot.textContent = 'läuft noch … Wartet Claude auf eine Bestätigung? Dann zurück an den Arbeitsplatz.';
+        if (i === 40) t.foot.textContent = waiting(ui);
       }
       if (t.stop) return;
       card(t, name, [{ k: 'say', t: e.text || what }, { k: 'cmd', t: clip(e.detail, 190) }, { k: 'out', t: clip(done.result, 320) }]);
@@ -205,15 +212,16 @@ async function claudeFlight(t, input, ui) {
       await sleep(4500);
       return;
     }
-    t.foot.textContent = Date.now() - quiet > 30000 ? 'läuft noch … Wartet Claude auf eine Bestätigung? Dann zurück an den Arbeitsplatz.' : 'läuft …';
+    t.foot.textContent = Date.now() - quiet > 30000 ? waiting(ui) : 'läuft …';
     await sleep(800);
   }
 }
 
 /* ------------------------------------------------------------ Einstieg */
-/* ui: { local, label(node), pos(node), fetch(desk), route(text), home(desk), isOpen() } */
+/* ui: { local, label(node), pos(node), fetch(desk), route(text), home(desk), isOpen(), guest: Name des Gastgebers bei Gaesten } */
 export async function showTrail(host, input, ui) {
-  const t = setup(host, input);
+  const t = setup(host, input, ui.guest);
+  t.input = input; t.local = ui.local; t.n = ++nr;
   t.back.addEventListener('click', () => ui.home(input.desk));
   try {
     await (input.kind === 'shell' ? shellFlight : claudeFlight)(t, input, ui);
@@ -221,7 +229,7 @@ export async function showTrail(host, input, ui) {
   if (t.stop) return;
   t.foot.textContent = input.kind === 'shell' ? '✓ Die Antwort steht in der Kommandozeile.' : '✓ Fertig – die Rückmeldung steht in der Claude-Shell.';
   t.panel.classList.add('done');
-  if (input.follow) {                                        // von selbst zurueck, mit dem Ergebnis
+  if (input.follow && !ui.guest) {                           // von selbst zurueck, mit dem Ergebnis (Gaeste folgen dem Gastgeber)
     for (let i = 3; i > 0 && !t.stop; i--) { t.foot.textContent = `✓ Fertig. Zurück an den Arbeitsplatz in ${i} …`; await sleep(1000); }
     if (!t.stop && !ui.isOpen()) ui.home(input.desk);
   }

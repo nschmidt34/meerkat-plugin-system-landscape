@@ -60,6 +60,7 @@ class App:
         self.canvases = None                       # setzt serve(), sobald der Port feststeht
         self.bridge = None                         # ebenso
         self.shells = None                         # bleibt None, solange Shell und 3D-Arbeitsplatz ausgeschaltet sind
+        self.conf = None                           # Konferenz (lk/conf.py), None wenn ausgeschaltet
 
     def nodes_now(self):
         nodes = self.state.snapshot_nodes()
@@ -188,6 +189,8 @@ def make_handler(app):
                     return self._send(200, {"ok": True, "version": __version__, "uptime": int(time.time() - app.started)})
                 if path == "/api/stream":
                     return self._stream(extra)
+                if getattr(app, "conf", None) is not None and path.startswith("/api/conf/"):
+                    return app.conf.handle_get(self, path, SECURITY_HEADERS)
                 return self._static(path, extra)
             except (BrokenPipeError, ConnectionResetError):
                 return
@@ -199,6 +202,9 @@ def make_handler(app):
                 # Shell und 3D-Arbeitsplatz (lk/shell.py): nur wenn eingeschaltet, sonst gibt es den Pfad nicht (404 unten)
                 if getattr(app, "shells", None) is not None and path.startswith("/api/shell/"):
                     return app.shells.handle(self, path, SECURITY_HEADERS)
+                # Konferenz, Seite des Gastgebers (lk/conf.py); die Gaeste haben ihren eigenen Lauscher (lk/guest.py)
+                if getattr(app, "conf", None) is not None and path.startswith("/api/conf/"):
+                    return app.conf.handle(self, path, SECURITY_HEADERS)
                 if app.bridge is not None and path.startswith("/api/bridge/"):
                     return bridge.handle(self, app.bridge, path, SECURITY_HEADERS)
                 if path == "/api/canvas/stream":
@@ -294,6 +300,8 @@ def serve(app, bind, port):
     srv = Server((bind, port), make_handler(app))
     app.canvases = canvas.Canvases(app.cfg, srv.server_address[1])
     app.shells = make_shells(app, srv.server_address[1])
+    from . import conf                                # erst hier: lk/guest.py baut auf diesem Modul auf
+    app.conf = conf.make(app, srv.server_address[1])
     if app.cfg.get("bridge", True):
         try:
             app.bridge = bridge.Bridge(app.topo.nodes, lambda: {nid: n["state"] in ("on", "warn") for nid, n in app.state.snapshot_nodes().items()},
@@ -303,5 +311,7 @@ def serve(app, bind, port):
     try:
         srv.serve_forever()
     finally:
+        if app.conf:
+            app.conf.shutdown()
         if app.shells:
             app.shells.shutdown()

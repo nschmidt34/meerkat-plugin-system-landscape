@@ -741,7 +741,7 @@ export function createStation() {
 
   /* -------------------------------------------- Schilder, Kamera, Minimap */
   api.labelHtml = (s, esc) => {
-    if (s.kind === 'kino') return s.html();                    // das Kino (c3kino.js) bringt Schild und Blickpunkt selbst mit
+    if (s.html) return s.html();                    // Kino (c3kino.js) und Konferenzraum (c3konf.js) bringen Schild und Blickpunkt selbst mit
     let dot = 'on', sub = '';
     const jobs = Object.values(S.jobs || {});
     if (s.kind === 'claude') {
@@ -756,7 +756,7 @@ export function createStation() {
   };
   /* Stationsname steht ueber dem von der Kamera abgewandten Rand, damit er die Station nicht zudeckt */
   api.labelAnchor = (s, cam, out) => {
-    if (s.kind === 'kino') return s.anchor(out);
+    if (s.anchor) return s.anchor(out);
     const dx = s.cx - cam.x, dz = s.cz - cam.z, h = Math.hypot(dx, dz) || 1, f = s.R * { claude: .85, ring: 1, cluster: .98, post: .9 }[s.kind] / h;
     return out.set(s.cx + dx * f, { claude: 50, ring: -25, cluster: 8, post: 30 }[s.kind], s.cz + dz * f);
   };
@@ -771,7 +771,7 @@ export function createStation() {
     api.focus = best; return best;
   };
   api.viewOf = (s, cam) => {
-    if (s.kind === 'kino') return s.view(cam);
+    if (s.view) return s.view(cam);
     const d = s.R * { claude: 2.55, ring: 1.75, cluster: 1.9, post: 3.3 }[s.kind];
     return cam === 'rts' ? { tx: s.cx, ty: 0, tz: s.cz + s.R * .08, yaw: 0, pitch: .8, dist: d }
       : { x: s.cx, y: Math.sin(.6) * d, z: s.cz + Math.cos(.6) * d, yaw: 0, pitch: -.6 };

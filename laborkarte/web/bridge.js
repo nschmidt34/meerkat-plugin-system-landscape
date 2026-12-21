@@ -2,6 +2,7 @@
 /* Steuern ueber Meerkat (docs/BRIDGE.md): Knoepfe im Seitenpanel fuer das, was die Plugins gerade anbieten.
    Laeuft Meerkat nicht, ist hier nichts zu sehen - ausser "Shell oeffnen" in 3D, wenn die Shell in der Szene eingeschaltet ist. window.LKB ist auch die Schnittstelle fuer das Kino (c3kino.js). */
 (() => {
+  if (document.querySelector('meta[name=lk-guest]')) return;     // Gaeste einer Konferenz steuern nichts
   const L = window.LKB = {};
   const flows = {};                 // Knoten -> laufender Ablauf (ueberlebt das Neuzeichnen des Panels)
   const subs = new Set();
