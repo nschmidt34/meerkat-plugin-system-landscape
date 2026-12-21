@@ -222,11 +222,11 @@ export function createKino(api) {
   window.addEventListener('pagehide', () => hide());
 
   /* ---------------------------------------------------------------- Rechteck der Leinwand melden */
-  function send(rect, visible) { queued = [rect, visible]; pump(); }                // immer nur eine Meldung unterwegs, damit "verstecken" nie ueberholt wird
+  function send(rect, visible) { queued = [rect, visible, !visible && watching()]; pump(); }                // immer nur eine Meldung unterwegs, damit "verstecken" nie ueberholt wird
   function pump() {
     if (inflight || !queued || !window.LKB) return;
-    const [rect, visible] = queued; queued = null; inflight = true;
-    LKB.screen(rect, visible).finally(() => { inflight = false; pump(); });
+    const [rect, visible, watch] = queued; queued = null; inflight = true;
+    LKB.screen(rect, visible, watch).finally(() => { inflight = false; pump(); });
   }
   function hide() { if (!shown) return; shown = false; send(lastRect, false); }
   const _p = new V3();
@@ -245,7 +245,40 @@ export function createKino(api) {
     if (shown && key === sentKey && now - sentAt < 900) return;
     shown = true; sentKey = key; sentAt = now; lastRect = r; send(r, true);
   }
-  setInterval(() => { if (shown || seat) report(); }, 500);        // Lebenszeichen auch dann, wenn gerade keine Bilder kommen
+  setInterval(() => {                                               // Lebenszeichen auch dann, wenn gerade keine Bilder kommen
+    if (shown || seat) report();
+    else if (lastRect && watching()) send(lastRect, false);         // von der Seite betrachtet: das Fenster bleibt unter der Seite liegen
+  }, 500);
+
+  /* ---------------------------------------------------------------- Zusehen von der Seite */
+  /* Schaut die Kamera nicht frontal, liegt das Fenster von Moonlight unsichtbar unter der Seite; sein Bild kommt dann roh vom Kartendienst
+     und wird als Flaeche der Szene gezeichnet, aus jedem Winkel. */
+  const feed = document.createElement('canvas');
+  let feedAt = 0, feedSeq = 0, fetching = false, token = null;
+  const watching = () => !(seat && k === 1) && eff() === 'live' && open && api.active() && !document.hidden;
+  async function session() {
+    const r = await fetch('/api/canvas/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    token = r.ok ? (await r.json()).token || null : null;
+  }
+  async function grab() {
+    if (fetching || !watching() || !lastRect) return;
+    fetching = true;
+    try {
+      if (!token) await session();
+      const r = token && await fetch('/api/canvas/stream', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LK-Canvas': token }, body: '{}' });
+      if (r && r.status === 401) token = null;
+      if (r && r.status === 200) {
+        const buf = await r.arrayBuffer(), head = new DataView(buf), w = head.getUint32(0), h = head.getUint32(4);
+        if (w && h && buf.byteLength === 8 + w * h * 4) {
+          if (feed.width !== w || feed.height !== h) { feed.width = w; feed.height = h; }
+          feed.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf, 8), w, h), 0, 0);
+          feedAt = performance.now(); feedSeq++; drawScreen(feedAt); api.kick();
+        }
+      }
+    } catch (e) { }
+    fetching = false;
+  }
+  setInterval(grab, 66);                                             // bis 15 Bilder je Sekunde, nie mehr als eine Anfrage zugleich
 
   /* ---------------------------------------------------------------- Bild auf der Leinwand */
   function wrap(g, text, x, y, w, lh) {
@@ -257,11 +290,13 @@ export function createKino(api) {
     const e = eff(), title = (info && info.title) || '', text = (info && info.text) || '';
     /* 'black' nur, wenn Meerkat nichts zu sagen hat: sonst (unter Windows etwa: eigenes Fenster) steht der Grund auf der Leinwand */
     const mode = e !== 'live' ? e : !seat ? 'away' : !(k === 1 && ready()) ? 'soon' : text ? 'note' : 'black';
-    const dots = mode === 'starting' || mode === 'soon' ? Math.floor(now / 400) % 4 : 0;
-    const key = mode + '|' + dots + '|' + title + '|' + text;
+    const live = (mode === 'away' || mode === 'soon') && performance.now() - feedAt < 1500;          // ein frisches Bild des Streams
+    const dots = !live && (mode === 'starting' || mode === 'soon') ? Math.floor(now / 400) % 4 : 0;
+    const key = live ? 'feed|' + feedSeq : mode + '|' + dots + '|' + title + '|' + text;
     if (key === texKey) return; texKey = key; dirty = true;
     const t = scene.screen.material.map, g = t.image.getContext('2d'), W = t.image.width, H = t.image.height;
     if (mode === 'black') { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); t.needsUpdate = true; return; }
+    if (live) { g.drawImage(feed, 0, 0, W, H); t.needsUpdate = true; return; }
     const bg = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * .7); bg.addColorStop(0, mode === 'failed' ? '#3a0f18' : '#14264a'); bg.addColorStop(1, '#03060d');
     g.fillStyle = bg; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.textBaseline = 'middle';
     const say = (s, y, px, col, bold = 600) => { g.font = `${bold} ${px}px system-ui,sans-serif`; g.fillStyle = col; wrap(g, s, W / 2, y, W - 160, px * 1.25); };

@@ -1,4 +1,5 @@
 """HTTP-Server (nur Standardbibliothek): statische Oberflaeche, JSON-API, Live-Strom (SSE)."""
+import hashlib
 import json
 import mimetypes
 import os
@@ -14,9 +15,24 @@ from urllib.parse import urlparse, parse_qs, unquote
 from . import __version__
 from . import bridge
 from . import canvas
+from . import stream
 from .paths import bridge_key
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+def page_stamp(folder=WEB):
+    """Stand der Oberflaeche: offene Seiten laden neu, sobald sich eine ihrer Dateien geaendert hat (nicht erst bei neuer Versionsnummer)."""
+    h = hashlib.sha1()
+    for root, dirs, files in os.walk(folder):
+        dirs.sort()
+        for name in sorted(files):
+            fp = os.path.join(root, name)
+            h.update(os.path.relpath(fp, folder).encode() + b"\0")
+            with open(fp, "rb") as f:
+                h.update(f.read())
+    return __version__ + "+" + h.hexdigest()[:10]
+
+
+PAGE = page_stamp()
 LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
@@ -181,6 +197,8 @@ def make_handler(app):
             try:
                 if app.bridge is not None and path.startswith("/api/bridge/"):
                     return bridge.handle(self, app.bridge, path, SECURITY_HEADERS)
+                if path == "/api/canvas/stream":
+                    return stream.handle(self, app, SECURITY_HEADERS)
                 if app.canvases is None or not path.startswith("/api/canvas/"):
                     self.close_connection = True
                     return self._send(404, "nicht gefunden", "text/plain; charset=utf-8", {"Connection": "close"})
@@ -211,7 +229,7 @@ def make_handler(app):
             self.end_headers()
             q = app.bus.subscribe()
             try:
-                hello = {"type": "hello", "topology": app.topo.public(), "state": app.tick(), "recent": list(app.bus.recent)[-150:], "version": __version__}
+                hello = {"type": "hello", "topology": app.topo.public(), "state": app.tick(), "recent": list(app.bus.recent)[-150:], "version": PAGE}
                 self._sse(hello)
                 last = time.time()
                 while True:

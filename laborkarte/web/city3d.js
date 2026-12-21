@@ -7,7 +7,7 @@ import { BUILD, ICON_BUILD, newCtx, compBuild, updateComp } from './c3build.js';
 import { createFx, QUALITY, isWeakGpu } from './c3fx.js';
 import { SKY } from './c3kit.js';
 import { createVR } from './c3vr.js';
-import { makeWorker, makeCrystal, animateFigure, makeCar } from './c3actors.js';
+import { makeWorker, makeCrystal, animateFigure, makeCar, makeShuttle, animateShuttle } from './c3actors.js';
 import { buildGround, buildZone, buildRoad, buildExtras } from './c3world.js';
 import { createHolo } from './c3holo.js';
 import { createKino } from './c3kino.js';
@@ -57,8 +57,10 @@ function roadPts(u, v) {                                   // Strassenverlauf in
 function buildKey() { return (cfg.setting === 'station' ? '*' : '') + (S.simple ? 's' : 't') + JSON.stringify(S.topo.nodes.map(n => n.id)) + S.topo.nodes.reduce((a, n) => a + (n.components || []).length, 0); }
 function buildCity() {
   if (city) { root.remove(city.g); disposeTree(city.g); }
-  const T = S.topo, g = new THREE.Group(); root.add(g);
-  st = cfg.setting === 'station' ? createStation() : null; if (st) st.layout(T, S.simple);
+  const g = new THREE.Group(); root.add(g);
+  st = cfg.setting === 'station' ? createStation() : null;
+  const T = dropNodes(S.topo, n => n.kind === 'claude' || isModelApi(n));          // Stadt und Station zeigen Claude auf ihre eigene Art
+  if (st) st.layout(T, S.simple);
   city = { g, nodes: {}, comps: {}, figs: {}, roads: [], zones: [], pick: [], labels: [], bounds: [1e9, 1e9, -1e9, -1e9], figG: new THREE.Group(), fx: [], parts: [] };
   g.add(city.figG);
   built = buildKey();
@@ -99,10 +101,16 @@ function buildCity() {
         const r = Math.floor(i / cols), k = i % cols, inRow = Math.min(cols, comps.length - r * cols), cx = at ? at[i][0] : x + (k - (inRow - 1) / 2) * pitch, cz = at ? at[i][1] : z0 + r * pitch;
         const gc = new Col(GROUP_COLS[hash(c.group || c.sg || 'x') % GROUP_COLS.length]);
         const b = st ? st.compBuild(c, gc, o) : compBuild(c, gc); b.g.position.set(cx, .5, cz); g.add(b.g);
-        const pr = new THREE.Mesh(new THREE.BoxGeometry(4.6, b.top, 4.6), new THREE.MeshBasicMaterial({ visible: false })); pr.position.set(0, b.top / 2, 0); b.g.add(pr);
+        const pr = new THREE.Mesh(new THREE.BoxGeometry(b.flat ? 10 : 4.6, b.top, b.flat ? 6.2 : 4.6), new THREE.MeshBasicMaterial({ visible: false })); pr.position.set(0, b.top / 2, 0); b.g.add(pr);
         pr.userData.pick = { type: 'comp', id: c.id, node: n.id }; city.pick.push(pr);
         const co = { id: c.id, c, node: n.id, g: b.g, x: cx, z: cz, top: b.top, lamp: b.lamp, edge: b.edge, flash: 0, lbl: null, state: 'unknown' };
         co.lbl = makeLabel('comp', c.id, co); city.comps[c.id] = co; o.comps.push(co);
+        co.lbl.el.title = 'Inhalt zeigen';                              // auch das Schild selbst oeffnet die Inhaltsseite
+        co.lbl.el.addEventListener('pointerdown', e => e.stopPropagation());
+        co.lbl.el.addEventListener('wheel', e => { e.preventDefault(); renderer.domElement.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });    // das Mausrad zoomt auch ueber dem Schild
+        if (comps.length > 10) co.lbl.el.classList.add('c3wrap');       // lange Namen in zwei Zeilen
+        if (b.flat) co.lbl.el.classList.add('c3flat');                   // auf den Kacheln der Station dagegen immer in einer
+        co.lbl.el.addEventListener('click', e => { e.stopPropagation(); if (!locked) doSelect({ type: 'comp', id: c.id, node: n.id }); });
       });
       placed.push([x, z0 + (rows - 1) * pitch / 2, Math.max(cols * pitch / 2 + 2, 6)]);
       o.compDepth = rows * pitch;
@@ -113,21 +121,21 @@ function buildCity() {
   const done = new Set();
   T.edges.forEach(e => {
     if (e.type === 'run' || !city.nodes[e.a] || !city.nodes[e.b]) return;
-    const svc = (e.type || 'link') !== 'link', key = [e.a, e.b].sort().join('|');
+    const svc = !st && (e.type || 'link') !== 'link', key = [e.a, e.b].sort().join('|');
     if (svc) {
       const A = city.nodes[e.a], B = city.nodes[e.b], p0 = new V3(A.x, A.h * .8 + .5, A.z), p2 = new V3(B.x, B.h * .8 + .5, B.z), mid = p0.clone().add(p2).multiplyScalar(.5); mid.y += 14 + p0.distanceTo(p2) * .12;
-      const curve = new THREE.QuadraticBezierCurve3(p0, mid, p2), tube = st ? st.svcLine(curve) : new THREE.Mesh(new THREE.TubeGeometry(curve, 64, .09, 6, false), new THREE.MeshBasicMaterial({ color: 0x2a4a86, transparent: true, opacity: .9 }));
-      if (!st) g.add(tube); const rd = { e, key, svc: true, line: tube, curve, label: null };
+      const curve = new THREE.QuadraticBezierCurve3(p0, mid, p2), tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, .09, 6, false), new THREE.MeshBasicMaterial({ color: 0x2a4a86, transparent: true, opacity: .9 }));
+      g.add(tube); const rd = { e, key, svc: true, line: tube, curve, label: null };
       const txt = S.simple ? (e.plain || '') : (e.label || ''); if (txt) { rd.label = makeLabel('edge', key, { anchor: curve.getPoint(.5), text: txt }); }
       city.roads.push(rd); return;
     }
-    const pts = roadPts(e.a, e.b), segs = st ? st.buildRoad(e.a, e.b, key) : buildRoad(g, pts, { placed });
+    const pts = roadPts(e.a, e.b), segs = st ? st.buildRoad(e.a, e.b, key, e.drop ? 'drop' : (e.type || 'link') === 'link' ? 'link' : 'service') : buildRoad(g, pts, { placed });
     city.roads.push({ e, key, svc: false, mats: segs, pts, drop: !!e.drop });
     if (e.label && !done.has(key)) { done.add(key); const a = pts[Math.floor(pts.length / 2) - 1] || pts[0], b = pts[Math.floor(pts.length / 2)] || pts[0]; city.roads[city.roads.length - 1].label = makeLabel('edge', key, { anchor: new V3((a[0] + b[0]) / 2, 2.2, (a[1] + b[1]) / 2), text: S.simple ? (e.plain || '') : e.label }); }
   });
 
   city.world.push(st ? st.buildExtras(g, city) : buildExtras(g, city));
-  if (st) city.links = st.buildLinks(g, city);
+  if (st) st.buildLinks(city);
   if (st) { kino.build(g, city, st); st.stations.forEach(s => stationLabel(s)); stationLabel(kino.station); } else kino.unbuild();
   if (st) { city.batch = { ready: () => true, update() { scene.matrixWorldAutoUpdate = true; }, setLite() { } }; city.cull = { update() { }, setLite() { } }; }         // die Station ist schon beim Bauen zusammengefasst
   else {
@@ -141,7 +149,7 @@ function buildCity() {
   city.hoverRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.12, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .7, side: THREE.DoubleSide, depthWrite: false })); city.hoverRing.rotation.x = -Math.PI / 2; city.hoverRing.visible = false; g.add(city.hoverRing);
   city.selRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.2, 48), new THREE.MeshBasicMaterial({ color: 0x8ab4ff, transparent: true, opacity: .95, side: THREE.DoubleSide, depthWrite: false })); city.selRing.rotation.x = -Math.PI / 2; city.selRing.visible = false; g.add(city.selRing);
   city.selBeam = new THREE.Mesh(new THREE.CylinderGeometry(.25, .25, 60, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x8ab4ff, transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); city.selBeam.visible = false; g.add(city.selBeam);
-  applyState(); syncFigures(true); syncSelection();
+  applyState(); if (st) syncLanes(); syncFigures(true); syncSelection();
 }
 function distSeg(px, pz, a, b) { const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, t = clamp(((px - a[0]) * dx + (pz - a[1]) * dz) / l2, 0, 1); return Math.hypot(px - (a[0] + dx * t), pz - (a[1] + dz * t)); }
 
@@ -173,7 +181,7 @@ function labelHtml(l) {
     const word = S.simple && typeof statusWord === 'function' ? statusWord(n, s, busy) : STATE_TXT[s.state];
     return `<i class="dot ${s.state}"></i><b>${esc(nlabel(l.id))}</b><small>${esc(word)}</small>`;
   }
-  if (l.kind === 'comp') { const c = S.comp[l.id], st = l.o.state; return `<i class="dot ${st === 'up' ? 'on' : st === 'down' ? 'down' : 'unknown'}"></i><b>${esc(compName(c))}</b>`; }
+  if (l.kind === 'comp') { const c = S.comp[l.id], st = l.o.state; return `<i class="dot ${st === 'up' ? 'on' : st === 'down' ? 'down' : 'unknown'}"></i>${c.icon ? icon(c.icon, 15) : ''}<b>${esc(compName(c))}</b>`; }
   return '';
 }
 
@@ -213,6 +221,57 @@ function makeFigure(j) {
   const el = document.createElement('div'); el.className = 'c3l k-fig'; el.style.display = 'none'; $q('#c3lbl').appendChild(el);
   return { g, body, boss, mat, base, rig: fig.rig, proxy: pr, lbl: { el, kind: 'fig', anchor: new V3(), vis: false, html: '' }, pos: null, ph: Math.random() * 6 };
 }
+/* Raumstation: woher kommt ein Auftrag? Von Claude; ein Helfer eines Helfers von dort, wo sein Auftraggeber arbeitet. */
+function originOf(j) {
+  const p = j.kind === 'agent' && String(j.parent || '').startsWith('a:') && S.jobs[j.parent];
+  const t = p && (p.targets || []).filter(x => x !== S.home && city.nodes[x]);
+  return t && t.length ? t[t.length - 1] : '#claude';
+}
+function jobChain(j) {
+  const stops = workplaces(j).map(w => w.node).filter(n => city.nodes[n]);
+  return [originOf(j), ...stops].filter((n, i, a) => n !== a[i - 1]);
+}
+function startTravel(f, dest) {
+  const seen = (city.jobAt || {})[f.j.id], chain = jobChain(f.j), i = chain.indexOf(f.node);
+  const from = seen && seen !== f.node ? seen : i > 0 ? chain[i - 1] : originOf(f.j);
+  if (from === dest) return;
+  const pts = st.travel([from, dest]); if (pts.length < 2) return;
+  f.from = from;
+  const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]));
+  const len = cum[cum.length - 1];
+  const shuttle = !f.boss && !f.via;                                          // Helfer fahren gemuetlich im Shuttle
+  f.road = { pts, cum, d: 0, speed: len / (shuttle ? clamp(len / 32, 8, 18) : clamp(len / 70, 2.5, 9)) };
+  if (shuttle) board(f);
+  f.pos = [pts[0][0], pts[0][2]]; f.g.position.set(pts[0][0], pts[0][1], pts[0][2]);
+}
+function stepTravel(f, dt) {
+  const r = f.road; r.d += r.speed * dt;
+  let k = 1; while (k < r.cum.length - 1 && r.cum[k] < r.d) k++;
+  const q = clamp((r.d - r.cum[k - 1]) / (r.cum[k] - r.cum[k - 1] || 1), 0, 1), a = r.pts[k - 1], b = r.pts[k];
+  f.pos[0] = lerp(a[0], b[0], q); f.pos[1] = lerp(a[2], b[2], q); const head = Math.atan2(b[0] - a[0], b[2] - a[2]); f.g.rotation.y = f.ride ? f.g.rotation.y + Math.atan2(Math.sin(head - f.g.rotation.y), Math.cos(head - f.g.rotation.y)) * (1 - Math.exp(-dt * 5)) : head;
+  f.g.position.set(f.pos[0], lerp(a[1], b[1], q), f.pos[1]); f.moving = true;
+  if (r.d >= r.cum[r.cum.length - 1]) { f.road = null; alight(f); }
+}
+/* Einsteigen und Aussteigen: solange ein Helfer unterwegs ist, ersetzt das Shuttle seine kleine Figur, und sein Schild wird zur Datenkarte */
+function board(f) {
+  if (f.ride) return;
+  f.ride = makeShuttle(jcol(f.j)); f.ride.scale.setScalar(1.25); f.g.add(f.ride); f.body.visible = f.base.visible = false; figLabel(f);
+}
+function alight(f) {
+  if (!f.ride) return;
+  f.g.remove(f.ride); disposeTree(f.ride); f.ride = null; f.body.visible = f.base.visible = true; figLabel(f);
+}
+function figLabel(f) {
+  const j = f.j, l = f.lbl;
+  let html = `<i class="mk" style="--h:${jcol(j)}">${esc(j.mark || '?')}</i><span class="nm">${esc(jname(j))}${j.state === 'wait' ? ' Ⅱ' : ''}</span>`;
+  if (f.ride) {
+    const from = f.from === '#claude' || !S.N[f.from] ? 'Claude' : nlabel(f.from), doing = (S.simple ? j.doing : j.current) || j.task || '';
+    const facts = [senderText(j), j.tools ? `${j.tools} ${S.simple ? (j.tools === 1 ? 'Schritt' : 'Schritte') : j.tools === 1 ? 'Werkzeug' : 'Werkzeuge'}` : '', j.tok_out ? `${fmtTok(j.tok_out)} Tokens` : '', shortModel(j.model), j.started ? `seit ${fmtAge(Date.now() / 1000 - j.started)}` : ''].filter(Boolean).join(' · ');
+    html = `<span class="rn"><i class="mk" style="--h:${jcol(j)}">${esc(j.mark || '?')}</i>${esc(jname(j))}</span><span class="rr">${esc(from)} <em>→</em> <b>${esc(nlabel(f.node))}</b></span>${doing ? `<span class="rd">${esc(doing)}</span>` : ''}<small>${esc(facts)}</small>`;
+  }
+  l.ride = !!f.ride; l.el.classList.toggle('c3ride', l.ride); l.el.style.setProperty('--h', jcol(j));
+  if (html !== l.html) { l.html = html; l.el.innerHTML = html; }
+}
 function syncFigures(force) {
   if (!city) return;
   const want = {};
@@ -227,13 +286,16 @@ function syncFigures(force) {
       f.j = e.j; f.node = node; f.comp = ck; f.via = e.w.via;
       const p = (st ? city.nodes[node] && st.slotFor(f, city.nodes[node], ck && city.comps[ck], i, arr.length) : figSlot(node, ck, i, arr.length)) || [0, 0]; f.target = p;
       if (!f.pos || force) { const src = st ? st.dockXZ() : city.nodes[S.home] ? [city.nodes[S.home].x + 6, city.nodes[S.home].z + 8] : p; f.pos = f.isNew && !force ? src.slice() : p.slice(); f.g.position.set(f.pos[0], .5, f.pos[1]); }
+      if (force) { f.road = null; alight(f); }
+      else if (st && f.isNew && !isStill()) startTravel(f, f.station === st.stations[0] ? '#claude' : node);
       f.isNew = false;
     }));
   });
+  city.jobAt = {}; Object.values(S.jobs).filter(onDuty).forEach(j => { const w = workplaces(j); city.jobAt[j.id] = w[w.length - 1].node; });
   Object.keys(city.figs).forEach(k => { if (seen.has(k)) return; const f = city.figs[k]; city.figG.remove(f.g); disposeTree(f.g); city.pick.splice(city.pick.indexOf(f.proxy), 1); f.lbl.el.remove(); delete city.figs[k]; });
   Object.values(city.figs).forEach(f => {
     const j = f.j, wait = j.state === 'wait'; f.mat.emissiveIntensity = wait ? .15 : (f.boss ? 1.1 : .5); f.base.material.opacity = f.via ? .35 : .95;
-    const html = `<i class="mk" style="--h:${jcol(j)}">${esc(j.mark || '?')}</i><span class="nm">${esc(jname(j))}${j.state === 'wait' ? ' Ⅱ' : ''}</span>`; if (html !== f.lbl.html) { f.lbl.html = html; f.lbl.el.innerHTML = html; }
+    figLabel(f);
   });
 }
 
@@ -342,7 +404,7 @@ function pickAt(cx, cy, fromCenter) {
 function doSelect(p) {
   if (p && p.type === 'kino') { kino.click(); return; }
   internalPick = true;
-  if (p && p.type === 'claude') { const js = Object.values(S.jobs).filter(j => j.kind === 'session'), j = js.find(q => q.state === 'run') || js[0]; p = j ? { type: 'job', id: j.id } : { type: 'node', id: (S.home || 'nb') }; }
+  if (p && p.type === 'claude') { const js = Object.values(S.jobs).filter(j => j.kind === 'session'), j = js.find(q => q.state === 'run') || js[0]; p = j ? { type: 'job', id: j.id } : { type: 'node', id: S.home }; }
   try { if (!p) select(null); else if (p.type === 'node') select({ type: 'node', id: p.id }); else if (p.type === 'comp') select({ type: 'node', id: p.node, comp: p.id }); else if (p.type === 'job') select({ type: 'job', id: p.id }); } finally { internalPick = false; }
 }
 function bindInput() {
@@ -370,7 +432,7 @@ function bindInput() {
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('pointerleave', () => { mouse.inside = false; if (!locked) setHover(null); });
-  cv.addEventListener('pointerenter', () => mouse.inside = true);
+  cv.addEventListener('pointerenter', e => { mouse.inside = true; mouse.x = e.clientX; mouse.y = e.clientY; });
   cv.addEventListener('dblclick', e => { if (locked) return; const p = pickAt(e.clientX, e.clientY); if (p && p.type === 'kino') return; if (p) { doSelect(p); setTimeout(focusSelection, 0); } else overview(); });
   cv.addEventListener('wheel', e => {
     e.preventDefault(); const dy = clamp(e.deltaY, -240, 240);
@@ -411,7 +473,7 @@ function ensureDom() {
   d.innerHTML = `<canvas id="c3cv"></canvas><div id="c3lbl"></div>
   <div id="c3hud">
     <div class="c3bar">
-      <div class="seg" id="c3cam"><button data-c="rts" title="Strategie-Ansicht (V)">Strategie</button><button data-c="free" title="Freiflug wie Zuschauer in Counter-Strike (V)">Freiflug</button></div>
+      <div class="seg" id="c3cam"><button data-c="rts" title="Strategie-Ansicht (V)">Strategie</button><button data-c="free" title="Freiflug wie Zuschauer in Counter-Strike (V)">Freiflug <kbd>V</kbd></button></div>
       <div class="seg" id="c3scene" title="Setting: Wie soll die Laborkarte aussehen?"><button data-s="city" title="Setting: Stadt auf der Erde">Stadt</button><button data-s="station" title="Setting: Raumstation im Orbit">Raumstation</button></div>
       <button class="c3b" id="c3fs" title="Vollbild (Enter)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Vollbild</span></button>
       <button class="c3b" id="c3ov" title="Alles zeigen (F)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg><span>Überblick</span></button>
@@ -441,6 +503,7 @@ function ensureDom() {
     <div id="c3tip" hidden></div>
     <div id="c3spd" hidden></div>
     <div id="c3hint"></div>
+    <div id="c3freetag"><b>Freiflug</b><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fliegen</span><span>Maus umsehen</span><span><kbd>Leertaste</kbd> <kbd>C</kbd> hoch, runter</span><span><kbd>Umschalt</kbd> schnell</span><span><kbd>V</kbd> zurück</span></div>
     <div id="c3click" hidden>Klick ins Bild: Maus einfangen und losfliegen</div>
     <canvas id="c3map" width="480" height="270"></canvas>
   </div>`;
@@ -545,19 +608,22 @@ function updateLabels() {
   const compShow = new Set();                                                  // Bauteil-Schilder: nur die naechsten wenigen, dazu das Angezeigte/Ausgewaehlte
   if (cfg.labels) {
     const cand = Object.values(city.comps).filter(c => inView(c.node)).map(c => ({ c, d: cp.distanceTo(_v.set(c.x, 2, c.z)) })).filter(q => q.d < (cfg.cam === 'free' ? 46 : 52)).sort((a, b) => a.d - b.d).slice(0, 7);
-    cand.forEach(q => compShow.add(q.c.id)); if (hover && hover.type === 'comp') compShow.add(hover.id); if (S.sel && S.sel.comp) compShow.add(S.sel.comp);
+    cand.forEach(q => compShow.add(q.c.id));
+    Object.values(city.nodes).forEach(o => { if (o.comps.length > 6 && inView(o.comps[0].node) && cp.distanceTo(_v.set(o.x, 2, o.z)) < 175) o.comps.forEach(c => compShow.add(c.id)); });   // ein voll besetzter Server: alle Dienste beim Namen
+    if (hover && hover.type === 'comp') compShow.add(hover.id); if (S.sel && S.sel.comp) compShow.add(S.sel.comp);
   }
   city.labels.forEach(l => {
     let show = cfg.labels;
     if (l.kind === 'node') { const o = l.o; l.anchor.set(o.x, .5 + o.h + 3.2, o.z); show = show && (inView(l.id) || l.id === selId); if (st) { const dx = o.x - cp.x, dz = o.z - cp.z, f = Math.max(o.w, o.d) * .55 / (Math.hypot(dx, dz) || 1); l.anchor.x += dx * f; l.anchor.z += dz * f; }
       if (st) l.el.classList.toggle('c3hov', l.id === selId || !!(hover && hover.type === 'node' && hover.id === l.id)); }
-    else if (l.kind === 'comp') { const c = l.o; l.anchor.set(c.x, .5 + c.top + 1, c.z); show = show && compShow.has(l.id); }
+    else if (l.kind === 'comp') { const c = l.o; if (l.el.classList.contains('c3wrap')) { const a = c.g.rotation.y, f = l.el.classList.contains('c3flat') ? 4.7 : 1.7; l.anchor.set(c.x + Math.sin(a) * f, 1.2, c.z + Math.cos(a) * f); } else l.anchor.set(c.x, .5 + c.top + 1, c.z); show = show && compShow.has(l.id); }
     else if (l.kind === 'station') { const s = l.o; st.labelAnchor(s, cp, l.anchor); show = show && s !== near0 && !s.hidden && !(s.kind === 'kino' && cp.distanceTo(l.anchor) < 230); }
     else if (l.kind === 'edge') show = show && !st && cp.distanceTo(l.anchor) < 150 * far;
     place(l, show, W, H);
   });
   Object.values(city.figs).forEach(f => {
-    const l = f.lbl; l.anchor.set(f.g.position.x, .5 + (f.boss ? 4.7 : 4.3), f.g.position.z); const d = cp.distanceTo(l.anchor);
+    const l = f.lbl; l.anchor.set(f.g.position.x, f.ride ? f.g.position.y + 4.6 : .5 + (f.boss ? 4.7 : 4.3), f.g.position.z); const d = cp.distanceTo(l.anchor);
+    if (f.ride) { place(l, cfg.labels && d < 420, W, H); return; }                 // die Datenkarte eines Shuttles steht immer da
     const full = d < 45 || f.boss && d < 120 || (hover && hover.key === 'job:' + f.j.id) || (S.sel && S.sel.id === f.j.id); l.el.classList.toggle('c3full', !!full);
     place(l, cfg.labels && d < 230 * far && (!st || (near0 && f.station === near0) || (S.sel && S.sel.id === f.j.id)), W, H);
   });
@@ -571,7 +637,7 @@ function declutter(selId) {
     const r = e.getBoundingClientRect(); if (r.width > 4) taken.push([r.left - o.left, r.top - o.top, r.right - o.left, r.bottom - o.top]);
   }
   const kb = st && kino.box(); if (kb) taken.push(kb);
-  const rank = l => l.kind === 'station' ? 0 : l.kind === 'node' ? (l.id === selId ? 1 : hover && hover.type === 'node' && hover.id === l.id ? 2 : 3) : l.kind === 'comp' ? 5 : 4;
+  const rank = l => l.ride ? -1 : l.kind === 'station' ? 0 : l.kind === 'node' ? (l.id === selId ? 1 : hover && hover.type === 'node' && hover.id === l.id ? 2 : 3) : l.kind === 'comp' ? 5 : 4;
   const list = city.labels.concat(Object.values(city.figs).map(f => f.lbl)).filter(l => l.vis);
   const cp = camera.position, free = r => !taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
   list.forEach(l => { l.pri = rank(l) * 1e5 + (l.kind === 'station' ? 0 : cp.distanceTo(l.anchor)); });
@@ -580,8 +646,8 @@ function declutter(selId) {
     const key = l.html + l.el.className + (o.width < 700 ? '|s' : '');
     if (!l.w || l.wKey !== key) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; l.wKey = key; }
     const w = l.w * l.k, h = l.h * l.k, sx = l.kind === 'station' && w < o.width - 12 ? clamp(l.sx, w / 2 + 6, o.width - w / 2 - 6) : l.sx, x = sx - w / 2;
-    const tries = l.kind === 'station' ? [0, -h - 6, h + 6, -2 * h - 12, 2 * h + 12, -3 * h - 18, 3 * h + 18] : l.kind === 'node' ? [0, -h - 3, h + 3, -2 * h - 6] : [0];
-    if (l.dy && tries.includes(l.dy)) tries.unshift(l.dy);
+    const tries = l.kind === 'station' || l.ride ? [0, -h - 6, h + 6, -2 * h - 12, 2 * h + 12, -3 * h - 18, 3 * h + 18] : l.kind === 'node' ? [0, -h - 3, h + 3, -2 * h - 6] : l.kind === 'comp' ? [0, -h - 2, h + 2] : [0];
+    if (l.dy && tries.includes(l.dy) && !l.el.classList.contains('c3flat')) tries.unshift(l.dy);                  // Modulschilder auf Kacheln: zurueck in die Reihe, sobald Platz ist
     let ok = null;
     for (const dy of tries) {
       const r = [x - 2, l.sy - h + dy - 2, x + w + 2, l.sy + dy + 2];
@@ -599,15 +665,16 @@ const _rc = new THREE.Raycaster(), _dir = new V3();
 function occluded(l, ts) {                                  // Schild hinter einem naeheren Gebaeude/Bauteil verstecken (alle 150 ms neu geprueft)
   if (l.occAt && ts - l.occAt < 150) return l.occ; l.occAt = ts;
   _dir.copy(l.anchor).sub(camera.position); const dist = _dir.length(); _dir.normalize(); _rc.set(camera.position, _dir); _rc.far = dist - 2.5;
-  const own = l.kind === 'node' ? l.id : null, hit = _rc.intersectObjects(city.pick, false).find(h => { const p = h.object.userData.pick; return p.type !== 'claude' && !(p.type === 'node' && p.id === own); });
+  const own = l.kind === 'node' || l.kind === 'comp' ? l.id : null, hit = _rc.intersectObjects(city.pick, false).find(h => { const p = h.object.userData.pick;
+    return p.type !== 'claude' && !((p.type === 'node' || p.type === 'comp') && p.id === own) && !(l.kind === 'comp' && p.type === 'comp' && l.el.classList.contains('c3wrap')); });   // Schilder am vollen Server: die Nachbarmodule verdecken sie nicht
   return l.occ = !!hit;
 }
 function place(l, show, W, H) {
-  if (show && l.kind !== 'edge' && l.kind !== 'station' && occluded(l, performance.now())) show = false;
+  if (show && l.kind !== 'edge' && l.kind !== 'station' && !l.ride && occluded(l, performance.now())) show = false;
   if (show) { _v.copy(l.anchor).project(camera); show = _v.z < 1 && _v.z > -1 && Math.abs(_v.x) < 1.15 && Math.abs(_v.y) < 1.2; }
   if (!show) { if (l.vis) { l.el.style.display = 'none'; l.vis = false; } return; }
   if (!l.vis) { l.el.style.display = ''; l.vis = true; }
-  const d = camera.position.distanceTo(l.anchor), k = l.kind === 'node' ? clamp((st ? 340 : 95) / d, st ? .88 : .5, 1) : l.kind === 'fig' ? clamp(70 / d, .7, 1) : 1;
+  const d = camera.position.distanceTo(l.anchor), k = l.kind === 'node' ? clamp((st ? 340 : 95) / d, st ? .88 : .5, 1) : l.kind === 'fig' ? (l.ride ? clamp(150 / d, .55, 1) : clamp(70 / d, .7, 1)) : 1;
   l.sx = (_v.x + 1) / 2 * W; l.sy = (1 - _v.y) / 2 * H; l.k = k;
   l.el.style.transform = `translate(${l.sx.toFixed(1)}px,${l.sy.toFixed(1)}px) translate(-50%,-100%) scale(${k.toFixed(2)})`;
   l.el.style.transformOrigin = '50% 100%'; if (l.kind === 'node') l.el.classList.toggle('c3far', d > (st ? 430 : 210));
@@ -616,13 +683,17 @@ function place(l, show, W, H) {
 
 /* ================================================================== Datenfluss (Teilchen und Aufleuchten) */
 let glowSprite;
+/* der Weg von a nach b, so wie ihn die Teilchen nehmen: auf der Dienst-Leitung oder auf den Wegen */
+function route3d(a, b) {
+  const known = id => city.nodes[id] || (st && id === '#claude'); if (!known(a) || !known(b)) return null;
+  const e = S.topo.edges.find(q => (q.a === a && q.b === b) || (q.a === b && q.b === a)); let seg = null;
+  if (e && (e.type || 'link') !== 'link') { const rd = city.roads.find(r => r.svc && r.key === [e.a, e.b].sort().join('|')); seg = rd ? Array.from({ length: 21 }, (_, k) => rd.curve.getPoint(k / 20)).map(p => [p.x, p.y, p.z]) : null; if (seg && e.a !== a) seg.reverse(); }
+  return seg || (st ? st.roadPts3(a, b).map(p => [p[0], p[1] + 2.2, p[2]]) : roadPts(a, b).map(p => [p[0], .5 + 2.2, p[1]]));
+}
 function emit3d(ids, hex, opt = {}) {
   if (!city || ids.length < 2 || city.parts.length > 60) return;
-  const pts = [], known = id => city.nodes[id] || (st && id === '#claude'); let prev = ids[0];
-  for (let i = 1; i < ids.length; i++) { const a = ids[i - 1], b = ids[i]; if (!known(a) || !known(b)) { continue; } const e = S.topo.edges.find(q => (q.a === a && q.b === b) || (q.a === b && q.b === a)); let seg;
-    if (e && (e.type || 'link') !== 'link') { const rd = city.roads.find(r => r.svc && r.key === [e.a, e.b].sort().join('|')); seg = rd ? Array.from({ length: 21 }, (_, k) => rd.curve.getPoint(k / 20)).map(p => [p.x, p.y, p.z]) : null; if (seg && e.a !== a) seg.reverse(); }
-    if (!seg) { seg = st ? st.roadPts3(a, b).map(p => [p[0], p[1] + 2.2, p[2]]) : roadPts(a, b).map(p => [p[0], .5 + 2.2, p[1]]); }
-    if (!pts.length) pts.push(...seg); else pts.push(...seg.slice(1)); prev = b; }
+  const pts = []; let prev = ids[0];
+  for (let i = 1; i < ids.length; i++) { const b = ids[i], seg = route3d(ids[i - 1], b); if (!seg) continue; if (!pts.length) pts.push(...seg); else pts.push(...seg.slice(1)); prev = b; }
   if (pts.length < 2) return;
   const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
   const col = new Col(hex), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); sp.scale.setScalar((opt.r || 7) * .55); city.g.add(sp);
@@ -683,13 +754,20 @@ function ribbon(pts, w, mat) {
 }
 function syncLanes() {
   if (!city || !S.jobs) return;
+  if (st) {
+    const flows = Object.values(S.jobs).filter(onDuty).slice(0, 20).map(j => ({ id: j.id, hex: jcol(j), chain: jobChain(j) })).filter(f => f.chain.length > 1);
+    const sig = flows.map(f => f.id + ':' + f.chain.join('>')).sort().join('|');
+    if (city.laneSig === sig) return; city.laneSig = sig;
+    if (city.laneG) { city.g.remove(city.laneG); disposeTree(city.laneG); }
+    city.lanes = []; const lg = city.laneG = new THREE.Group(); city.g.add(lg);
+    city.laneRun = st.buildLanes(lg, flows, laneTex()); kick(); return;
+  }
   const away = j => (j.targets || []).some(t => t !== S.home && S.N[t]);
-  const run = Object.values(S.jobs).filter(j => j.state === 'run' && (away(j) || st && j.kind === 'agent')).slice(0, 14), sig = run.map(j => j.id + ':' + (j.targets || []).join(',')).join('|');
+  const run = Object.values(S.jobs).filter(j => j.state === 'run' && away(j)).slice(0, 14), sig = run.map(j => j.id + ':' + (j.targets || []).join(',')).join('|');
   city.laneLocal = run.some(j => !away(j));
   if (city.laneSig === sig) return; city.laneSig = sig;
   if (city.laneG) { city.g.remove(city.laneG); disposeTree(city.laneG); }
   city.lanes = []; const lg = city.laneG = new THREE.Group(); city.g.add(lg);
-  if (st) { city.laneRun = st.buildLanes(lg, run.map(j => ({ id: j.id, hex: jcol(j), targets: away(j) ? (j.targets || []).filter(t => S.N[t]) : [S.home], local: !away(j) })), laneTex()); return; }
   run.forEach((j, i) => {
     const ids = pathFor((j.targets || []).filter(t => t !== S.home && S.N[t])); if (ids.length < 2) return;
     let pts = []; for (let k = 1; k < ids.length; k++) { const seg = roadPts(ids[k - 1], ids[k]); pts = pts.concat(pts.length ? seg.slice(1) : seg); }
@@ -848,13 +926,14 @@ function frame(ts, xr) {
   PF && T('c_nodes', tn);
   Object.values(city.comps).forEach(c => { const pulse = c.state === 'down' ? .6 + .4 * Math.sin(clock * 6) : 1; c.lamp.material.emissiveIntensity = (c.state === 'idle' ? .5 : 2.4) * pulse; });
   Object.values(city.figs).forEach(f => {
-    const p = f.pos, tg = f.target; if (!p || !tg) return; if (still) { p[0] = tg[0]; p[1] = tg[1]; } const dx = tg[0] - p[0], dz = tg[1] - p[1], dd = Math.hypot(dx, dz);
+    const p = f.pos, tg = f.target; if (!p || !tg) return; if (f.road && !still) { stepTravel(f, dt); if (f.ride) { animateShuttle(f.ride, clock + f.ph); if ((f.cardAt || 0) + 1 < clock) { f.cardAt = clock; figLabel(f); } } return; } f.road = null; alight(f); if (still) { p[0] = tg[0]; p[1] = tg[1]; } const dx = tg[0] - p[0], dz = tg[1] - p[1], dd = Math.hypot(dx, dz);
     if (dd > .05) { const st = Math.min(dd, dt * (10 + dd * .7)); p[0] += dx / dd * st; p[1] += dz / dd * st; f.moving = true; f.g.rotation.y = Math.atan2(dx, dz); } else f.moving = false;
     const wait = f.j.state === 'wait', b = wait ? 0 : Math.abs(Math.sin(clock * (f.moving ? 9 : 3) + f.ph)) * (f.moving ? .5 : .22);
     f.g.position.set(p[0], .5 + (f.boss ? b : b * .35), p[1]); if (f.boss || st) f.body.rotation.y += adt * (f.boss ? 1.4 : wait ? 0 : .8); if (!st) animateFigure(f, clock, adt, f.moving, wait);
   });
   const sc = city.sel; if (sc) { const fg = sc.fig; if (fg) { sc.x = fg.g.position.x; sc.z = fg.g.position.z; city.selRing.position.set(sc.x, .7, sc.z); city.selBeam.position.x = sc.x; city.selBeam.position.z = sc.z; } city.selRing.material.opacity = .65 + .3 * Math.sin(clock * 4); city.selRing.rotation.z += adt; city.selBeam.material.opacity = .26 + .1 * Math.sin(clock * 3); }
   city.wusel.update(dt, ts);
+  if (!xr) kino.update(ts);
   drawn = xr || needDraw(ts); if (drawn) drawAt = ts;
   const tb = PF ? performance.now() : 0; if (drawn) { city.batch.update(); city.cull.update(); } PF && T('h_batch', tb);
   if (xr) { fx.update(dt, clock, true); renderer.render(scene, camera); return; }
@@ -909,7 +988,7 @@ function init() {
 function wrapGlobals() {
   if (wrapGlobals.done) return; wrapGlobals.done = true;
   const _select = select; select = sel => { _select(sel); if (active) { holo.onSelect(sel, internalPick); syncSelection(); if (!internalPick && !holo.clicking() && !(kino && kino.holdCam()) && sel && city && city.sel) setTimeout(focusSelection, 0); } };
-  const _onTick = onTick; onTick = t => { _onTick(t); if (active) { rebuildIfNeeded(); applyState(); syncFigures(); syncLanes(); syncSelection(); } };
+  const _onTick = onTick; onTick = t => { _onTick(t); if (active) { rebuildIfNeeded(); applyState(); syncLanes(); syncFigures(); syncSelection(); } };
   const _emit = emit; emit = (ids, h, o) => { _emit(ids, h, o); if (active) emit3d(ids, h, o); };
   const _onEvent = onEvent; onEvent = e => { _onEvent(e); if (e && e.type !== 'ping') kicks = Math.max(kicks, 3); if (active && st && e && e.type === 'evt') claudeTraffic(e); if (active && e && e.type === 'evt' && (e.kind === 'tool' || e.kind === 'spawn' || e.kind === 'msg') && !(e.targets || []).filter(t => S.N[t]).length) pulse3d(S.home, jcol(S.jobs[e.job] || {}) || '#8ab4ff'); };
   const _np = nodePanel; nodePanel = id => { const c = S.sel && S.sel.type === 'node' && S.sel.id === id && S.sel.comp && S.comp[S.sel.comp]; return (c ? compCard(c) : '') + _np(id); };
@@ -925,7 +1004,7 @@ function rebuildIfNeeded() {
   if (!city || key !== built) { document.querySelectorAll('#c3lbl .c3l').forEach(e => e.remove()); buildCity(); overviewOnce(); }
 }
 let didOverview = false;
-function overviewOnce() { if (didOverview) return; didOverview = true; overview(); Object.assign(rts, goal); rts.dist = goal.dist * 1.8; rts.yaw = goal.yaw - .9; rts.pitch = .45; placeCamera(0); }
+function overviewOnce() { if (didOverview || !city) return; didOverview = true; overview(); Object.assign(rts, goal); rts.dist = goal.dist * 1.8; rts.yaw = goal.yaw - .9; rts.pitch = .45; placeCamera(0); }
 
 export function enter() {
   if (active) return;
@@ -933,7 +1012,7 @@ export function enter() {
   wrapGlobals(); active = true; autoFrom = performance.now() + 15000; lastT = performance.now() / 1000; const c = $q('#c3'); c.hidden = false;
   const tk = $q('#ticker'); if (tk && tk.parentElement !== c) { c.appendChild(tk); }
   document.body.classList.add('v3d'); document.body.classList.toggle('v3d-fs', !!document.fullscreenElement);
-  resize(); rebuildIfNeeded(); syncHud(); showHint(); if (cfg.cam === 'free') lockMouse(); if (!raf) raf = requestAnimationFrame(frame); return true;
+  resize(); rebuildIfNeeded(); overviewOnce(); syncHud(); showHint(); if (cfg.cam === 'free') lockMouse(); if (!raf) raf = requestAnimationFrame(frame); return true;
 }
 export function leave() {
   if (!active) return; kino.leaveView(); active = false; if (document.pointerLockElement) document.exitPointerLock(); cancelAnimationFrame(raf); raf = 0;
@@ -943,6 +1022,17 @@ export function leave() {
 export const isActive = () => active;
 
 window.lk3d = null;
-export const dbg = { applyQuality, setSetting, flyToStation, get st() { return st; }, doSelect, focusSelection, GOV, get fx() { return fx; }, SKY, rts, goal, free, cfg, setCam, overview, focusOn, setHover, get city() { return city; }, get camera() { return camera; }, get renderer() { return renderer; }, get holo() { return holo; }, get kino() { return kino && kino.dbg; } };
+/* Die Verlaufsliste (unten rechts) weicht allem, was sich darueberschiebt: Inhaltsseite, Webseiten, Meldungen, Einstellungen */
+const FEED_OVER = '#panel:not(.closed),#c3holo .c3h,#alerts:not(.closed),#banner:not([hidden]),.banner3d,#c3set:not([hidden]),#c3kino-pick:not([hidden]),#c3kino-bar:not([hidden])';
+setInterval(() => {
+  const t = document.querySelector('body.v3d #c3 #ticker'); if (!t) return;
+  const a = t.getBoundingClientRect();
+  t.classList.toggle('c3-covered', a.width > 0 && [...document.querySelectorAll(FEED_OVER)].some(e => {
+    if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const b = e.getBoundingClientRect(); return b.width > 0 && b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
+  }));
+}, 200);
+
+export const dbg = { kick: () => kick(), applyQuality, setSetting, flyToStation, get st() { return st; }, doSelect, focusSelection, GOV, get fx() { return fx; }, SKY, rts, goal, free, cfg, setCam, overview, focusOn, setHover, get city() { return city; }, get camera() { return camera; }, get renderer() { return renderer; }, get holo() { return holo; }, get kino() { return kino && kino.dbg; }, pickAt, sync() { syncLanes(); syncFigures(); } };
 
 window.lk3d = dbg;

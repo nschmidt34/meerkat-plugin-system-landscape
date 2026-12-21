@@ -34,7 +34,7 @@
     if (!st) throw new Error('Meerkat antwortet nicht');
     return post('call', { op, ...body }, { 'X-LK-Token': st.token });
   };
-  L.screen = (rect, visible) => L.call('screen', { rect, visible }).catch(() => { });
+  L.screen = (rect, visible, watch) => L.call('screen', { rect, visible, watch }).catch(() => { });
   L.stop = () => L.call('stream-stop').then(r => { refresh(); return r; });
 
   /* Rechner, die gerade einen Stream anbieten: [{node, label, action, online}] */

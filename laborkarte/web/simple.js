@@ -46,8 +46,8 @@ function whoLine(j, id) {
 }
 
 function updNodeSimple(id) {
-  const n = S.N[id], s = S.nodes[id]; if (!s) return;
-  const el = $('#n-' + id), m = s.metrics || {}, d = s.detail || {}, f = figuresAt(id), busy = f.all.some(e => !e.via && e.j.state === 'run' && (id !== 'nb' || e.j.kind === 'agent'));
+  const n = S.N[id], s = S.nodes[id]; if (!s || n.kind === 'claude') return;
+  const el = $('#n-' + id), m = s.metrics || {}, d = s.detail || {}, f = figuresAt(id), busy = f.all.some(e => !e.via && e.j.state === 'run' && (id !== S.home || e.j.kind === 'agent'));
   el.classList.remove('st-on', 'st-warn', 'st-down', 'st-off', 'st-unknown'); el.classList.add('st-' + s.state); el.classList.toggle('busy', busy);
   let b = '';
   const p = d.printer;
@@ -111,14 +111,15 @@ function simpleJobPanel(techFn) {
   const live = S.jobs[j.id] || j, h0 = jcol(j), tg = (live.targets || []).filter(t => S.N[t]);
   const st = { run: 'arbeitet gerade', wait: 'wartet', done: 'ist fertig' }[live.state];
   let h = `<h2 style="color:color-mix(in srgb,${h0} 80%,#fff)">${markTag(j)} ${esc(jname(j))}</h2><div class="sub">${j.kind === 'session' ? esc(j.label || '') : 'Helfer, losgeschickt von ' + esc(senderName(live))}</div>`;
-  h += `<div class="s-big ${live.state === 'run' ? 'on' : live.state === 'wait' ? 'warn' : 'off'}"><b>${live.state === 'done' ? '✓' : live.state === 'wait' ? '…' : '◔'}</b><div><strong>${st}</strong><span>${esc(live.doing || '')}${tg.length ? ' auf ' + esc(tg.map(nlabel).join(' → ')) : ''}</span></div></div>`;
-  const task = (d && d.brief) || j.task; if (task) h += `<h3>${j.kind === 'session' ? 'Worum geht es?' : 'Aufgabe'}</h3><div class="brief">${esc(task)}</div>`;
+  const now = live.current && !/^(schreibt|neuer Auftrag)$/.test(live.current) ? live.current : '';
+  h += `<div class="s-big ${live.state === 'run' ? 'on' : live.state === 'wait' ? 'warn' : 'off'}"><b>${live.state === 'done' ? '✓' : live.state === 'wait' ? '…' : '◔'}</b><div><strong>${st}</strong><span>${esc(live.doing || '')}${tg.length ? ' auf ' + esc(tg.map(nlabel).join(' → ')) : ''}</span>${now ? `<span class="s-now">„${esc(now)}“</span>` : ''}</div></div>`;
+  const task = (d && d.brief) || j.task; if (task) h += `<h3>${j.kind === 'session' ? 'Worum geht es?' : 'Vorhaben'}</h3><div class="brief">${esc(task)}</div>`;
   if (j.kind === 'agent') h += `<h3>Wer hat ihn losgeschickt?</h3>${chainHtml(live)}`;
-  h += `<h3>Wo passiert das?</h3><div class="route"><span class="rtag" data-nid="nb" style="--tc:${ncolor('nb')}">${esc(nlabel('nb'))}</span>${tg.filter(t => t !== 'nb').map(t => `<span class="arr">→</span><span class="rtag" data-nid="${esc(t)}" style="--tc:${ncolor(t)}">${esc(nlabel(t))}</span>`).join('')}</div>`;
+  h += `<h3>Wo passiert das?</h3><div class="route"><span class="rtag" data-nid="${esc(S.home)}" style="--tc:${ncolor(S.home)}">${esc(nlabel(S.home))}</span>${tg.filter(t => t !== S.home).map(t => `<span class="arr">→</span><span class="rtag" data-nid="${esc(t)}" style="--tc:${ncolor(t)}">${esc(nlabel(t))}</span>`).join('')}</div>`;
   if ((live.comps || []).length) h += `<div class="s-note" style="margin-top:8px">Genauer: ${live.comps.filter(c => S.comp[c]).map(c => esc(S.comp[c].pl || S.comp[c].label)).join(', ')}</div>`;
   if (d && d.events) {
     const ev = d.events.filter(e => e.kind !== 'api' && e.plain).slice(-14).reverse();
-    h += `<h3>Was zuletzt geschah</h3><div class="tl">${ev.map(e => { const t = (e.targets || []).filter(x => x !== 'anthropic' && S.N[x]).map(x => nlabel(x)).join(' → '); return `<div class="ev ${e.err ? 'err' : ''}" style="--h:${h0}"><time>${hms(e.t).slice(0, 5)}</time><span class="ei">${e.err ? '✕' : '●'}</span><div class="et">${esc(e.plain)}${t ? ` <span class="tg">${esc(t)}</span>` : ''}${e.err ? ' – <b>hat nicht geklappt</b>' : ''}</div></div>`; }).join('')}</div>`;
+    h += `<h3>Was zuletzt geschah</h3><div class="tl">${ev.map(e => { const t = (e.targets || []).filter(x => x !== 'anthropic' && S.N[x]).map(x => nlabel(x)).join(' → '); return `<div class="ev ${e.err ? 'err' : ''}" style="--h:${h0}"><time>${hms(e.t).slice(0, 5)}</time><span class="ei">${e.err ? '✕' : '●'}</span><div class="et">${esc(e.plain)}${t ? ` <span class="tg">${esc(t)}</span>` : ''}${e.err ? ' – <b>hat nicht geklappt</b>' : ''}${e.kind === 'tool' && e.text ? `<span class="s-now">„${esc(e.text)}“</span>` : ''}</div></div>`; }).join('')}</div>`;
   }
   h += `<details class="tech" ${S.techOpen ? 'open' : ''}><summary>Technische Angaben</summary>${techFn()}</details>`;
   return h;
@@ -145,7 +146,7 @@ function applyMode() {
   S.topo.nodes.forEach(n => {
     const el = $('#n-' + n.id); if (!el) return;
     const t = $('.n-t', el), f = n.friendly;
-    if (t) t.innerHTML = S.simple && f ? `<b>${esc(f.name)}</b><small>${esc(n.id === 'nb' ? 'Hier arbeitest du – und Claude' : f.short || f.what)}</small>` : `<b>${esc(n.label)}</b><small>${esc((n.sub || '') + (n.id === 'nb' ? ' · Claude Code' : ''))}</small>`;
+    if (t) t.innerHTML = S.simple && f ? `<b>${esc(n.kind === 'claude' ? n.label : f.name)}</b><small>${esc(n.id === S.home ? 'Hier arbeitest du – und Claude' : f.short || f.what)}</small>` : `<b>${esc(n.label)}</b><small>${esc((n.sub || '') + (n.id === S.home ? ' · Claude Code' : ''))}</small>`;
   });
   $('#cl-sub').textContent = S.simple ? 'Aufträge & Helfer' : 'Sitzungen & Agenten';
   $('#ticker .tk-h b').textContent = S.simple ? 'Was gerade passiert' : 'Auftragsfluss';

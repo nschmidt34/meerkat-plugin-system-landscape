@@ -156,6 +156,7 @@ class Bridge:
                 raise BridgeError("Anfrage ungueltig", 400)
             command["rect"] = {k: canvas._num(rect.get(k, 0), -20000, 20000) for k in ("x", "y", "w", "h", "vw", "vh")}
             command["visible"] = bool(body.get("visible"))
+            command["watch"] = bool(body.get("watch"))
             return command
         if op == "stream-stop":
             return command

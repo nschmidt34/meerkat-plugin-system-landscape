@@ -71,7 +71,7 @@ Reply, held for up to one second while there is nothing to do:
 | `run` | `machine`, `action`, `choice` | `ok`, `message`, `details` |
 | `terminal` | `machine` | `ok`, `message` |
 | `menu` | `machine`, `i` | `ok`, `message` |
-| `screen` | `rect: {x, y, w, h, vw, vh}` (CSS pixels of the page), `visible` | none |
+| `screen` | `rect: {x, y, w, h, vw, vh}` (CSS pixels of the page), `visible`, `watch` | none |
 | `stream-stop` | | `ok`, `message` |
 
 The service passes on only actions and menu entries that the plugin offers at that moment. A command the plugin has not
@@ -79,6 +79,10 @@ fetched when the page gives up (60 seconds) is taken back.
 
 The `screen` of the request says what is on the cinema screen: `state` is `none`, `starting`, `live` or another word of
 the plugin, `title` the name of the stream, `text` a message for the page.
+
+`watch` is `true` with `visible: false` while the page looks at the running stream from the side: the window then stays
+out of sight and the page draws the picture itself. It asks its own service for it (`/api/canvas/stream`, the token of
+the canvases, only the same user on Linux), which reads the window of Moonlight from the X server.
 
 ## Page: `state` and `call`
 
@@ -89,8 +93,8 @@ the plugin, `title` the name of the stream, `text` a message for the page.
  "nodes": {"<node id>": {"machine": "…", "online": true, "actions": [], "terminal": true, "menu": []}}}
 ```
 
-`call` takes `{"op": …, "node": "<node id>", "action": …, "choice": {"id": …, "title": …}, "i": …}` (for `screen`: `rect`
-and `visible`) and answers with the result of the plugin, or `{"error": …}` with status 400 (bad request), 401 (old
+`call` takes `{"op": …, "node": "<node id>", "action": …, "choice": {"id": …, "title": …}, "i": …}` (for `screen`: `rect`,
+`visible` and `watch`) and answers with the result of the plugin, or `{"error": …}` with status 400 (bad request), 401 (old
 token), 403 (not allowed) or 409 (not offered, or Meerkat does not answer).
 
 ## The buttons and the cinema screen
@@ -98,4 +102,5 @@ token), 403 (not allowed) or 409 (not offered, or Meerkat does not answer).
 `web/bridge.js` adds the buttons to the panel of a machine and asks before anything that the plugin marks so. In the
 space station setting of the 3D view a stream has a screen of its own: a ship docks at the machine that streams (or
 stays at the node with `"cinema": true`), and the window of Moonlight is laid over its screen (Linux with X11; on Windows
-the picture stays in Moonlight's own window and the screen says so).
+the picture stays in Moonlight's own window and the screen says so). Seen from the side, the screen shows the picture of
+the stream as part of the scene (Linux with X11 or XWayland).

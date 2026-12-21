@@ -216,7 +216,7 @@ A larger example with two sites, a printer and a cloud server is in `config/topo
 ## Using the page
 
 `F` fit, `K` screen mode, `T` activity list, `Esc` clear selection. The mouse wheel zooms, dragging pans, card headers
-can be moved (remembered in the browser).
+can be moved (remembered in the browser). An open page reloads by itself after an update of the map.
 
 ## 3D view
 
@@ -231,6 +231,11 @@ flight* (`V`; the mouse is captured and turns the view, `WASD` flies, `Space`/`E
 animated, down to nothing. VR is in the code and has not been tried with a headset. The 3D code is vendored (three.js
 r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
 
+**Roads and agents in the space stations.** Connections run as roads with several lanes over the middle of each station; a
+node with the icon `router` stands in that middle. Every running job has a lane of its own, and a helper that sets out
+rides there in a shuttle with a card saying who it is, where it comes from, where it goes and what it is doing. The
+components of a machine carry a name label that opens their details.
+
 **Web pages in the scene.** A web link opened from the 3D view is shown as a screen inside the scene. For that the
 service starts a headless Chrome or Edge of this computer (not a snap) with a profile of its own, loads the page in it,
 streams its picture to the map and passes clicks and keys back; it ends the browser again when no screen is open. The
@@ -240,7 +245,8 @@ service cannot check that**: another user of the computer can use them). Pages o
 **Buttons on the map (with Meerkat).** If the System-Landscape-Plugin runs in Meerkat on this computer and its setting
 "Die Karte darf Aktionen ausführen" is on, the panel of a machine gets buttons: wake, shut down, restart, a shell, your
 menu entries and streams, as far as Meerkat and its plugins offer them for that machine. In the space station setting a
-stream is shown on the screen of a cinema ship. Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
+stream is shown on the screen of a cinema ship; seen from the side, the picture of the stream is part of the scene (Linux
+with X11 or XWayland). Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
 
 ## Topology file
 
@@ -363,6 +369,7 @@ topology uses all of them; keep them if you want to use the plugin:
 | node id `nb` | The computer running Claude Code (also the default of `home`) |
 | node id `vm` | The server that is always on |
 | node id `anthropic` | The Claude API; model requests flow there |
+| node id `internet` | With `anthropic` and a node of kind `claude`: the 2D map shows Claude Code and the API above it in a column of their own |
 | component id ending in `.borg` | The main backup, whose last run is shown |
 | group `sg: "Sicherungen"` | The backups group on a card |
 | groups `sg: "Dienste"` and `sg: "Bauteile"` | Ordinary services and hardware parts, not listed as groups on the card |

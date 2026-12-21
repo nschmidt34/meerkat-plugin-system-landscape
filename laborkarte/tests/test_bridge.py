@@ -166,7 +166,7 @@ class BridgeTest(unittest.TestCase):
             self.b.call({"op": "screen", "rect": {**RECT, "x": x}, "visible": True, "watch": True})
         commands = self.poll()["commands"]
         self.assertEqual([(c["rect"]["x"], c["visible"]) for c in commands], [(2, True)])
-        self.assertNotIn("watch", commands[0])
+        self.assertTrue(commands[0]["watch"])
 
     def test_the_queue_is_bounded(self):
         self.poll()
