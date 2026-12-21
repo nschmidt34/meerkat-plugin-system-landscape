@@ -444,12 +444,14 @@ function startForm(box) {
   box.append(warn, lab, go);
   if (startError) box.appendChild(el('p', 'konf-warn', startError));
 }
-/* das Kennzeichen sitzt in der Kopfleiste; im Arbeitsplatz und im Vollbild, wo es die nicht gibt, schwebt es oben in der Mitte */
+/* das Kennzeichen sitzt in der Kopfleiste; im Arbeitsplatz und im Vollbild, wo es die nicht gibt, schwebt es oben in der Mitte.
+   Auf dem Platz ohne Kopfleiste gehoert es in die obere Leiste des Raums (confboard.js): schwebend laege es dort ueber den Reitern. */
+let seatSlot = null;                                       // auf dem Platz: die Knopfgruppe oben rechts, davor setzt es sich
 function dockPill() {
-  const grow = document.querySelector('#bar .grow'), dock = !!grow && grow.parentElement.clientHeight > 0 && !(scene && scene.ws.isOpen());
-  if (dock) { if (pill.nextSibling !== grow) grow.before(pill); } else if (pill.parentElement !== document.body) document.body.appendChild(pill);
-  pill.classList.toggle('frei', !dock);
-  const bar = !dock && view3d() && !scene.ws.isOpen() && innerWidth >= 900 && document.querySelector('.c3bar'), top = bar ? bar.offsetTop + bar.offsetHeight + 6 + 'px' : '';
+  const grow = document.querySelector('#bar .grow'), dock = !!grow && grow.parentElement.clientHeight > 0 && !(scene && scene.ws.isOpen()), slot = dock ? null : seatSlot;
+  if (dock) { if (pill.nextSibling !== grow) grow.before(pill); } else if (slot) { if (pill.nextSibling !== slot) slot.before(pill); } else if (pill.parentElement !== document.body) document.body.appendChild(pill);
+  pill.classList.toggle('frei', !dock && !slot);
+  const bar = !dock && !slot && view3d() && !scene.ws.isOpen() && innerWidth >= 900 && document.querySelector('.c3bar'), top = bar ? bar.offsetTop + bar.offsetHeight + 6 + 'px' : '';
   if (pill.style.top !== top) pill.style.top = top;                  // im Vollbild steht oben die Knopfleiste der Szene
   document.body.classList.toggle('konf-leiste', !!top && st.active);
 }
@@ -459,8 +461,11 @@ function renderPill() {
   pill.hidden = !st.active || !!st.ended || (GUEST && !!scene && scene.ws.isOpen());
   if (pill.hidden) return;
   pill.classList.toggle('pause', st.paused); pill.classList.toggle('wartet', !GUEST && st.lobby.length > 0);
-  const text = GUEST ? (st.paused ? 'Übertragung pausiert' : guestWorkspace.hostName() === 'Gastgeber' ? 'Zu Gast' : `Zu Gast bei ${guestWorkspace.hostName()}`)
-    : [st.paused ? 'Konferenz pausiert' : watching || st.lobby.length ? 'Konferenz' : 'Konferenz läuft', guests.length ? `${guests.length} ${guests.length === 1 ? 'Gast' : 'Gäste'}` : 'noch niemand da', watching ? (watching === 1 ? '1 sieht zu' : watching + ' sehen zu') : '', st.lobby.length ? `${st.lobby.length} im Warteraum` : ''].filter(Boolean).join(' · ');
+  /* neben den Reitern des Raums ist wenig Platz: dort nur das Wichtigste, Wartende zuerst */
+  const n = guests.length, w = st.lobby.length, short = !!seatSlot && pill.nextSibling === seatSlot && (GUEST ? (st.paused ? 'Pause' : 'Zu Gast')
+    : w ? `${w} ${w === 1 ? 'wartet' : 'warten'}` : st.paused ? 'Pause' : watching ? (watching === 1 ? '1 sieht zu' : watching + ' sehen zu') : n ? `${n} ${n === 1 ? 'Gast' : 'Gäste'}` : 'niemand da');
+  const text = short || (GUEST ? (st.paused ? 'Übertragung pausiert' : guestWorkspace.hostName() === 'Gastgeber' ? 'Zu Gast' : `Zu Gast bei ${guestWorkspace.hostName()}`)
+    : [st.paused ? 'Konferenz pausiert' : watching || st.lobby.length ? 'Konferenz' : 'Konferenz läuft', guests.length ? `${guests.length} ${guests.length === 1 ? 'Gast' : 'Gäste'}` : 'noch niemand da', watching ? (watching === 1 ? '1 sieht zu' : watching + ' sehen zu') : '', st.lobby.length ? `${st.lobby.length} im Warteraum` : ''].filter(Boolean).join(' · '));
   if (pill.textContent !== text) pill.textContent = text;
 }
 function copy(field, button) {
@@ -537,9 +542,11 @@ const hud = createHud({ st, GUEST, el, btn, toast, person, sections, fill, admit
   kickNote: 'Die Verbindung wird sofort getrennt. Wieder rein kommt diese Person erst, wenn du einen neuen Link erzeugst.', openPanel: () => open(), refresh: () => { session(); refreshWindows(true); },
   knocking: () => lobbyBox && lobbyBox.isConnected ? lobbyShown : null, view3d, inWorkspace: () => !!scene && scene.ws.isOpen(), holoTyping: () => !!scene && scene.holoTyping() });
 export const board = createBoard({ st, prefs, room, act, upload, picture, frames, subscribe, emit, mayAct, others, person, poke, toast, stand, refreshWindows, chatView, peopleRow, hostName: () => guestWorkspace.hostName(), GUEST,
+  pillSlot: at => { seatSlot = at; renderPill(); },
   setForAll: v => { prefs.forAll = !!v; if (!GUEST) localStorage.setItem('lk.konf.forall', JSON.stringify(prefs.forAll)); emit(); } });
 document.body.append(panel, pill);
 pill.addEventListener('click', e => { e.stopPropagation(); sceneToggle(); });
+document.addEventListener('fullscreenchange', () => requestAnimationFrame(renderPill));      // mit der Kopfleiste kommt und geht sein Platz
 panel.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close(); });      // Tippen im Bedienfeld steuert nicht die Karte
 for (const ev of ['click', 'pointerdown', 'wheel', 'dblclick', 'contextmenu']) panel.addEventListener(ev, e => e.stopPropagation());
 subscribe(() => { render(); lobbyNotice(); });

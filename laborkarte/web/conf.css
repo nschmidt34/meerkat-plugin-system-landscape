@@ -51,7 +51,7 @@ body.v3d-fs #konf-panel { top: 52px; max-height: calc(100vh - 64px); }
 .konf-chat form input { flex: 1; }
 .konf-chat form button { padding: 6px 11px !important; }
 
-#konf-pill { flex: 0 1 auto; min-width: 46px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 6px 16px; line-height: 1.3; color: #e8eefc; border: 1px solid #f87171; border-radius: 999px; background: #3a0f18f2; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 0 22px #f8717155; }
+button#konf-pill { display: block; pointer-events: auto; flex: 0 1 auto; min-width: 46px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 6px 16px; line-height: 1.3; color: #e8eefc; border: 1px solid #f87171; border-radius: 999px; background: #3a0f18f2; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 0 22px #f8717155; }
 #konf-pill[hidden] { display: none; }
 body.lk-guest #konf-pill:not(.frei) { flex: none; max-width: 270px; }
 #konf-pill.frei { position: fixed; left: 50%; top: 11px; transform: translateX(-50%); z-index: 250; max-width: 60vw; }
@@ -64,7 +64,7 @@ body.lk-guest #konf-pill { border-color: #a78bfa; background: #1a1540f2; box-sha
 #konfbtn.live, #bKonf.live { border-color: #a78bfa; color: #fff; }
 #konfbtn.live::after, #bKonf.live::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #f87171; box-shadow: 0 0 8px #f87171; }
 #bKonf.live::after { position: absolute; top: 4px; right: 4px; }
-@media (max-width: 899px) { #konf-pill { font-size: 12.5px; padding: 4px 10px; } #konf-pill.frei { top: auto; bottom: 8px; max-width: 92vw; } }
+@media (max-width: 899px) { button#konf-pill { font-size: 12.5px; padding: 4px 10px; } #konf-pill.frei { top: auto; bottom: 8px; max-width: 92vw; } }
 @media (max-width: 560px) { #konf-pill:not(.frei) { flex: none; min-width: 0; font-size: 0; padding: 8px; } #konf-pill:not(.frei)::before { margin: 0; } .konf-side { bottom: 172px !important; max-height: 40% !important; } }
 
 #konf-toasts { position: fixed; left: 50%; top: 120px; transform: translateX(-50%); z-index: 420; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: 94vw; }

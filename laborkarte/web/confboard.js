@@ -590,6 +590,7 @@ export function createBoard(c) {
     seat(on) {
       if (seated === on) return;
       seated = on; root.hidden = !on;
+      c.pillSlot(on ? right : null);                              // das Kennzeichen zieht mit in die obere Leiste
       if (on) { following = true; own = { ...st.view }; asking = false; tabSig = ''; peopleSig = ''; c.refreshWindows(true); }
       else { closeEditor(); blurWeb(); selected = null; laser = null; cur = null; moving = null; }
       sync(); dirty();
