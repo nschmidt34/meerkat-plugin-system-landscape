@@ -270,8 +270,8 @@ class Server(ThreadingHTTPServer):
 
 
 def make_shells(app, port):
-    """Shell in der Szene ("shell") und 3D-Arbeitsplatz ("workspace") gibt es nur, wenn die Konfiguration sie ausdruecklich mit true
-    einschaltet. Sonst wird lk/shell.py nicht einmal geladen. Nur unter Linux und nie als root."""
+    """Shell in der Szene ("shell") und 3D-Arbeitsplatz ("workspace") gibt es nur, solange die Konfiguration true sagt (ab Werk, lk/main.py).
+    Sonst wird lk/shell.py nicht einmal geladen. Nur unter Linux und nie als root; vor dem ersten Terminal fragt die Karte nach."""
     scene, workspace = app.cfg.get("shell") is True, app.cfg.get("workspace") is True
     if not (scene or workspace):
         return None
@@ -285,7 +285,8 @@ def make_shells(app, port):
     from . import shell                        # braucht pty und termios, die es nicht ueberall gibt
     shells = shell.Shells(app.topo, app.cfg, port, scene, workspace)
     print(f"laborkarte: ACHTUNG, {what} {'sind' if scene and workspace else 'ist'} eingeschaltet: Wer die Karte auf diesem Rechner unter deinem "
-          f"Benutzer erreicht, kann Befehle mit deinen Rechten ausfuehren. Nur ueber http://127.0.0.1:{port}/", flush=True)
+          f"Benutzer erreicht, kann Befehle mit deinen Rechten ausfuehren. Nur ueber http://127.0.0.1:{port}/, vor dem ersten Terminal fragt die "
+          f"Karte nach. Abschalten: \"shell\": false, \"workspace\": false in config.json.", flush=True)
     return shells
 
 

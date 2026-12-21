@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DEFAULTS = {"port": 8790, "bind": "127.0.0.1", "claude_projects": "~/.claude/projects", "allowed_hosts": [],
             "ssh_agent": "", "sources": {}, "printer_status_file": "", "bridge": True,
-            "shell": False, "workspace": False}          # ab Werk aus: wer sie bedient, fuehrt Befehle mit den Rechten des Benutzers aus
+            "shell": True, "workspace": True}            # nur unter Linux; vor dem ersten Start fragt die Karte nach (lk/shell.py)
 
 
 def load_cfg(path):
@@ -39,6 +39,11 @@ def topology_path(explicit):
         return expand(explicit)
     own = user_topology()
     return own if os.path.exists(own) else os.path.join(HERE, "config", "topology.json")
+
+
+def consent_path(config):
+    """Die Zustimmung zur Sicherheitsabfrage der Shells liegt neben der Konfiguration."""
+    return os.path.join(os.path.dirname(os.path.abspath(expand(config))), "shell-consent")
 
 
 def ensure_key(path):
@@ -110,6 +115,7 @@ def main():
         topo = Topology(topology_path(a.topology or cfg.get("topology")))
     except (OSError, ValueError, KeyError) as e:
         sys.exit(f"laborkarte: Topologie kann nicht geladen werden: {type(e).__name__}: {e}")
+    cfg["_consent"] = consent_path(a.config)
     bus = Bus()
     state = State(topo, bus)
     claude = ClaudeWatcher(topo, bus, cfg)

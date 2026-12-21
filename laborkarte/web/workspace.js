@@ -1,9 +1,10 @@
-/* 3D-Arbeitsplatz (ab Werk aus: "workspace": true in config.json): ein Rundkreis aus Bildschirmen, in dem man steht. Oben Claude Code, unten die Kommandozeilen der Rechner.
+/* 3D-Arbeitsplatz (unter Linux an; "workspace": false in config.json schaltet ihn ab): ein Rundkreis aus Bildschirmen, in dem man steht. Oben Claude Code, unten die Kommandozeilen der Rechner.
    A/D (oder Pfeile) dreht, W/S wechselt die Reihe, Klick oder Enter bestaetigt. Beim Tippen gehen alle Tasten ins Fenster; Rechtsklick ist "zurueck".
    Dritte Reihe: Browser-Fenster (wsweb.js). Alles laeuft auf diesem Rechner; auf andere geht man in der Szene. Echte Sitzungen (lk/shell.py), nur ueber 127.0.0.1.
    Ohne Claude Code auf diesem Rechner fehlt die obere Reihe. Nach dem Aussteigen zeigt die Karte,
    was die letzte Eingabe ausgeloest hat (wstrace.js). */
 import * as web from './wsweb.js';
+import { ensure as consent } from './consent.js';
 import { showTrail, hideTrail } from './wstrace.js';
 const N = 6, ROWS = 3, STEP = 360 / N, PW = 1000, PH = 640, CW = 1600, CH = 960, RADIUS = 920, ROWGAP = 720;
 const HEAD = { 'Content-Type': 'application/json', 'X-LK-Page': '1' };
@@ -274,6 +275,11 @@ export async function enter(at) {
   if (open) return;
   info = await session() || info;
   if (!available()) return;
+  if (!info.consent) {                                         // beim ersten Betreten: die Sicherheitsabfrage
+    if (!await consent(host.dropKeys)) return;
+    info = await session() || info;
+    if (open || !info.consent) return;
+  }
   hideTrail(); build(); open = true;
   for (const s of info.places || []) { const d = desks[Math.floor(s.slot / N)] && desks[Math.floor(s.slot / N)][s.slot % N]; if (d && d.node && !d.id) adopt(d, s); }
   if (at) { row = at.row; turn = col = at.col; }

@@ -11,6 +11,7 @@ import { makeWorker, makeCrystal, animateFigure, makeCar, makeShuttle, animateSh
 import { buildGround, buildZone, buildRoad, buildExtras } from './c3world.js';
 import { createHolo } from './c3holo.js';
 import * as workspace from './workspace.js';
+import * as consent from './consent.js';
 import { createKino } from './c3kino.js';
 import { createBatcher, createCuller } from './c3batch.js';
 import { createWusel } from './c3wusel.js';
@@ -1019,7 +1020,7 @@ function init() {
     depth: () => cfg.cam === 'free' ? 18 : clamp(rts.dist * .4, 20, 120),
     settled: () => !(kino && kino.returning()) && (cfg.cam === 'free' ? !flight : Math.abs(rts.dist - goal.dist) < 3 && Math.abs(rts.tx - goal.tx) < 2 && Math.abs(rts.tz - goal.tz) < 2 && Math.abs(rts.ty - goal.ty) < 1 && Math.abs(rts.yaw - goal.yaw) < .03 && Math.abs(rts.pitch - goal.pitch) < .03),
     flying: () => cfg.cam === 'free' && !!flight,
-    deselect: () => doSelect(null), clearHover: () => setHover(null), dropKeys, kick: () => kick(), covered: () => workspace.isOpen(),
+    deselect: () => doSelect(null), clearHover: () => setHover(null), dropKeys, kick: () => kick(), covered: () => workspace.isOpen() || consent.isOpen(),
     relock: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); lockMouse(); clearTimeout(holo.rt); holo.rt = setTimeout(() => { if (active && cfg.cam === 'free' && !locked && !holo.focusing()) lockMouse(); }, 1300); } });      // direkt nach Esc sperrt der Browser das Einfangen kurz
   kino = createKino({ camera: () => camera, cfg, active: () => active && !!st, vr: () => !!(vr && vr.on), still: () => isStill(), kick, dropKeys, clearHover: () => setHover(null),
     flyTo: s => flyToStation(s), glide: s => { glide(s); holo.again(); }, relabel: () => applyState(),

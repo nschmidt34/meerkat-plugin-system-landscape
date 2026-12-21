@@ -1,4 +1,4 @@
-"""Terminal (lk/vt.py), Shell in der Szene und 3D-Arbeitsplatz (lk/shell.py): ab Werk aus, Zugang, echte Shells ueber HTTP."""
+"""Terminal (lk/vt.py), Shell in der Szene und 3D-Arbeitsplatz (lk/shell.py): Schalter, Sicherheitsabfrage, Zugang, echte Shells ueber HTTP."""
 import email.message
 import http.client
 import io
@@ -96,11 +96,14 @@ class App:
         self.bridge = self.canvases = self.shells = None
 
 
-class OffByDefaultTest(unittest.TestCase):
-    def test_defaults_are_off(self):
+class SwitchesTest(unittest.TestCase):
+    def test_on_from_the_start(self):
         for cfg in (main.DEFAULTS, main.load_cfg(os.path.join(ROOT, "config", "config.example.json"))):
-            self.assertIs(cfg["shell"], False)
-            self.assertIs(cfg["workspace"], False)
+            self.assertIs(cfg["shell"], True)
+            self.assertIs(cfg["workspace"], True)
+
+    def test_consent_lives_next_to_the_config(self):
+        self.assertEqual(main.consent_path("/x/y/config.json"), os.path.abspath("/x/y/shell-consent"))
 
     def test_only_true_switches_on(self):
         for cfg in ({}, {"shell": False, "workspace": False}, {"shell": "false"}, {"workspace": "true"}, {"shell": 1}, {"workspace": None}):
@@ -113,7 +116,7 @@ class OffByDefaultTest(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         port = srv.server_address[1]
-        for op in ("session", "open", "input", "screen", "close", "route"):
+        for op in ("session", "consent", "open", "input", "screen", "close", "route"):
             c = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
             c.request("POST", "/api/shell/" + op, "{}", {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}", "X-LK-Page": "1"})
             r = c.getresponse()
@@ -122,7 +125,7 @@ class OffByDefaultTest(unittest.TestCase):
 
     def test_off_does_not_even_load_the_module(self):
         code = ("import sys; sys.path.insert(0, sys.argv[1]); from lk import server, main\n"
-                "class A: cfg = dict(main.DEFAULTS)\n"
+                "class A: cfg = dict(main.DEFAULTS, shell=False, workspace=False)\n"
                 "assert server.make_shells(A(), 1) is None; print('lk.shell' in sys.modules)")
         out = subprocess.run([sys.executable, "-I", "-c", code, ROOT], capture_output=True, text=True, check=True).stdout
         self.assertEqual(out.strip(), "False")
@@ -233,13 +236,21 @@ class RefusalTest(unittest.TestCase):
 
 
 class Served(unittest.TestCase):
-    SCENE, WORKSPACE = True, False
+    SCENE, WORKSPACE, AGREED = True, False, True
+
+    def make(self, scene, workspace):
+        return shell.Shells(Topo(), {"_consent": self.consent_file}, self.port, scene, workspace)
 
     def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.consent_file = os.path.join(folder.name, "setup", "shell-consent")          # nie die echte Einrichtung anfassen
         self.app = App({})
         self.srv = server.Server(("127.0.0.1", 0), server.make_handler(self.app))
         self.port = self.srv.server_address[1]
-        self.app.shells = shell.Shells(Topo(), {}, self.port, self.SCENE, self.WORKSPACE)
+        self.app.shells = self.make(self.SCENE, self.WORKSPACE)
+        if self.AGREED:
+            self.app.shells.consent()
         self.app.shells.argv["here"] = ["/bin/sh", "-i"]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
@@ -271,6 +282,62 @@ class Served(unittest.TestCase):
         for w in words:
             self.assertIn(w, text)
         return seq
+
+
+@unittest.skipUnless(LINUX, "braucht Linux mit /proc")
+class ConsentTest(Served):
+    SCENE, WORKSPACE, AGREED = True, True, False
+    ASKS = (({"node": "here"}, "Szene"), ({"node": "here", "kind": "shell", "slot": 6}, "Kommandozeile"), ({"node": "here", "kind": "claude", "slot": 0}, "Claude"))
+
+    def assert_nothing_starts(self, token):
+        with mock.patch.object(shell, "Session") as started:
+            for body, what in self.ASKS:
+                self.assertEqual(self.post("open", body, token)[0], 428, what)
+        started.assert_not_called()
+        self.assertEqual(self.app.shells.open_sessions, {})
+
+    def test_nothing_starts_before_the_yes(self):
+        state = self.post("session")[1]
+        self.assertIs(state["consent"], False)
+        self.assert_nothing_starts(state["token"])
+        self.assertFalse(os.path.exists(self.consent_file))
+
+    def test_only_the_card_can_say_yes(self):
+        token = self.post("session")[1]["token"]
+        self.assertEqual(self.post("consent", {"accept": True})[0], 401)
+        self.assertEqual(self.post("consent", {"accept": True}, token, Origin="http://boese.example")[0], 403)
+        self.assertEqual(self.post("consent", {"accept": True}, token, X_LK_Page=None)[0], 403)
+        with mock.patch.object(shell, "same_user", return_value=False):
+            self.assertEqual(self.post("consent", {"accept": True}, token)[0], 403)
+        for body in ({}, {"accept": "true"}, {"accept": 1}, {"accept": False}):
+            self.assertEqual(self.post("consent", body, token)[0], 400, body)
+        self.assertFalse(os.path.exists(self.consent_file))
+
+    def test_the_yes_is_remembered_for_this_user_only(self):
+        token = self.post("session")[1]["token"]
+        self.assertEqual(self.post("consent", {"accept": True}, token), (200, {"ok": True}))
+        self.assertEqual(os.stat(self.consent_file).st_mode & 0o777, 0o600)
+        self.assertIs(self.post("session")[1]["consent"], True)
+        self.assertEqual(self.post("open", {"node": "here"}, token)[0], 200)
+        self.assertTrue(self.make(True, True).consented())                      # auch nach einem Neustart des Dienstes
+
+    def test_taken_back_or_damaged(self):
+        token = self.post("session")[1]["token"]
+        self.post("consent", {"accept": True}, token)
+        os.remove(self.consent_file)
+        self.assert_nothing_starts(token)
+        for content in (b"", b"nein", b"zugestimmt-0 alt", b"\xff\xfe"):
+            with open(self.consent_file, "wb") as f:
+                f.write(content)
+            self.assert_nothing_starts(token)
+
+    def test_a_yes_that_cannot_be_saved(self):
+        token = self.post("session")[1]["token"]
+        with mock.patch.object(shell.os, "replace", side_effect=PermissionError(13, "nicht erlaubt")):
+            code, data = self.post("consent", {"accept": True}, token)
+        self.assertEqual(code, 409)
+        self.assertIn("Zustimmung", data["error"])
+        self.assert_nothing_starts(token)
 
 
 @unittest.skipUnless(LINUX, "braucht Linux mit /proc")
@@ -360,7 +427,7 @@ class WorkspaceTest(Served):
 
     def test_without_claude_code(self):
         with mock.patch.object(shell, "claude_path", return_value=None):
-            self.app.shells = shell.Shells(Topo(), {}, self.port, False, True)
+            self.app.shells = self.make(False, True)
         state = self.post("session")[1]
         self.assertEqual((state["workspace"], state["claude"]), (True, False))
         code, data = self.post("open", {"node": "here", "kind": "claude", "slot": 0}, state["token"])
@@ -369,7 +436,7 @@ class WorkspaceTest(Served):
 
     def test_claude_gets_a_session_of_its_own(self):
         with mock.patch.object(shell, "claude_path", return_value="/bin/echo"):
-            self.app.shells = shell.Shells(Topo(), {}, self.port, False, True)
+            self.app.shells = self.make(False, True)
         token = self.post("session")[1]["token"]
         a = self.post("open", {"node": "egal", "kind": "claude", "slot": 0}, token)[1]
         self.assertEqual((a["node"], a["kind"]), ("here", "claude"))

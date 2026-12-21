@@ -72,3 +72,15 @@
 #wscard pre.out { color: #fff; border-left: 3px solid var(--hue, #6ee7a8); }
 #wstag { position: fixed; z-index: 116; max-width: 520px; padding: 7px 16px; border-radius: 999px; background: var(--hue, #6ee7a8); color: #06101f; font: 700 17px system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 0 26px var(--hue, #6ee7a8); }
 body.lk-trace #c3tip { display: none !important; }
+
+/* Sicherheitsabfrage vor dem ersten Terminal (consent.js) */
+#consent { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; background: rgba(3, 8, 20, .8); }
+#consent .card { width: min(580px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; padding: 20px 26px; border: 2px solid #ffb38a; border-radius: 16px; background: #0e1a34; color: #e8eefc; font: 15px/1.5 system-ui, sans-serif; box-shadow: 0 20px 70px rgba(0, 0, 0, .6); }
+#consent h2 { margin: 0 0 8px; font-size: 20px; color: #ffb38a; }
+#consent code { font-size: 13px; color: #cfe0ff; }
+#consent .err { color: #ff9d9d; }
+#consent .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+#consent button { padding: 9px 18px; border: 1px solid #35548f; border-radius: 10px; background: #16264a; color: #e8eefc; font: inherit; cursor: pointer; }
+#consent button.yes { border-color: #ffb38a; background: #5a2f1c; }
+#consent button:focus-visible { outline: 3px solid #7fb0ff; outline-offset: 2px; }
+#consent button:disabled { opacity: .5; cursor: default; }

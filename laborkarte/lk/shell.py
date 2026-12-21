@@ -1,5 +1,8 @@
-"""Shell in der Szene und 3D-Arbeitsplatz: je Fenster ein PTY, ausgegeben als Raster (lk/vt.py). Beides ist ab Werk AUS ("shell" bzw.
-"workspace" in config.json). Ist beides aus, wird dieses Modul nicht geladen und es gibt keinen Endpunkt unter /api/shell/.
+"""Shell in der Szene und 3D-Arbeitsplatz: je Fenster ein PTY, ausgegeben als Raster (lk/vt.py). Beides ist unter Linux ab Werk an ("shell" bzw.
+"workspace" in config.json). Sind beide false, wird dieses Modul nicht geladen und es gibt keinen Endpunkt unter /api/shell/.
+
+Gestartet wird nichts, bevor die Sicherheitsabfrage der Karte einmal bestaetigt wurde (web/consent.js, gemerkt in einer Datei nur fuer den
+Benutzer). Die Abfrage klaert auf, sie ist keine Sperre: ein Programm, das schon als derselbe Benutzer laeuft, kann sie selbst beantworten.
 
 Wer hier tippt, hat die Rechte des Benutzers, unter dem der Dienst laeuft. Deshalb bedient der Dienst nur
   eine Verbindung ueber Loopback, deren Gegenstelle demselben Benutzer gehoert (canvas.same_user, /proc/net),
@@ -37,6 +40,7 @@ WRITE_S = 5                 # so lange wartet eine Eingabe, wenn das Programm ni
 WS_COLS, WS_ROWS = 118, 34
 WS_SLOTS = 12
 WS_IDLE_S = 15 * 60
+CONSENT = "zugestimmt-1"    # erstes Wort der Datei; neue Zahl, wenn die Abfrage noch einmal gestellt werden muss
 
 
 def claude_path():
@@ -192,21 +196,45 @@ class Shells:
         self.lock = threading.Lock()
         self.ids = itertools.count(1)
         self.keeper = None
+        self.consent_file = cfg.get("_consent") or os.path.join(config_dir(), "shell-consent")
+
+    def consented(self):
+        """Bei jeder Anfrage neu gelesen: wer die Datei loescht, wird wieder gefragt."""
+        try:
+            with open(self.consent_file, encoding="utf-8") as f:
+                return f.read(100).split()[:1] == [CONSENT]
+        except (OSError, UnicodeError):
+            return False
+
+    def consent(self):
+        with self.lock:
+            os.makedirs(os.path.dirname(self.consent_file), mode=0o700, exist_ok=True)
+            new = self.consent_file + ".neu"
+            fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                os.fchmod(fd, 0o600)
+                f.write(f"{CONSENT} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            os.replace(new, self.consent_file)
+        return {"ok": True}
 
     def state(self):
         self._tidy()
         with self.lock:
             places = [dict(s.meta, id=sid, cols=s.cols, rows=s.rows) for sid, s in self.open_sessions.items() if "slot" in s.meta and s.alive]
-        return {"available": True, "token": self.token, "cols": COLS, "rows": ROWS,
+        return {"available": True, "token": self.token, "cols": COLS, "rows": ROWS, "consent": self.consented(),
                 "nodes": sorted(self.argv) if self.scene else [],
                 "workspace": self.workspace, "local": self.local if self.workspace else None,
                 "claude": bool(self.claude and self.local), "places": places}
 
     def open(self, node, kind=None, slot=None):
+        if slot is None and not self.scene:
+            raise ShellError("die Shell in der Szene ist ausgeschaltet", 403)
+        if slot is not None and not self.workspace:
+            raise ShellError("der 3D-Arbeitsplatz ist ausgeschaltet", 403)
+        if not self.consented():                        # vorher startet weder eine Shell noch Claude Code
+            raise ShellError("bitte zuerst die Sicherheitsabfrage bestätigen", 428)
         if slot is not None:
             return self._open_place(node, kind, slot)
-        if not self.scene:
-            raise ShellError("die Shell in der Szene ist ausgeschaltet", 403)
         argv = self.argv.get(node) if isinstance(node, str) else None
         if not argv:
             raise ShellError("für diesen Knoten gibt es keine Shell", 400)
@@ -227,8 +255,6 @@ class Shells:
 
     def _open_place(self, node, kind, slot):
         """Ein Platz im 3D-Arbeitsplatz: Claude Code oder eine Kommandozeile, beides auf diesem Rechner. Gewaehlt wird nie ein Befehl."""
-        if not self.workspace:
-            raise ShellError("der 3D-Arbeitsplatz ist ausgeschaltet", 403)
         if type(slot) is not int or not 0 <= slot < WS_SLOTS or kind not in ("claude", "shell"):
             raise ShellError("Anfrage ungueltig", 400)
         if not self.local:
@@ -367,6 +393,13 @@ def handle(shells, h, path, headers_out):
     try:
         if op == "session":
             return send(200, shells.state())
+        if op == "consent":
+            if d.get("accept") is not True:
+                return send(400, {"error": "Anfrage ungueltig"})
+            try:
+                return send(200, shells.consent())
+            except OSError as e:
+                return send(409, {"error": f"die Zustimmung ließ sich nicht speichern ({e.strerror or e})"})
         if op == "open":
             return send(200, shells.open(d.get("node"), d.get("kind"), d.get("slot")))
         if op == "route" and shells.workspace:

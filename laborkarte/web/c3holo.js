@@ -2,8 +2,9 @@
    Die Inhaltsseite bleibt dabei lesbar: in der Strategie wird sie ins Bild zurueckgeholt, wenn sie ueber den Rand ragen wuerde.
    Freiflug: bedient wird mit dem Fadenkreuz; Strategie und Fokus: mit dem Mauszeiger. Rechtsklick ist immer "zurueck", eine Stufe pro Klick:
    Tippen beenden, Fokus verlassen, sonst Leinwand schliessen. Webseiten laufen in einem kopflosen Browser beim Dienst (/api/canvas/, nur auf diesem Rechner).
-   Shells (nur wenn eingeschaltet: "shell": true in config.json) sind Leinwaende derselben Art, siehe lk/shell.py. */
+   Shells (unter Linux an, "shell": false in config.json schaltet sie ab) sind Leinwaende derselben Art, siehe lk/shell.py. */
 import * as THREE from './vendor/three.module.min.js';
+import { ensure as consent } from './consent.js';
 
 const PW = 564, PH = 720, BAR = 50, VW = 1024, VH = 640, MAXWEB = 4;
 const CLICKABLE = 'a,button,summary,label,[data-jid],[data-nid],[data-ev],[data-detail],.tog';
@@ -196,6 +197,7 @@ export function createHolo(api) {
     const r = await fetch('/api/shell/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LK-Page': '1', 'X-LK-Shell': shells.token }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
     if (r.status === 401 && retry) { await shellSession(); return shellCall(op, body, false); }      // der Dienst wurde neu gestartet: neuer Schluessel, derselbe Aufruf noch einmal
+    if (r.status === 428) shells.consent = false;              // die Zustimmung wurde zurueckgenommen: naechstes Mal wieder fragen
     if (!r.ok) throw new Error(d.error || r.status);
     return d;
   }
@@ -233,8 +235,13 @@ export function createHolo(api) {
   }
   const hasShell = node => live() && !!shells && shells.nodes.includes(node);
   async function openShell(node, label) {
-    const old = webs.find(q => q.term && q.node === node);
-    if (old) { old.order = ++serial; startTyping(old); return; }
+    const running = () => { const old = webs.find(q => q.term && q.node === node); if (old) { old.order = ++serial; startTyping(old); } return !!old; };
+    if (running()) return;
+    if (!shells || !shells.consent) {                          // beim ersten Mal die Sicherheitsabfrage, vorher startet der Dienst nichts
+      if (!await consent(() => { typing = null; api.dropKeys(); })) return;
+      await shellSession();
+      if (running()) return;
+    }
     while (webs.length >= MAXWEB) closeWeb(webs[0]);
     const el = document.createElement('div'); el.className = 'c3h c3web c3term';
     el.innerHTML = `<div class="wb"><span class="u"></span><em>Tippen · Rechtsklick beendet</em><button data-a="focus" title="Groß zeigen">${I.focus}</button><button data-a="close" title="Shell beenden">${I.close}</button></div><canvas width="${VW}" height="${VH}"></canvas><div class="msg">Verbindung wird aufgebaut …</div>`;

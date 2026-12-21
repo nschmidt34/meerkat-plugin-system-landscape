@@ -248,21 +248,34 @@ menu entries and streams, as far as Meerkat and its plugins offer them for that 
 stream is shown on the screen of a cinema ship; seen from the side, the picture of the stream is part of the scene (Linux
 with X11 or XWayland). Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
 
-## Shell in the scene and 3D workspace (off by default)
+## Shell in the scene and 3D workspace
 
-> **Read this before you switch them on.** Both give the web page real terminals: whoever operates the map then runs any
-> command **with all your rights**, on this computer and over your SSH keys on the machines of your topology.
+> **What they are.** Both give the web page real terminals: whoever operates the map then runs any command
+> **with all your rights**, on this computer and over your SSH keys on the machines of your topology.
 
-Both are off until you switch them on yourself, each with its own key in `config.json` (`~/.config/laborkarte/`), and
-then restart the service (`systemctl --user restart laborkarte`):
+On Linux both are there from the start. The first time you enter the workspace or click "Shell öffnen", the map shows a
+warning and asks; **until you confirm, the service starts no shell and no Claude Code**. The answer is kept in the file
+`shell-consent` next to your `config.json`, readable only by you. To take it back, delete that file (open shells keep
+running until you restart the service). To switch the two off, each has its own key in `config.json`
+(`~/.config/laborkarte/`); restart the service afterwards (`systemctl --user restart laborkarte`):
 
 ```json
-{"shell": true, "workspace": true}
+{"shell": false, "workspace": false}
 ```
 
-Only the JSON value `true` switches on. While both are off the service does not load the code for it and has no endpoint
-under `/api/shell/`. The service says in its log at every start that they are on. Open the map as
-`http://127.0.0.1:8790/`: under any other name, `localhost` included, the two are not offered.
+While both are `false` the service does not load the code for them and has no endpoint under `/api/shell/`. The service
+says in its log at every start when they are on. Open the map as `http://127.0.0.1:8790/`: under any other name,
+`localhost` included, the two are not offered. They are Linux only and never run as root.
+
+**What the question does not do.** It is there so that nobody opens a terminal without knowing what that means. It is not
+a lock: every program that already runs as your user can use the shells and answer the question itself, **also if you
+have never opened a shell or the workspace yourself**. That includes
+sandboxed programs with access to the local network (Flatpak, Snap, a container in the host network): through the
+Laborkarte they would get out of their sandbox. The service does not try to turn these away, because it cannot do so
+reliably: seen from outside, a sandboxed browser (Firefox on Ubuntu is a Snap) looks like any other sandboxed program,
+and a list of accepted browsers would lock out some and be easy to get around. A container with a network of its own
+(the Docker default) does not reach the shells, because they only answer over loopback. If you run programs you do not
+trust with your account, set both to `false`.
 
 * **`shell`: a terminal in the city.** In the 3D view the panel of a machine gets "Shell öffnen", which puts a terminal as
   a screen into the scene: a shell on this computer for the node with a `local` probe, `ssh` for a node with an `ssh` probe
@@ -327,8 +340,8 @@ checks show no state there.
 
 `config.json` in the folder of your setup (`~/.config/laborkarte/` on Linux, `%APPDATA%\laborkarte\` on Windows), all keys optional (see `config/config.example.json`): `port`, `bind`, `topology`,
 `claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`, `bridge` (default `true`;
-`false` removes the [bridge](docs/BRIDGE.md)), `shell` and `workspace` (default `false`, see
-[Shell in the scene and 3D workspace](#shell-in-the-scene-and-3d-workspace-off-by-default)).
+`false` removes the [bridge](docs/BRIDGE.md)), `shell` and `workspace` (default `true`, Linux only, see
+[Shell in the scene and 3D workspace](#shell-in-the-scene-and-3d-workspace)).
 
 `sources` maps a name to a command given as a list (run without a shell, as your user):
 
@@ -353,9 +366,9 @@ with `STATE` such as `RUNNING`, `PREPARE`, `PAUSE`, `FINISH`, `IDLE`. No such pr
   over SSH as on Linux.
 
 By itself it only reads; what the buttons of the map do is done by Meerkat, see [docs/BRIDGE.md](docs/BRIDGE.md), and
-what you type into a shell or the 3D workspace runs only if you switched them on. It writes the
-access key file (LAN mode), the key of the bridge (`~/.config/laborkarte/bridge.key`), the log file on Windows, and temporary files and SSH control
-sockets in `$XDG_RUNTIME_DIR` (Windows: the folder `laborkarte-run` in your temporary folder, without SSH control sockets).
+what you type into a shell or the 3D workspace runs only after you have confirmed the security question. It writes the
+access key file (LAN mode), the key of the bridge (`~/.config/laborkarte/bridge.key`), your answer to that question (`shell-consent`), the log file on
+Windows, and temporary files and SSH control sockets in `$XDG_RUNTIME_DIR` (Windows: the folder `laborkarte-run` in your temporary folder, without SSH control sockets).
 
 ## Privacy and security
 
@@ -381,13 +394,14 @@ replies, shell commands, file paths and the beginning of tool results.
   programs. They answer only on this computer, with a session token for the page and a key file for the plugin. On Linux
   the page has to be open in a browser of the same user; **on Windows the service cannot check that**. Details and limits:
   [docs/BRIDGE.md](docs/BRIDGE.md#who-may-talk-to-it).
-* **Shell in the scene and 3D workspace** (off by default, Linux only). The service answers them only over loopback, only
-  with the `Host` header `127.0.0.1:<port>`, only with the matching `Origin` (so no foreign web page, also not through DNS
-  rebinding), never with the headers a proxy adds, only for a connection that belongs to the user the service runs as,
-  and with a token of the running service. The LAN key does not open them. **What this cannot keep out:** every program
-  that already runs as your user can ask for a token, also a sandboxed one with access to the local network (Flatpak,
-  Snap, a container in the host network): through this switch it would get out of its sandbox. A port forwarding or
-  proxy of your own that adds no headers makes others look local. Leave both off if any of that applies to you.
+* **Shell in the scene and 3D workspace** (Linux only, on unless switched off, asked for once before the first
+  terminal). The service answers them only over loopback, only with the `Host` header `127.0.0.1:<port>`, only with the
+  matching `Origin` (so no foreign web page, also not through DNS rebinding), never with the headers a proxy adds, only
+  for a connection that belongs to the user the service runs as, and with a token of the running service. The LAN key
+  does not open them. **What this cannot keep out, the question included:** every program that already runs as your user,
+  also a sandboxed one with access to the local network (Flatpak, Snap, a container in the host network). A port
+  forwarding or proxy of your own that adds no headers makes others look local. Set both to `false` if any of that
+  applies to you.
 * The topology and configuration files are trusted input: they name hosts and commands to run. Do not use files from
   others without reading them.
 
