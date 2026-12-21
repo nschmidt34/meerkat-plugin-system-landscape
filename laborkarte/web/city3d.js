@@ -10,6 +10,7 @@ import { createVR } from './c3vr.js';
 import { makeWorker, makeCrystal, animateFigure, makeCar, makeShuttle, animateShuttle } from './c3actors.js';
 import { buildGround, buildZone, buildRoad, buildExtras } from './c3world.js';
 import { createHolo } from './c3holo.js';
+import * as workspace from './workspace.js';
 import { createKino } from './c3kino.js';
 import { createBatcher, createCuller } from './c3batch.js';
 import { createWusel } from './c3wusel.js';
@@ -149,7 +150,18 @@ function buildCity() {
   city.hoverRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.12, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .7, side: THREE.DoubleSide, depthWrite: false })); city.hoverRing.rotation.x = -Math.PI / 2; city.hoverRing.visible = false; g.add(city.hoverRing);
   city.selRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.2, 48), new THREE.MeshBasicMaterial({ color: 0x8ab4ff, transparent: true, opacity: .95, side: THREE.DoubleSide, depthWrite: false })); city.selRing.rotation.x = -Math.PI / 2; city.selRing.visible = false; g.add(city.selRing);
   city.selBeam = new THREE.Mesh(new THREE.CylinderGeometry(.25, .25, 60, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x8ab4ff, transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); city.selBeam.visible = false; g.add(city.selBeam);
-  applyState(); if (st) syncLanes(); syncFigures(true); syncSelection();
+  applyState(); if (st) syncLanes(); syncFigures(true); syncSelection(); addPortal();
+}
+/* Eingang zum 3D-Arbeitsplatz: ein Ring ueber diesem Rechner, nur wenn er eingeschaltet ist */
+function addPortal() {
+  if (!city || city.portal || !workspace.available()) return;
+  const o = city.nodes[workspace.homeNode()]; if (!o) return;
+  const g = new THREE.Group(); g.position.set(o.x, o.h + 9, o.z);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, .45, 12, 48), new THREE.MeshBasicMaterial({ color: 0xffb38a })); g.add(ring);
+  const veil = new THREE.Mesh(new THREE.CircleGeometry(4, 40), new THREE.MeshBasicMaterial({ color: 0x5e97ff, transparent: true, opacity: .42, side: THREE.DoubleSide, depthWrite: false })); g.add(veil);
+  ring.onBeforeRender = () => { g.lookAt(camera.position); };
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(5.4, 10, 8), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.pick = { type: 'ws' }; g.add(hit);
+  city.g.add(g); city.pick.unshift(hit); city.portal = g;
 }
 function distSeg(px, pz, a, b) { const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, t = clamp(((px - a[0]) * dx + (pz - a[1]) * dz) / l2, 0, 1); return Math.hypot(px - (a[0] + dx * t), pz - (a[1] + dz * t)); }
 
@@ -403,6 +415,7 @@ function pickAt(cx, cy, fromCenter) {
 }
 function doSelect(p) {
   if (p && p.type === 'kino') { kino.click(); return; }
+  if (p && p.type === 'ws') { setHover(null); workspace.enter(); return; }
   internalPick = true;
   if (p && p.type === 'claude') { const js = Object.values(S.jobs).filter(j => j.kind === 'session'), j = js.find(q => q.state === 'run') || js[0]; p = j ? { type: 'job', id: j.id } : { type: 'node', id: S.home }; }
   try { if (!p) select(null); else if (p.type === 'node') select({ type: 'node', id: p.id }); else if (p.type === 'comp') select({ type: 'node', id: p.node, comp: p.id }); else if (p.type === 'job') select({ type: 'job', id: p.id }); } finally { internalPick = false; }
@@ -456,6 +469,7 @@ function bindInput() {
     else if (e.code === 'Space' && cfg.cam === 'rts') focusSelection();
     else if (e.code === 'Enter' || e.code === 'NumpadEnter') toggleFs();
     else if (e.code === 'KeyH' || e.code === 'F1') { e.preventDefault(); showHint(true); }
+    else if (e.code === 'KeyQ' && workspace.available()) workspace.enter();
     else if (e.code === 'KeyM') $q('#c3map').classList.toggle('hidden');
     else if (e.code === 'KeyL') { cfg.labels = !cfg.labels; saveCfg(); syncHud(); }
   });
@@ -475,6 +489,7 @@ function ensureDom() {
     <div class="c3bar">
       <div class="seg" id="c3cam"><button data-c="rts" title="Strategie-Ansicht (V)">Strategie</button><button data-c="free" title="Freiflug wie Zuschauer in Counter-Strike (V)">Freiflug <kbd>V</kbd></button></div>
       <div class="seg" id="c3scene" title="Setting: Wie soll die Laborkarte aussehen?"><button data-s="city" title="Setting: Stadt auf der Erde">Stadt</button><button data-s="station" title="Setting: Raumstation im Orbit">Raumstation</button></div>
+      <button class="c3b" id="wsbtn" title="3D-Arbeitsplatz (Q)" hidden><span>✳ Arbeitsplatz</span></button>
       <button class="c3b" id="c3fs" title="Vollbild (Enter)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Vollbild</span></button>
       <button class="c3b" id="c3ov" title="Alles zeigen (F)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg><span>Überblick</span></button>
       <button class="c3b" id="c3sb" title="Einstellungen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Einstellungen</span></button>
@@ -538,6 +553,9 @@ function bindHud() {
   const on = (s, ev, f) => $q(s).addEventListener(ev, f);
   const bar = $q('.c3bar'); new ResizeObserver(() => $q('#c3').style.setProperty('--c3bar-bottom', bar.offsetTop + bar.offsetHeight + 'px')).observe(bar);
   document.querySelectorAll('#c3cam button').forEach(b => b.addEventListener('click', () => setCam(b.dataset.c)));
+  on('#wsbtn', 'click', e => { e.currentTarget.blur(); workspace.enter(); });
+  workspace.probe({ label: nlabel, dropKeys: () => { dropKeys(); holo.untype(); kino.stand(); }, trace: traceHost })   // beim Einsteigen: keine Leinwand tippt weiter, kein Kinoplatz faengt Tasten
+    .then(ok => { $q('#wsbtn').hidden = !ok; if (ok) { addPortal(); kick(); } });
   on('#c3vr', 'click', () => vr && vr.toggle()); on('#c3fs', 'click', toggleFs); on('#c3ov', 'click', overview); on('#c3hb', 'click', () => showHint(true)); on('#c3sb', 'click', () => { const s = $q('#c3set'); s.hidden = !s.hidden; $q('#c3sb').classList.toggle('on', !s.hidden); syncHud(); });
   const rng = (id, key, f) => { on(id, 'input', e => { cfg[key] = +e.target.value; saveCfg(); syncHud(); if (f) f(); }); on(id, 'change', e => e.target.blur()); };
   rng('#s-sens', 'sens'); rng('#s-speed', 'speed'); rng('#s-fov', 'fov');
@@ -596,8 +614,9 @@ function setHover(p) {
     h = `<b>Claude Code</b><span class="st on">${ns} ${ns === 1 ? 'Auftrag' : 'Aufträge'}</span><p>Von hier gehen die Aufträge an die anderen Stationen.</p><p class="act">Klick: ${ns ? 'Auftrag öffnen' : 'Notebook öffnen'}</p>`;
   }
   if (p.type === 'kino') h = kino.tip();
+  if (p.type === 'ws') h = `<b>3D-Arbeitsplatz</b><p>${workspace.hasClaude() ? 'Claude Code, Kommandozeilen und Browser' : 'Kommandozeilen und Browser'} rundherum.</p><p class="act">Klick: einsteigen</p>`;
   tip.innerHTML = h; tip.hidden = !h;
-  if (hr) { hr.visible = p.type !== 'kino'; hr.scale.setScalar(r); hr.position.set(x, .72, z); }
+  if (hr) { hr.visible = p.type !== 'kino' && p.type !== 'ws'; hr.scale.setScalar(r); hr.position.set(x, .72, z); }
 }
 
 const _v = new V3();
@@ -702,6 +721,30 @@ function emit3d(ids, hex, opt = {}) {
   city.parts.push(p);
   for (let i = 1; i < ids.length; i++) (city.traffic ||= {})[[ids[i - 1], ids[i]].sort().join('|')] = performance.now();
 }
+/* ---------------------------------------------------------------- fuer den 3D-Arbeitsplatz: die Auftragsverfolgung */
+const hooks = new Set();                                   // laufen in jedem Bild mit
+const traceHost = {
+  THREE,
+  hook(f) { hooks.add(f); kick(); return () => hooks.delete(f); },
+  add(o) { city && city.g.add(o); }, remove(o) { o.parent && o.parent.remove(o); },
+  /* Ort eines Rechners (oder Bauteils): y0 Boden, y Oberkante, r Halbmesser; '#claude' ist die Claude-Station */
+  pos(id, comp) {
+    if (!city) return null;
+    if (id === '#claude') { if (!st) return null; const p = st.roadPts3('#claude', S.home)[0]; return { x: p[0], y0: p[1], y: p[1] + 14, z: p[2], r: 9 }; }
+    const c = comp && city.comps[comp], o = city.nodes[id];
+    if (!o) return null;
+    const y0 = st ? st.roadPts3(id, id === S.home ? Object.keys(city.nodes).find(k => k !== S.home) : S.home)[0][1] : .5;
+    return c ? { x: c.x, z: c.z, y0, y: y0 + c.top, r: 4 } : { x: o.x, z: o.z, y0, y: y0 + o.h, r: Math.max(o.w, o.d) * .6 + 2 };
+  },
+  route(a, b) { const pts = city && route3d(a, b); return pts && pts.length > 1 ? pts.map(p => [p[0], p[1] + 1.4, p[2]]) : null; },
+  look(to, k) {
+    if (cfg.cam !== 'rts' || !city) return;
+    for (const key of ['tx', 'ty', 'tz', 'dist', 'pitch']) if (to[key] != null) goal[key] = rts[key] = rts[key] + (to[key] - rts[key]) * k;
+    lastInput = performance.now(); flight = null;
+  },
+  project(p) { const v = new V3(p[0], p[1], p[2]).project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; },
+  still: () => matchMedia('(prefers-reduced-motion: reduce)').matches, kick: () => kick()     // auch bei gedrosselter Grafik wird geflogen
+};
 /* Raumstation: was Claude und seine Helfer wirklich tun, fliegt zwischen der Claude-Station und dem betreffenden Modul */
 function claudeTraffic(e) {
   if (!city || !e.job) return;
@@ -931,6 +974,7 @@ function frame(ts, xr) {
     const wait = f.j.state === 'wait', b = wait ? 0 : Math.abs(Math.sin(clock * (f.moving ? 9 : 3) + f.ph)) * (f.moving ? .5 : .22);
     f.g.position.set(p[0], .5 + (f.boss ? b : b * .35), p[1]); if (f.boss || st) f.body.rotation.y += adt * (f.boss ? 1.4 : wait ? 0 : .8); if (!st) animateFigure(f, clock, adt, f.moving, wait);
   });
+  if (hooks.size) { hooks.forEach(h => h(Math.min(.1, raw))); if (cfg.cam === 'rts') placeCamera(0); }
   const sc = city.sel; if (sc) { const fg = sc.fig; if (fg) { sc.x = fg.g.position.x; sc.z = fg.g.position.z; city.selRing.position.set(sc.x, .7, sc.z); city.selBeam.position.x = sc.x; city.selBeam.position.z = sc.z; } city.selRing.material.opacity = .65 + .3 * Math.sin(clock * 4); city.selRing.rotation.z += adt; city.selBeam.material.opacity = .26 + .1 * Math.sin(clock * 3); }
   city.wusel.update(dt, ts);
   if (!xr) kino.update(ts);
@@ -975,7 +1019,7 @@ function init() {
     depth: () => cfg.cam === 'free' ? 18 : clamp(rts.dist * .4, 20, 120),
     settled: () => !(kino && kino.returning()) && (cfg.cam === 'free' ? !flight : Math.abs(rts.dist - goal.dist) < 3 && Math.abs(rts.tx - goal.tx) < 2 && Math.abs(rts.tz - goal.tz) < 2 && Math.abs(rts.ty - goal.ty) < 1 && Math.abs(rts.yaw - goal.yaw) < .03 && Math.abs(rts.pitch - goal.pitch) < .03),
     flying: () => cfg.cam === 'free' && !!flight,
-    deselect: () => doSelect(null), clearHover: () => setHover(null), dropKeys,
+    deselect: () => doSelect(null), clearHover: () => setHover(null), dropKeys, kick: () => kick(), covered: () => workspace.isOpen(),
     relock: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); lockMouse(); clearTimeout(holo.rt); holo.rt = setTimeout(() => { if (active && cfg.cam === 'free' && !locked && !holo.focusing()) lockMouse(); }, 1300); } });      // direkt nach Esc sperrt der Browser das Einfangen kurz
   kino = createKino({ camera: () => camera, cfg, active: () => active && !!st, vr: () => !!(vr && vr.on), still: () => isStill(), kick, dropKeys, clearHover: () => setHover(null),
     flyTo: s => flyToStation(s), glide: s => { glide(s); holo.again(); }, relabel: () => applyState(),

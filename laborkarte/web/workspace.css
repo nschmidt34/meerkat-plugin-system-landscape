@@ -1,0 +1,74 @@
+/* 3D-Arbeitsplatz (workspace.js) */
+#ws { position: fixed; inset: 0; z-index: 200; overflow: hidden; opacity: 0; transform: scale(.25); transition: opacity .4s ease, transform .55s cubic-bezier(.2, .8, .2, 1); background: #040814; user-select: none; }
+#ws.in { opacity: 1; transform: none; }
+#ws[hidden] { display: none; }
+.ws-sky { position: absolute; inset: 0; background:
+  radial-gradient(1.5px 1.5px at 12% 22%, #fff 60%, transparent), radial-gradient(1px 1px at 33% 71%, #cfe0ff 60%, transparent),
+  radial-gradient(1.5px 1.5px at 58% 14%, #fff 60%, transparent), radial-gradient(1px 1px at 77% 46%, #cfe0ff 60%, transparent),
+  radial-gradient(1px 1px at 91% 81%, #fff 60%, transparent), radial-gradient(1px 1px at 46% 90%, #9fb8ff 60%, transparent),
+  radial-gradient(ellipse at 50% 120%, #17336b 0%, transparent 60%), radial-gradient(ellipse at 50% 45%, #0b1530 0%, #030611 75%);
+  background-size: 310px 290px, 370px 330px, 430px 390px, 270px 350px, 390px 310px, 330px 410px, 100% 100%, 100% 100%; }
+.ws-stage { position: absolute; inset: 0; }
+.ws-ring { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; transition: transform .6s cubic-bezier(.3, .7, .2, 1); }
+.ws-floor { position: absolute; width: 3200px; height: 3200px; left: -1600px; top: -1600px; transform: translateY(1100px) rotateX(90deg); border-radius: 50%;
+  background: repeating-radial-gradient(circle, transparent 0 158px, rgba(94, 151, 255, .35) 159px 161px), repeating-conic-gradient(from 29.8deg, rgba(94, 151, 255, .3) 0 .4deg, transparent .4deg 60deg);
+  -webkit-mask: radial-gradient(circle, #000 20%, transparent 70%); mask: radial-gradient(circle, #000 20%, transparent 70%); }
+.ws-desk { position: absolute; left: 0; top: 0; width: 1000px; height: 640px; box-sizing: border-box; border: 2px solid #27406f; border-radius: 14px; overflow: hidden; background: #0a101c; cursor: pointer;
+  transition: opacity .45s, box-shadow .3s, border-color .3s; backface-visibility: hidden; }
+.ws-desk.on { border-color: #7fb0ff; box-shadow: 0 0 60px rgba(96, 156, 255, .45); }
+.ws-desk.ws-claude.on { border-color: #ffb38a; box-shadow: 0 0 60px rgba(255, 150, 100, .38); }
+.ws-desk.ws-none { opacity: 0 !important; pointer-events: none !important; }
+.ws-bar { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px; background: #101a30; color: #e8eefc; font: 15px system-ui, sans-serif; }
+.ws-bar i { width: 10px; height: 10px; border-radius: 50%; background: #6ee7a8; }
+.ws-claude .ws-bar i { background: #ffb38a; }
+.ws-bar span { margin-left: auto; color: #8ea0c4; font-size: 13px; }
+.ws-desk canvas { display: block; width: 996px; height: 600px; }
+.ws-hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); white-space: pre; padding: 8px 20px; border-radius: 999px; background: rgba(14, 26, 52, .9); border: 1px solid #2d4a80; color: #cfe0ff; font: 14px system-ui, sans-serif; }
+.ws-input { position: absolute; left: -2000px; top: 0; width: 10px; height: 10px; opacity: 0; }
+
+#wstrail { position: fixed; left: 18px; bottom: 18px; z-index: 120; width: 390px; max-height: 66vh; display: flex; flex-direction: column; background: rgba(9, 17, 36, .94); border: 1px solid #35548f; border-radius: 14px; color: #e8eefc; font: 14px system-ui, sans-serif; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+#wstrail .h { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 0; font-size: 15px; }
+#wstrail button { background: none; border: 0; color: #8ea0c4; cursor: pointer; font: inherit; }
+#wstrail .ask { margin: 6px 14px; color: #ffcdb4; }
+#wstrail ol { margin: 0; padding: 0 14px 0 38px; overflow: auto; }
+#wstrail li { margin: 0 0 8px; animation: wsin .45s ease both; }
+#wstrail li small { display: block; color: #8ea0c4; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#wstrail li em { color: #8ea0c4; font-style: normal; }
+#wstrail .f { padding: 10px 14px 12px; border-top: 1px solid #22365e; color: #9fb8e8; }
+#wstrail.done .f { color: #6ee7a8; }
+#wstrail button.go { display: block; margin-top: 8px; padding: 7px 14px; border-radius: 999px; background: #1b3a70; border: 1px solid #5b8fe0; color: #fff; }
+@keyframes wsin { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+#wsbtn { border-color: #ffb38a !important; color: #ffd9c6; }
+.ws-bar span { margin-left: auto; }
+.ws-track { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid #2d4a80; font-size: 13px; color: #cfe0ff; cursor: pointer; }
+.ws-bar .ws-track span { margin: 0; color: inherit; }
+.ws-track input { accent-color: #ffb38a; margin: 0; cursor: pointer; }
+.ws-track:has(input:checked) { border-color: #ffb38a; color: #ffd9c6; }
+.ws-desk.result { border-color: #6ee7a8 !important; box-shadow: 0 0 80px rgba(110, 231, 168, .6) !important; }
+#wstrail > button.go { margin: 0 14px 12px; }
+
+.ws-nav { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin-left: 6px; }
+.ws-nav button { width: 26px; height: 24px; border-radius: 7px; border: 1px solid #2d4a80; background: #16233f; color: #cfe0ff; font-size: 15px; line-height: 1; cursor: pointer; }
+.ws-url { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 3px 12px; border-radius: 999px; border: 1px solid #2d4a80; background: #0a101c; color: #9fb6dd; font-size: 13px; cursor: text; }
+.ws-bar span.ws-url { margin-left: 0; }
+.ws-url.edit { border-color: #c9a7ff; color: #fff; }
+.ws-web .ws-bar i { background: #c9a7ff; }
+.ws-desk.ws-web.on { border-color: #c9a7ff; box-shadow: 0 0 60px rgba(170, 130, 255, .4); }
+
+/* Verfolgung: gross genug, um es aus dem Sessel zu lesen */
+#wstrail { width: 430px; max-height: 74vh; font: 16px system-ui, sans-serif; border-color: var(--hue, #35548f); }
+#wstrail .h { font-size: 18px; }
+#wstrail .ask { font-size: 17px; color: var(--hue, #ffcdb4); }
+#wstrail li { font-size: 16px; }
+#wstrail li small { font-size: 13px; white-space: normal; }
+#wstrail li:last-child b { color: var(--hue, #fff); }
+#wscard { position: fixed; z-index: 115; width: max-content; min-width: 320px; max-width: min(640px, 46vw); padding: 14px 18px; background: rgba(8, 15, 32, .95); border: 2px solid var(--hue, #6ee7a8); border-radius: 14px; color: #eef3ff; font: 17px system-ui, sans-serif; box-shadow: 0 0 40px rgba(0, 0, 0, .6); pointer-events: none; animation: wsin .35s ease both; }
+#wscard[hidden], #wstag[hidden] { display: none; }
+#wscard b { display: block; font-size: 21px; color: var(--hue, #6ee7a8); margin-bottom: 6px; }
+#wscard p { margin: 6px 0; line-height: 1.4; }
+#wscard p.dim { color: #8ea0c4; }
+#wscard pre { margin: 6px 0; padding: 8px 12px; border-radius: 8px; background: #030812; white-space: pre-wrap; overflow-wrap: anywhere; font: 15px "DejaVu Sans Mono", "Hack", ui-monospace, monospace; line-height: 1.45; }
+#wscard pre.cmd { color: #9fe8c4; }
+#wscard pre.out { color: #fff; border-left: 3px solid var(--hue, #6ee7a8); }
+#wstag { position: fixed; z-index: 116; max-width: 520px; padding: 7px 16px; border-radius: 999px; background: var(--hue, #6ee7a8); color: #06101f; font: 700 17px system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 0 26px var(--hue, #6ee7a8); }
+body.lk-trace #c3tip { display: none !important; }

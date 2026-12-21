@@ -59,6 +59,7 @@ class App:
         self.key = cfg.get("_key")
         self.canvases = None                       # setzt serve(), sobald der Port feststeht
         self.bridge = None                         # ebenso
+        self.shells = None                         # bleibt None, solange Shell und 3D-Arbeitsplatz ausgeschaltet sind
 
     def nodes_now(self):
         nodes = self.state.snapshot_nodes()
@@ -195,6 +196,9 @@ def make_handler(app):
         def do_POST(self):
             path = urlparse(self.path).path
             try:
+                # Shell und 3D-Arbeitsplatz (lk/shell.py): nur wenn eingeschaltet, sonst gibt es den Pfad nicht (404 unten)
+                if getattr(app, "shells", None) is not None and path.startswith("/api/shell/"):
+                    return app.shells.handle(self, path, SECURITY_HEADERS)
                 if app.bridge is not None and path.startswith("/api/bridge/"):
                     return bridge.handle(self, app.bridge, path, SECURITY_HEADERS)
                 if path == "/api/canvas/stream":
@@ -265,13 +269,38 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
+def make_shells(app, port):
+    """Shell in der Szene ("shell") und 3D-Arbeitsplatz ("workspace") gibt es nur, wenn die Konfiguration sie ausdruecklich mit true
+    einschaltet. Sonst wird lk/shell.py nicht einmal geladen. Nur unter Linux und nie als root."""
+    scene, workspace = app.cfg.get("shell") is True, app.cfg.get("workspace") is True
+    if not (scene or workspace):
+        return None
+    what = " und ".join(name for name, on in (("die Shell in der Szene", scene), ("der 3D-Arbeitsplatz", workspace)) if on)
+    if not sys.platform.startswith("linux") or not os.path.exists("/proc/net/tcp"):
+        print(f"laborkarte: {what}: das gibt es nur unter Linux, es bleibt aus.", flush=True)
+        return None
+    if os.getuid() == 0:
+        print(f"laborkarte: {what}: das gibt es nicht, wenn der Dienst als root laeuft, es bleibt aus.", flush=True)
+        return None
+    from . import shell                        # braucht pty und termios, die es nicht ueberall gibt
+    shells = shell.Shells(app.topo, app.cfg, port, scene, workspace)
+    print(f"laborkarte: ACHTUNG, {what} {'sind' if scene and workspace else 'ist'} eingeschaltet: Wer die Karte auf diesem Rechner unter deinem "
+          f"Benutzer erreicht, kann Befehle mit deinen Rechten ausfuehren. Nur ueber http://127.0.0.1:{port}/", flush=True)
+    return shells
+
+
 def serve(app, bind, port):
     srv = Server((bind, port), make_handler(app))
     app.canvases = canvas.Canvases(app.cfg, srv.server_address[1])
+    app.shells = make_shells(app, srv.server_address[1])
     if app.cfg.get("bridge", True):
         try:
             app.bridge = bridge.Bridge(app.topo.nodes, lambda: {nid: n["state"] in ("on", "warn") for nid, n in app.state.snapshot_nodes().items()},
                                        bridge_key(), srv.server_address[1])
         except OSError as e:              # ohne Schluesseldatei laeuft die Karte weiter, nur ohne Knoepfe
             print(f"laborkarte: Bruecke zu Meerkat ist aus, der Schluessel laesst sich nicht anlegen: {e}", flush=True)
-    srv.serve_forever()
+    try:
+        srv.serve_forever()
+    finally:
+        if app.shells:
+            app.shells.shutdown()

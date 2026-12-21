@@ -88,6 +88,9 @@ only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does.
   first given a file that only your user can read and that passes the key on to the service; it is deleted shortly
   after. The key is never an argument of a program. The service answers the key with a cookie, which stays in that
   profile; after "Schlüssel entfernen" the cookies of the profile are deleted the next time the tab starts its browser.
+- **A shell in the 3D view and the 3D workspace are off.** The Laborkarte can put real terminals (and Claude Code) into
+  its 3D view. They run with all your rights, are switched on only in the `config.json` of the Laborkarte, not in
+  Meerkat, and exist on Linux only; see [its description](laborkarte/README.md#shell-in-the-scene-and-3d-workspace-off-by-default).
 - **Web pages inside the 3D view.** If you open a web link from the 3D view, the Laborkarte service starts a second,
   headless Chrome or Edge of this computer with a profile of its own, loads that page in it and shows its picture in
   the scene. This works only when the map is opened on the computer the service runs on.

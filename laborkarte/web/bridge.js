@@ -1,6 +1,6 @@
 'use strict';
 /* Steuern ueber Meerkat (docs/BRIDGE.md): Knoepfe im Seitenpanel fuer das, was die Plugins gerade anbieten.
-   Laeuft Meerkat nicht, ist hier nichts zu sehen. window.LKB ist auch die Schnittstelle fuer das Kino (c3kino.js). */
+   Laeuft Meerkat nicht, ist hier nichts zu sehen - ausser "Shell oeffnen" in 3D, wenn die Shell in der Szene eingeschaltet ist. window.LKB ist auch die Schnittstelle fuer das Kino (c3kino.js). */
 (() => {
   const L = window.LKB = {};
   const flows = {};                 // Knoten -> laufender Ablauf (ueberlebt das Neuzeichnen des Panels)
@@ -106,14 +106,16 @@
 
   /* ---------------------------------------------------------------- Darstellung */
   const btn = (node, what, label, ico, extra = '') => `<button class="lkb-b" data-lkb="${what}" data-node="${esc(node)}" ${extra}><i>${ico}</i>${esc(label)}</button>`;
+  /* die Shell als Leinwand in der 3D-Stadt (c3holo.js): nur eingeschaltet und in der 3D-Ansicht */
+  const sceneShell = node => { const holo = window.lk3d && window.lk3d.holo; return holo && holo.hasShell(node) ? holo : null; };
   function section(node) {
-    const n = st && st.nodes[node];
-    if (!n) return '';
+    const n = st && st.nodes[node], scene = sceneShell(node);
+    if (!n) return scene ? `<h3>Steuern</h3><div class="lkb-row">${btn(node, 'term', 'Shell öffnen', '⌨')}</div>` : '';
     const by = k => n.actions.find(a => kind(a.key) === k);
     const shown = ORDER.filter(k => by(k) && !(k === 'wake' && n.online) && !(k === 'stream' && by('stream-window'))).map(by)
       .concat(n.actions.filter(a => !KIND[kind(a.key)]));
     let h = shown.map(a => { const [label, ico] = KIND[kind(a.key)] || [a.title, '•']; return btn(node, 'act', label, ico, `data-key="${esc(a.key)}" data-title="${esc(label)}"`); }).join('');
-    if (n.terminal && n.online) h += btn(node, 'term', 'Shell öffnen', '⌨');
+    if (scene || (n.terminal && n.online)) h += btn(node, 'term', 'Shell öffnen', '⌨');
     h += n.menu.map(m => btn(node, 'menu', m.title, '★', `data-i="${esc(m.i)}" data-title="${esc(m.title)}" data-ask="${m.ask ? 1 : ''}"`)).join('');
     if (st.screen.state !== 'none' && (by('stream') || by('stream-window'))) h += btn(node, 'stop', 'Stream beenden', '■');
     const f = flows[node];
@@ -143,7 +145,11 @@
     else if (what === 'pick' && f && f.phase === 'choose') { const c = f.choices[+b.dataset.i]; ask(node, { action: f.action, title: f.title, choice: { id: c.id, title: c.title } }); }
     else if (what === 'yes' && f && f.phase === 'confirm') { const g = { ...f }; set(node, null); g.menu != null ? simple(node, 'menu', { i: g.menu }, g.title) : run(node, g); }
     else if (what === 'cancel') set(node, null);
-    else if (what === 'term') simple(node, 'terminal', {}, 'Shell öffnen');
+    else if (what === 'term') {                                  // in der 3D-Stadt steht die Shell als Leinwand in der Szene, sonst oeffnet Meerkat ein Terminal
+      const holo = sceneShell(node);
+      if (holo) holo.openShell(node, nlabel(node));              // derselbe Name wie auf der Inhaltsseite
+      else simple(node, 'terminal', {}, 'Shell öffnen');
+    }
     else if (what === 'stop') simple(node, 'stream-stop', {}, 'Stream beenden');
     else if (what === 'menu') {
       const i = +b.dataset.i, title = b.dataset.title;

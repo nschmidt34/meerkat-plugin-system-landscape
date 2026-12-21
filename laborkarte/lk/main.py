@@ -20,7 +20,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 DEFAULTS = {"port": 8790, "bind": "127.0.0.1", "claude_projects": "~/.claude/projects", "allowed_hosts": [],
-            "ssh_agent": "", "sources": {}, "printer_status_file": "", "bridge": True}
+            "ssh_agent": "", "sources": {}, "printer_status_file": "", "bridge": True,
+            "shell": False, "workspace": False}          # ab Werk aus: wer sie bedient, fuehrt Befehle mit den Rechten des Benutzers aus
 
 
 def load_cfg(path):

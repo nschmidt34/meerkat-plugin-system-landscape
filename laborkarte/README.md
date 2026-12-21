@@ -248,6 +248,36 @@ menu entries and streams, as far as Meerkat and its plugins offer them for that 
 stream is shown on the screen of a cinema ship; seen from the side, the picture of the stream is part of the scene (Linux
 with X11 or XWayland). Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
 
+## Shell in the scene and 3D workspace (off by default)
+
+> **Read this before you switch them on.** Both give the web page real terminals: whoever operates the map then runs any
+> command **with all your rights**, on this computer and over your SSH keys on the machines of your topology.
+
+Both are off until you switch them on yourself, each with its own key in `config.json` (`~/.config/laborkarte/`), and
+then restart the service (`systemctl --user restart laborkarte`):
+
+```json
+{"shell": true, "workspace": true}
+```
+
+Only the JSON value `true` switches on. While both are off the service does not load the code for it and has no endpoint
+under `/api/shell/`. The service says in its log at every start that they are on. Open the map as
+`http://127.0.0.1:8790/`: under any other name, `localhost` included, the two are not offered.
+
+* **`shell`: a terminal in the city.** In the 3D view the panel of a machine gets "Shell öffnen", which puts a terminal as
+  a screen into the scene: a shell on this computer for the node with a `local` probe, `ssh` for a node with an `ssh` probe
+  (its `alias`; a node may name another one in `shell`). Nothing is woken (no `ProxyCommand`, unless the probe has
+  `proxy: true`). Without this switch the button appears only with the bridge and lets Meerkat open your terminal program.
+* **`workspace`: the 3D workspace.** A button "Arbeitsplatz" (key `Q`, or the ring above your computer) puts you in a circle
+  of screens: Claude Code (only if `claude` is installed here, otherwise that row is missing), command lines of this
+  computer, and browser windows (the screens of "Web pages in the scene"). `A`/`D` turn, `W`/`S` change the row, `Enter`
+  confirms, right click goes back. With "Verfolgen" (`T`) the camera follows a command or a request to Claude across the
+  map and returns with the answer. A `claude-settings.json` next to your `config.json` is passed to the Claude windows.
+  Closing the page ends the terminals after 15 minutes (the ones in the city after 90 seconds).
+
+Both need Linux (**not offered on Windows** and macOS: the service cannot tell there who is on the other end) and are
+refused when the service runs as root. See "Privacy and security" for who can use them.
+
 ## Topology file
 
 | Key | Meaning |
@@ -297,7 +327,8 @@ checks show no state there.
 
 `config.json` in the folder of your setup (`~/.config/laborkarte/` on Linux, `%APPDATA%\laborkarte\` on Windows), all keys optional (see `config/config.example.json`): `port`, `bind`, `topology`,
 `claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`, `bridge` (default `true`;
-`false` removes the [bridge](docs/BRIDGE.md)).
+`false` removes the [bridge](docs/BRIDGE.md)), `shell` and `workspace` (default `false`, see
+[Shell in the scene and 3D workspace](#shell-in-the-scene-and-3d-workspace-off-by-default)).
 
 `sources` maps a name to a command given as a list (run without a shell, as your user):
 
@@ -321,7 +352,8 @@ with `STATE` such as `RUNNING`, `PREPARE`, `PAUSE`, `FINISH`, `IDLE`. No such pr
   swap, GPU, temperature, busiest processes and logins are left out rather than guessed. Other computers are measured
   over SSH as on Linux.
 
-It only reads; what the buttons of the map do is done by Meerkat, see [docs/BRIDGE.md](docs/BRIDGE.md). It writes the
+By itself it only reads; what the buttons of the map do is done by Meerkat, see [docs/BRIDGE.md](docs/BRIDGE.md), and
+what you type into a shell or the 3D workspace runs only if you switched them on. It writes the
 access key file (LAN mode), the key of the bridge (`~/.config/laborkarte/bridge.key`), the log file on Windows, and temporary files and SSH control
 sockets in `$XDG_RUNTIME_DIR` (Windows: the folder `laborkarte-run` in your temporary folder, without SSH control sockets).
 
@@ -349,6 +381,13 @@ replies, shell commands, file paths and the beginning of tool results.
   programs. They answer only on this computer, with a session token for the page and a key file for the plugin. On Linux
   the page has to be open in a browser of the same user; **on Windows the service cannot check that**. Details and limits:
   [docs/BRIDGE.md](docs/BRIDGE.md#who-may-talk-to-it).
+* **Shell in the scene and 3D workspace** (off by default, Linux only). The service answers them only over loopback, only
+  with the `Host` header `127.0.0.1:<port>`, only with the matching `Origin` (so no foreign web page, also not through DNS
+  rebinding), never with the headers a proxy adds, only for a connection that belongs to the user the service runs as,
+  and with a token of the running service. The LAN key does not open them. **What this cannot keep out:** every program
+  that already runs as your user can ask for a token, also a sandboxed one with access to the local network (Flatpak,
+  Snap, a container in the host network): through this switch it would get out of its sandbox. A port forwarding or
+  proxy of your own that adds no headers makes others look local. Leave both off if any of that applies to you.
 * The topology and configuration files are trusted input: they name hosts and commands to run. Do not use files from
   others without reading them.
 
@@ -356,7 +395,7 @@ replies, shell commands, file paths and the beginning of tool results.
 
 `/api/stream` (SSE), `/api/state`, `/api/summary` (compact), `/api/topology`, `/api/ticker`, `/api/job/<id>`,
 `/api/node/<id>`, `/healthz`. All `GET`. With a key, send it as the cookie `lk_key` or as `?key=`. The `POST` endpoints of
-the bridge are in [docs/BRIDGE.md](docs/BRIDGE.md).
+the bridge are in [docs/BRIDGE.md](docs/BRIDGE.md). `POST /api/shell/*` exists only while `shell` or `workspace` is on.
 
 ### Names the System-Landscape-Plugin expects
 

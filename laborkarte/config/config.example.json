@@ -3,6 +3,8 @@
  "bind": "127.0.0.1",
  "claude_projects": "~/.claude/projects",
  "allowed_hosts": [],
+ "shell": false,
+ "workspace": false,
  "ssh_agent": "",
  "printer_status_file": "",
  "sources": {
