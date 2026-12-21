@@ -25,10 +25,21 @@ const ncolor = id => (S.N[id] && S.N[id].color) || '#8ab4ff';
 const shortModel = m => (m || '').replace('claude-', '').replace(/-\d{8}$/, '');
 
 /* ------------------------------------------------------------------ Aufbau der Karte */
-function mergeClaude(T) {            // Claude Code laeuft auf dem Notebook und steckt in dessen Karte (die Topologie bleibt fuer andere Nutzer der API gleich)
-  const gone = new Set(T.nodes.filter(n => n.kind === 'claude').map(n => n.id));
+function dropNodes(T, out) {       // Knoten samt ihren Leitungen und leer gewordenen Bereichen weglassen
+  const gone = new Set(T.nodes.filter(out).map(n => n.id));
   const nodes = T.nodes.filter(n => !gone.has(n.id)), used = new Set(nodes.map(n => n.zone));
   return Object.assign({}, T, { nodes, zones: T.zones.filter(z => used.has(z.id)), edges: T.edges.filter(e => !gone.has(e.a) && !gone.has(e.b)) });
+}
+const isModelApi = n => n.id === 'anthropic';          // die Modell-API („Claudes Gehirn“)
+/* 2D: Claude Code laeuft auf dem Notebook und haelt Ruecksprache mit der Modell-API im Internet. Rechts stehen deshalb beide
+   untereinander (die API haengt am Internet, darunter Claude Code), am Notebook steht, dass Claude dort laeuft. */
+function claudeColumn(T) {
+  const c = T.nodes.find(n => n.kind === 'claude'), api = T.nodes.find(isModelApi), net = T.nodes.find(n => n.id === 'internet'); if (!c || !api || !net) return T;
+  const nodes = T.nodes.map(n => n === api ? Object.assign({}, n, { zone: c.zone, label: 'Anthropic-API', sub: 'hier denkt Claude · im Internet', friendly: Object.assign({}, n.friendly, { name: 'Anthropic-API', short: 'Hier denkt Claude nach – im Internet' }) })
+    : n === c ? Object.assign({}, n, { friendly: Object.assign({}, n.friendly, { short: 'Läuft auf diesem Rechner' }) }) : n);
+  const used = new Set(nodes.map(n => n.zone)), moved = id => id === c.id || id === api.id;
+  return Object.assign({}, T, { nodes, zones: T.zones.filter(z => used.has(z.id)),
+    edges: T.edges.filter(e => !moved(e.a) && !moved(e.b)).concat({ a: net.id, b: api.id, type: 'link' }, { a: api.id, b: c.id, type: 'link', label: 'Rücksprache', plain: 'Claude fragt nach' }) });
 }
 const claudeSection = () => `<div class="cc"><div class="cc-h">${icon('brain', 20)}<b>Claude Code</b><small id="cl-sub"></small></div><div class="stat" id="cl-stat"></div><div class="skey" id="cl-key"></div><div class="jobs" id="jobs"></div></div>`;
 const posKey = id => (S.simple ? 's:' : '') + id;
@@ -40,9 +51,9 @@ function build() {
   T.zones.forEach(z => { const d = document.createElement('div'); d.className = 'zone'; d.style.cssText = `left:${z.rect[0]}px;top:${z.rect[1]}px;width:${z.rect[2]}px;height:${z.rect[3]}px;--zc:${z.color}`; d.innerHTML = `<span>${esc(z.label)}</span>`; world.insertBefore(d, $('#edges')); });
   T.nodes.forEach(n => {
     const el = document.createElement('div'); el.dataset.id = n.id; el.id = 'n-' + n.id;
-    el.className = `node ${n.small ? 'small' : ''} ${n.wide ? 'wide' : ''} st-unknown`;
+    el.className = `node ${n.small ? 'small' : ''} ${n.wide ? 'wide' : ''} st-${n.kind === 'claude' ? 'on' : 'unknown'}`;
     el.style.setProperty('--c', n.color || '#6b7a99');
-    el.innerHTML = `<div class="n-head"><div class="n-ico">${icon(n.icon, 20)}</div><div class="n-t"><b>${esc(n.label)}</b><small>${esc(n.sub || '')}</small></div><span class="dot"></span>${n.small ? '' : '<button class="chev" title="Aufklappen">▾</button>'}</div><div class="n-body"></div>${n.id === 'nb' ? claudeSection() : ''}<div class="n-more"></div>`;
+    el.innerHTML = `<div class="n-head"><div class="n-ico">${icon(n.icon, 20)}</div><div class="n-t"><b>${esc(n.label)}</b><small>${esc(n.sub || '')}</small></div><span class="dot"></span>${n.small || n.kind === 'claude' ? '' : '<button class="chev" title="Aufklappen">▾</button>'}</div><div class="n-body"></div>${n.kind === 'claude' ? claudeSection() : ''}${n.id === S.home && T.nodes.some(q => q.kind === 'claude') ? `<div class="cc-here">${icon('brain', 17)}<span>Claude Code läuft hier</span></div>` : ''}<div class="n-more"></div>`;
     world.appendChild(el);
     if (S.open.has(n.id)) el.classList.add('open');
   });
@@ -62,7 +73,7 @@ function edgeOf(u, v) { return S.topo.edges.find(e => (e.a === u && e.b === v) |
 function edgePts(u, v) {   // Punkte von u nach v, mit Knick ueber die Sammelschiene (bus), falls die Kante eine hat
   const A = anchor(u), B = anchor(v), e = edgeOf(u, v);
   if (e && e.drop && S.dropX) { const P = anchor(e.a), c = nodeRect(e.b), Q = c && c.x + c.w < S.dropX ? [c.x + c.w, anchor(e.b)[1]] : anchor(e.b), pts = [P, [S.dropX, P[1]], [S.dropX, Q[1]], Q]; return u === e.a ? pts : pts.reverse(); }   // zwischen den Bereichen hindurch
-  const bus = e && e.bus && u !== 'nb' && v !== 'nb' && (S.busX ? S.busX[S.N[e.a].zone] : (S.simple && e.sbus) || e.bus); if (!e || !bus) return [A, B];
+  const bus = e && e.bus && u !== S.home && v !== S.home && (S.busX ? S.busX[S.N[e.a].zone] : (S.simple && e.sbus) || e.bus); if (!e || !bus) return [A, B];
   const out = [A]; if (Math.abs(A[0] - bus) > 1) out.push([bus, A[1]]); if (Math.abs(B[0] - bus) > 1) out.push([bus, B[1]]); out.push(B); return out;
 }
 function drawLinks() {
@@ -70,21 +81,22 @@ function drawLinks() {
   S.topo.edges.forEach(e => {
     const pts = edgePts(e.a, e.b), svc = (e.type || 'link') !== 'link';
     h += `<polyline class="lk ${e.type === 'run' ? 'run' : svc ? 'svc' : ''}" data-e="${e.a}|${e.b}" points="${pts.map(p => p.join(',')).join(' ')}"/>`;
-    if (e.label) { const [x1, y1] = pts[0], [x2, y2] = pts[pts.length - 1]; h += `<text class="lbl" x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}">${esc(S.simple ? (e.plain || '') : e.label)}</text>`; }
+    if (e.label) { const [x1, y1] = pts[0], [x2, y2] = pts[pts.length - 1], a = nodeRect(e.a), b = nodeRect(e.b), ty = a && b && Math.abs(x1 - x2) < 2 ? (a.y + a.h + b.y) / 2 + 6 : (y1 + y2) / 2 - 6;      // untereinander: in die Luecke zwischen den Karten
+      h += `<text class="lbl" x="${(x1 + x2) / 2}" y="${ty}">${esc(S.simple ? (e.plain || '') : e.label)}</text>`; }
   });
   g.innerHTML = h;
 }
 function paintLinks() {
   document.querySelectorAll('#gLinks .lk:not(.run)').forEach(l => {
-    const [a, b] = l.dataset.e.split('|'), ok = s => s && (s.state === 'on' || s.state === 'warn');
-    l.style.stroke = ok(S.nodes[a]) && ok(S.nodes[b]) ? '' : '#1c2840';
+    const [a, b] = l.dataset.e.split('|'), ok = id => (S.N[id] && S.N[id].kind === 'claude') || (S.nodes[id] && (S.nodes[id].state === 'on' || S.nodes[id].state === 'warn'));
+    l.style.stroke = ok(a) && ok(b) ? '' : '#1c2840';
   });
 }
 
 /* ------------------------------------------------------------------ Teilchen (Datenfluss) */
 const parts = []; const traffic = {}; let lastFrame = 0;
 function pathFor(chain) {
-  let ids = ['nb'];
+  let ids = [S.home];
   chain.forEach(t => { const r = routeOf(ids[ids.length - 1], t); ids = ids.concat(r.slice(1)); });
   return ids;
 }
@@ -126,19 +138,19 @@ function boundary(rect, toward) {
 function nodeRect(id) { const el = $('#n-' + id); return el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null; }
 function drawAssign() {
   const g = $('#gAssign'), box = $('#jobs'); if (!box) return;
-  const wr = world.getBoundingClientRect(), br = box.getBoundingClientRect(), k = S.v.k, cr = nodeRect('nb'); let h = ''; const load = {};
+  const wr = world.getBoundingClientRect(), br = box.getBoundingClientRect(), k = S.v.k, cr = nodeRect('claude') || nodeRect(S.home); let h = ''; const load = {};
   Object.values(S.jobs).forEach(j => {
-    const targets = (j.targets || []).filter(t => t !== 'nb' && S.N[t]);
+    const targets = (j.targets || []).filter(t => t !== S.home && S.N[t]);
     if (!onDuty(j) || !targets.length) return;
     const row = box.querySelector(`.jrow[data-jid="${CSS.escape(j.id)}"]`); if (!row) return;
-    const r = row.getBoundingClientRect(); let sx = cr.x + cr.w, sy = (r.top + r.height / 2 - wr.top) / k;
+    const r = row.getBoundingClientRect(), first0 = nodeRect(targets[0]), left = first0 && first0.x + first0.w / 2 < cr.x; let sx = left ? cr.x : cr.x + cr.w, sy = (r.top + r.height / 2 - wr.top) / k;
     if (r.top + r.height / 2 < br.top || r.top + r.height / 2 > br.bottom) return;        // aus dem sichtbaren Teil der Liste gerollt
     const col = jcol(j); let prev = [sx, sy], first = true;
     targets.forEach((t, i) => {
       const tr = nodeRect(t); if (!tr) return;
       load[t] = (load[t] || 0) + 1; const off = (load[t] - 1) * 9 - 4;
       const to = [tr.x + tr.w / 2, tr.y + tr.h / 2 + off], a = first ? prev : boundary(nodeRect(targets[i - 1]) || tr, to), b = boundary(tr, a);
-      const dx = Math.max(50, Math.abs(b[0] - a[0]) * .45), c1 = first ? [a[0] + dx, a[1]] : [a[0] + (b[0] - a[0]) * .4, a[1] - 40], c2 = first ? [b[0] - dx, b[1]] : [b[0] - (b[0] - a[0]) * .4, b[1] - 40];
+      const dx = Math.max(50, Math.abs(b[0] - a[0]) * .45), c1 = first ? [a[0] + (left ? -dx : dx), a[1]] : [a[0] + (b[0] - a[0]) * .4, a[1] - 40], c2 = first ? [b[0] + (left ? dx : -dx), b[1]] : [b[0] - (b[0] - a[0]) * .4, b[1] - 40];
       h += `<path class="asg ${first ? '' : 'hop'} ${j.state === 'wait' ? 'wait' : ''}" style="stroke:${col}" d="M${a[0]},${a[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${b[0]},${b[1]}"/>`;
       prev = b; first = false;
     });
@@ -321,8 +333,18 @@ async function refreshPanel(force) {
   } catch (e) { return; }
   renderPanel();
 }
+// Solange eine Taste gedrueckt ist, baut sich die Inhaltsseite nicht neu auf: sonst verschwindet der Knopf unter dem Zeiger und der Klick geht verloren.
+// (Am Fenster und in der Fangphase: die 3D-Ansicht haelt das Ereignis danach an. Dieses Skript laeuft vor ihr.)
+let held = 0, owed = false;
+function release() { setTimeout(() => { held = 0; if (owed) { owed = false; renderPanel(); } }, 0); }     // erst nach dem Klick
+window.addEventListener('pointerdown', () => { held = Date.now(); }, true);
+window.addEventListener('pointerup', release, true);
+window.addEventListener('pointercancel', release, true);
+window.addEventListener('blur', release);
 function renderPanel() {
-  const sel = S.sel; if (!sel) return; const body = $('#pBody'), sc = $('#panel').scrollTop;
+  const sel = S.sel; if (!sel) return;
+  if (held && Date.now() - held < 5000 && $('#pBody').childElementCount && $('#pBody')._sel === sel.id) { owed = true; return; }
+  $('#pBody')._sel = sel.id; const body = $('#pBody'), sc = $('#panel').scrollTop;
   body.innerHTML = sel.type === 'job' ? jobPanel() : nodePanel(sel.id); $('#panel').scrollTop = sc;
 }
 function nodePanel(id) {
@@ -363,7 +385,7 @@ function jobPanel() {
   let h = `<h2 style="color:color-mix(in srgb,${h0} 80%,#fff)">${markTag(j)}${esc(j.kind === 'session' ? j.label : j.name)}</h2><div class="sub">${j.kind === 'session' ? `Claude-Sitzung ${esc(j.sid.slice(0, 8))}` : `Agent · ${esc(j.task)}`} · <b>${JSTATE_TXT[j.state]}</b> · zuletzt ${fmtAge(age)}</div>`;
   h += `<div class="grid2"><div class="tile"><small>Werkzeugaufrufe</small><b>${j.tools}</b> <em>${j.rate}/min</em></div><div class="tile"><small>Tokens</small><b>${fmtTok(j.tok_out)}</b> <em>aus · ${fmtTok(j.tok_in)} ein</em></div><div class="tile"><small>Modell</small><b style="font-size:13px">${esc(shortModel(j.model) || '–')}</b></div><div class="tile"><small>Dauer</small><b>${j.started ? fmtAge(Date.now() / 1000 - j.started) : '–'}</b></div></div>`;
   if (j.kind === 'agent') h += `<h3>Wer hat ihn losgeschickt?</h3>${chainHtml(S.jobs[j.id] || j)}`;
-  h += `<h3>Läuft auf</h3><div class="route"><span class="rtag" data-nid="nb" style="--tc:${ncolor('nb')}">${esc(nlabel('nb'))}</span>${(j.targets || []).filter(t => t !== 'nb').map(t => `<span class="arr">⇒</span><span class="rtag" data-nid="${esc(t)}" style="--tc:${ncolor(t)}">${esc(nlabel(t))}</span>`).join('')}</div>`;
+  h += `<h3>Läuft auf</h3><div class="route"><span class="rtag" data-nid="${esc(S.home)}" style="--tc:${ncolor(S.home)}">${esc(nlabel(S.home))}</span>${(j.targets || []).filter(t => t !== S.home).map(t => `<span class="arr">⇒</span><span class="rtag" data-nid="${esc(t)}" style="--tc:${ncolor(t)}">${esc(nlabel(t))}</span>`).join('')}</div>`;
   if ((j.comps || []).length) h += `<h3>Komponenten</h3><div class="route">${j.comps.filter(c => S.comp[c]).map(c => `<span class="rtag" data-nid="${esc(S.comp[c].node)}" style="--tc:${ncolor(S.comp[c].node)}">${esc(S.comp[c].label)}</span>`).join('')}</div>`;
   if (d && d.brief) h += `<h3>Auftrag</h3><div class="brief">${esc(d.brief)}</div>`; else if (j.task) h += `<h3>Auftrag</h3><div class="brief">${esc(j.task)}</div>`;
   if (d && d.pending_list && d.pending_list.length) h += `<h3>Läuft gerade</h3>${d.pending_list.map(p => `<div class="ev" style="--h:${h0}"><time>${p.since} s</time><span class="ei">⏳</span><div class="et">${esc(p.tool)}: ${esc(p.text)}</div></div>`).join('')}`;
@@ -406,9 +428,9 @@ function onEvent(e) {
   const j = S.jobs[e.job], h = j ? jcol(j) : '#8ab4ff';
   if (e.kind === 'tool' || e.kind === 'spawn' || e.kind === 'msg') {
     const tg = (e.targets || []).filter(t => S.N[t]);
-    if (tg.length) emit(pathFor(tg), h, { r: 7.5 }); else pulse('nb', h);
+    if (tg.length) emit(pathFor(tg), h, { r: 7.5 }); else pulse(S.home, h);
   } else if (e.kind === 'api') {
-    const now = performance.now(); S.apiAt = S.apiAt || {}; if (now - (S.apiAt[e.job] || 0) > 1400) { S.apiAt[e.job] = now; emit(pathFor(['anthropic']), h, { r: 5, speed: 760 }); }
+    const now = performance.now(); S.apiAt = S.apiAt || {}; if (now - (S.apiAt[e.job] || 0) > 1400) { S.apiAt[e.job] = now; if (S.N.claude && S.N.anthropic) { emit(['claude', 'anthropic'], h, { r: 6, speed: 260 }); setTimeout(() => emit(['anthropic', 'claude'], '#d97757', { r: 6, speed: 260 }), 600); } }
   }
   if (e.job) { const row = document.querySelector(`#jobs [data-jid="${CSS.escape(e.job)}"]`); if (row) { row.animate([{ background: h + '59' }, { background: 'transparent' }], { duration: 900 }); } }
 }
@@ -418,7 +440,7 @@ function connect() {
     lastMsg = Date.now(); const d = JSON.parse(m.data);
     if (d.type === 'hello') {
       if (S.version && S.version !== d.version) return location.reload();
-      S.version = d.version; if (!S.topo) { S.topo = mergeClaude(d.topology); world.appendChild($('#ticker')); build(); applyKiosk(); }
+      S.version = d.version; if (!S.topo) { S.home = d.topology.home || 'nb'; S.topo = claudeColumn(d.topology); world.appendChild($('#ticker')); build(); applyKiosk(); }
       onTick(d.state); S.events = []; S.evIdx = {}; d.recent.forEach(e => { if (e.type === 'evt' || e.type === 'node' || e.type === 'result') addTicker(e); }); renderTicker();
     } else if (d.type === 'tick') onTick(d); else onEvent(d);
     $('#conn').className = 'conn ok'; $('#conn span').textContent = 'live'; $('#banner').hidden = true;
@@ -446,10 +468,10 @@ view.addEventListener('pointerdown', e => {
   if (e.button !== 0 || e.target.closest('a,button,.jobs,.fig,.jrow,.tog,#ticker,.n-more')) return;
   const head = e.target.closest('.node .n-head');
   drag = head ? { node: head.closest('.node').dataset.id, sx: e.clientX, sy: e.clientY, p0: anchor(head.closest('.node').dataset.id).slice(), moved: false } : { pan: true, sx: e.clientX, sy: e.clientY, x0: S.v.x, y0: S.v.y, moved: false };
-  view.setPointerCapture(e.pointerId);
 });
 view.addEventListener('pointermove', e => {
   if (!drag) return; const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (!drag.moved) return;
+  if (!view.hasPointerCapture(e.pointerId)) view.setPointerCapture(e.pointerId);     // erst beim Ziehen: sonst landet der Klick auf der Flaeche statt auf der Karte
   if (drag.node && isNarrow()) return;
   if (drag.pan) { S.userView = true; S.v.x = drag.x0 + dx; S.v.y = drag.y0 + dy; applyView(); view.classList.add('drag'); }
   else { S.pos[posKey(drag.node)] = { fx: (drag.p0[0] + dx / S.v.k) / S.size[0], fy: (drag.p0[1] + dy / S.v.k) / S.size[1] }; layout(); }   // anteilig, passt zu jeder Fenstergroesse
@@ -469,7 +491,7 @@ document.addEventListener('click', e => {
   const nid = t.closest('[data-nid]'); if (nid) return select({ type: 'node', id: nid.dataset.nid });
   const ev = t.closest('[data-ev]'); if (ev) { const id = ev.dataset.ev; S.evOpen.has(id) ? S.evOpen.delete(id) : S.evOpen.add(id); return renderPanel(); }
   const jid = t.closest('[data-jid]'); if (jid && jid.dataset.jid) return select({ type: 'job', id: jid.dataset.jid });
-  const node = t.closest('.node'); if (node && !drag) return select({ type: 'node', id: node.dataset.id });
+  const node = t.closest('.node'); if (node && !drag && node.dataset.id !== 'claude') return select({ type: 'node', id: node.dataset.id });
   if (t.closest('#pClose')) return select(null);
   if (t.closest('#bAlerts')) { $('#alerts').classList.toggle('closed'); renderBar(); return; }
   if (!t.closest('#alerts')) $('#alerts').classList.add('closed');

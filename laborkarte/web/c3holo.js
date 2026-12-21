@@ -1,7 +1,10 @@
 /* Leinwaende in der 3D-Stadt. Die Inhaltsseite (#panel) und geoeffnete Webseiten stehen weltfest in der Szene, in Freiflug und Strategie.
+   Die Inhaltsseite bleibt dabei lesbar: in der Strategie wird sie ins Bild zurueckgeholt, wenn sie ueber den Rand ragen wuerde.
    Freiflug: bedient wird mit dem Fadenkreuz; Strategie und Fokus: mit dem Mauszeiger. Rechtsklick ist immer "zurueck", eine Stufe pro Klick:
-   Tippen beenden, Fokus verlassen, sonst Leinwand schliessen. Webseiten laufen in einem kopflosen Browser beim Dienst (/api/canvas/, nur auf diesem Rechner). */
+   Tippen beenden, Fokus verlassen, sonst Leinwand schliessen. Webseiten laufen in einem kopflosen Browser beim Dienst (/api/canvas/, nur auf diesem Rechner).
+   Shells (unter Linux an, "shell": false in config.json schaltet sie ab) sind Leinwaende derselben Art, siehe lk/shell.py. */
 import * as THREE from './vendor/three.module.min.js';
+import { ensure as consent } from './consent.js';
 
 const PW = 564, PH = 720, BAR = 50, VW = 1024, VH = 640, MAXWEB = 4;
 const CLICKABLE = 'a,button,summary,label,[data-jid],[data-nid],[data-ev],[data-detail],.tog';
@@ -23,6 +26,8 @@ export function createHolo(api) {
   let content = null;                 // Leinwand mit der Inhaltsseite
   const webs = [];                    // Leinwaende mit Webseiten
   let serial = 0, selKey = '', clicking = 0;
+  const kick = () => api.kick && api.kick();
+  const hears = () => live() && !(api.covered && api.covered());      // liegt der 3D-Arbeitsplatz darueber, gehoeren Maus und Tasten ihm
   let typing = null, focus = null, over = null, aimEl = null, drag = null, right = null;
   let sess = null, sessP = null, polling = false;
 
@@ -46,7 +51,7 @@ export function createHolo(api) {
     h.quat = cam.quaternion.clone();
     h.model = new THREE.Matrix4().compose(h.pos, h.quat, new THREE.Vector3(1, 1, 1));
     h.inv = h.model.clone().invert();
-    h.placed = true; h.order = ++serial;
+    h.placed = true; h.order = ++serial; h.aspect = cam.aspect;
   }
   function placeContent() {
     if (api.cam() === 'free') place(content, half => Math.min(.99 - half, .07 + half), 0, .46, .8);
@@ -140,17 +145,17 @@ export function createHolo(api) {
     if (focus && focus.h === h) dropFocus();
     if (over === h) over = null;
     if (drag && drag.h === h) drag = null;
-    if (h.id) call('close', { id: h.id }).catch(() => { });
+    if (h.id) (h.term ? shellCall : call)('close', { id: h.id }).catch(() => { });
   }
   function close(h) { if (h.kind === 'web') closeWeb(h); else api.deselect(); }
 
   async function pump() {                                    // eine einzige Abholschleife fuer alle Web-Leinwaende
     if (polling) return; polling = true;
     const td = new TextDecoder();
-    while (webs.some(h => h.id)) {
+    while (webs.some(h => h.id && !h.term)) {
       const now = performance.now(), want = {}, keep = [];
       for (const h of webs) {
-        if (!h.id) continue;
+        if (!h.id || h.term) continue;                       // Shells holen ihr Raster selbst
         const hot = h === over || h === typing || (focus && focus.h === h) || h.seq === 0;
         if (live() && !document.hidden && (h.shown || h.seq === 0) && (hot || now - h.last > 450)) { want[h.id] = h.got || 0; h.last = now; }
         else keep.push(h.id);
@@ -163,7 +168,7 @@ export function createHolo(api) {
         const n = new DataView(buf).getUint32(0), head = JSON.parse(td.decode(new Uint8Array(buf, 4, n)));
         let off = 4 + n;
         for (const f of head.frames) {
-          const h = webs.find(q => q.id === f.id), bytes = new Uint8Array(buf, off, f.len); off += f.len;
+          const h = webs.find(q => !q.term && q.id === f.id), bytes = new Uint8Array(buf, off, f.len); off += f.len;
           if (!h) continue;
           h.got = f.seq;                                     // naechstes Bild schon holen, waehrend dieses dekodiert wird
           createImageBitmap(new Blob([bytes], { type: 'image/jpeg' })).then(bmp => {
@@ -171,13 +176,109 @@ export function createHolo(api) {
             bmp.close();
           }, () => { });
         }
-        for (const id of head.gone) { const h = webs.find(q => q.id === id); if (h) closeWeb(h); }
-        for (const h of webs) { const i = head.info[h.id]; if (i && i.url && i.url !== h.url) { h.url = i.url; h.el.querySelector('.u').textContent = i.url.replace(/^https?:\/\//, ''); } }
+        for (const id of head.gone) { const h = webs.find(q => !q.term && q.id === id); if (h) closeWeb(h); }
+        for (const h of webs) { const i = !h.term && head.info[h.id]; if (i && i.url && i.url !== h.url) { h.url = i.url; h.el.querySelector('.u').textContent = i.url.replace(/^https?:\/\//, ''); } }
       } catch (e) { await new Promise(r => setTimeout(r, 800)); }
     }
     polling = false;
   }
+  /* ------------------------------------------------------------ Shells (lk/shell.py): eine Leinwand wie bei Webseiten, gezeichnet aus dem Raster */
+  let shells = null;                                         // {token, nodes, cols, rows} oder null
+  async function shellSession() {
+    if (location.hostname !== '127.0.0.1') return;          // nur dort bedient der Dienst Shells
+    try {
+      const r = await fetch('/api/shell/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LK-Page': '1' }, body: '{}' });
+      shells = r.ok ? await r.json() : null;
+    } catch (e) { shells = null; }
+  }
+  async function shellCall(op, body, retry = true) {
+    if (!shells) await shellSession();
+    if (!shells) throw new Error('nicht verfügbar');
+    const r = await fetch('/api/shell/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LK-Page': '1', 'X-LK-Shell': shells.token }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && retry) { await shellSession(); return shellCall(op, body, false); }      // der Dienst wurde neu gestartet: neuer Schluessel, derselbe Aufruf noch einmal
+    if (r.status === 428) shells.consent = false;              // die Zustimmung wurde zurueckgenommen: naechstes Mal wieder fragen
+    if (!r.ok) throw new Error(d.error || r.status);
+    return d;
+  }
+  function drawShell(h, d) {
+    const g = h.g, cw = (VW - 32) / shells.cols, lh = (VH - 24) / shells.rows;
+    g.fillStyle = '#0a101c'; g.fillRect(0, 0, VW, VH);
+    g.textBaseline = 'middle';
+    d.rows.forEach((runs, y) => {
+      let x = 0;
+      for (const [text, fg, bg, bold] of runs) {
+        const n = [...text].length, px = 16 + x * cw, py = 12 + y * lh;
+        if (bg) { g.fillStyle = bg; g.fillRect(px, py, n * cw + .5, lh + .5); }
+        g.fillStyle = fg || '#d5deee'; g.font = `${bold ? 'bold ' : ''}20px "DejaVu Sans Mono", "Hack", ui-monospace, monospace`;
+        let i = 0;
+        for (const ch of text) { if (ch !== ' ') g.fillText(ch, px + i * cw, py + lh / 2 + 1); i++; }
+        x += n;
+      }
+    });
+    if (d.cursor && d.alive) { g.fillStyle = '#6ee7a8'; g.globalAlpha = .75; g.fillRect(16 + d.cursor[0] * cw, 12 + d.cursor[1] * lh, cw, lh); g.globalAlpha = 1; }
+  }
+  async function watchShell(h) {
+    let seq = 0, errors = 0;
+    while (webs.includes(h)) {
+      try {
+        const d = await shellCall('screen', { id: h.id, seq, wait: document.hidden ? 0 : 8 });
+        errors = 0; seq = d.seq;
+        if (d.rows) { drawShell(h, d); h.seq = seq; h.screen = d.rows.map(r => r.map(q => q[0]).join('')).join('\n'); h.el.classList.add('ready'); kick(); }
+        if (!d.alive) { if (focus && focus.h === h) leaveFocus(); setTimeout(() => closeWeb(h), 900); return; }          // erst zurueckfahren, dann weg
+        if (document.hidden) await new Promise(r => setTimeout(r, 1500));
+      } catch (e) {
+        if (++errors > 3) { closeWeb(h); return; }
+        await new Promise(r => setTimeout(r, 700));
+      }
+    }
+  }
+  const hasShell = node => live() && !!shells && shells.nodes.includes(node);
+  async function openShell(node, label) {
+    const running = () => { const old = webs.find(q => q.term && q.node === node); if (old) { old.order = ++serial; startTyping(old); } return !!old; };
+    if (running()) return;
+    if (!shells || !shells.consent) {                          // beim ersten Mal die Sicherheitsabfrage, vorher startet der Dienst nichts
+      if (!await consent(() => { typing = null; api.dropKeys(); })) return;
+      await shellSession();
+      if (running()) return;
+    }
+    while (webs.length >= MAXWEB) closeWeb(webs[0]);
+    const el = document.createElement('div'); el.className = 'c3h c3web c3term';
+    el.innerHTML = `<div class="wb"><span class="u"></span><em>Tippen · Rechtsklick beendet</em><button data-a="focus" title="Groß zeigen">${I.focus}</button><button data-a="close" title="Shell beenden">${I.close}</button></div><canvas width="${VW}" height="${VH}"></canvas><div class="msg">Verbindung wird aufgebaut …</div>`;
+    layer.appendChild(el);
+    const h = { kind: 'web', term: true, node, el, w: VW, h: VH + BAR, url: '', id: null, seq: 0, last: 0, q: [], text: '', busy: false, placed: false, shown: false, g: el.querySelector('canvas').getContext('2d') };
+    el.querySelector('.u').textContent = 'Shell · ' + label;
+    webs.push(h); placeWeb(h); startTyping(h); kick();
+    try {
+      const d = await shellCall('open', { node });
+      if (!webs.includes(h)) { shellCall('close', { id: d.id }).catch(() => { }); return; }
+      h.id = d.id; flush(h); watchShell(h);
+    } catch (e) {
+      el.querySelector('.msg').textContent = 'Hier lässt sich keine Shell öffnen (' + e.message + ').';
+    }
+  }
+  const KEYS = { Enter: '\r', Backspace: '\x7f', Tab: '\t', ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', ArrowRight: '\x1b[C', ArrowLeft: '\x1b[D', Home: '\x1b[H', End: '\x1b[F', Delete: '\x1b[3~', PageUp: '\x1b[5~', PageDown: '\x1b[6~', Insert: '\x1b[2~' };
+  function keyBytes(ev) {
+    if (ev.t === 'text') return ev.text;
+    if (ev.t !== 'key' || !ev.down) return '';
+    if (KEYS[ev.key]) return KEYS[ev.key];
+    if ([...ev.key].length !== 1) return '';
+    const ctrl = ev.mods & 2, alt = ev.mods & 1;
+    if (ctrl && !alt && /^[a-z@\[\\\]^_ ]$/i.test(ev.key)) return String.fromCharCode(ev.key.toUpperCase().charCodeAt(0) & 31);
+    return alt && !ctrl ? '\x1b' + ev.key : ev.key;                 // AltGr meldet Strg+Alt: das Zeichen selbst
+  }
+  async function flush(h) {
+    if (h.busy || !h.id) return;
+    h.busy = true;
+    while (h.text && webs.includes(h)) {
+      const data = h.text.slice(0, 8000); h.text = h.text.slice(data.length);
+      try { await shellCall('input', { id: h.id, data }); } catch (e) { h.text = ''; }
+    }
+    h.busy = false;
+  }
+
   function send(h, ev) {                                     // Eingaben bleiben in Reihenfolge; Mausbewegungen duerfen zusammenfallen
+    if (h.term) { h.text += keyBytes(ev); flush(h); return; }
     if (!h.id) return;
     const last = h.q[h.q.length - 1];
     if (ev.t === 'move' && last && last.t === 'move') h.q[h.q.length - 1] = ev;
@@ -210,7 +311,7 @@ export function createHolo(api) {
   }
   function leaveFocus() {
     if (!focus || focus.dir < 0) return;
-    focus.dir = -1; typing = null;
+    focus.dir = -1; typing = focus.h.term ? focus.h : null;
     if (focus.relock && api.cam() === 'free') api.relock();
   }
   function dropFocus() { focus = null; typing = null; }
@@ -249,6 +350,7 @@ export function createHolo(api) {
     if (b) { barAction(h, b.dataset.a); return; }
     if (el.closest('.wb')) { if (!(focus && focus.h === h && focus.dir > 0)) enterFocus(h); return; }     // Titelleiste: gross zeigen
     const p = pagePoint(h, x, y); if (!p || !p.inside) return;
+    if (h.term) { h.order = ++serial; startTyping(h); return; }
     if (typing && typing !== h) typing = null;
     h.order = ++serial; drag = { h };
     send(h, { t: 'move', x: p.x, y: p.y }); send(h, { t: 'down', x: p.x, y: p.y });
@@ -259,7 +361,7 @@ export function createHolo(api) {
   }
 
   window.addEventListener('pointerdown', e => {
-    if (!live()) return;
+    if (!hears()) return;
     const L = locked(), [cx, cy] = L ? centre() : [e.clientX, e.clientY];
     const hit = L ? hitAt(cx, cy) : (() => { const h = byEl(e.target); return h ? { h, el: e.target } : null; })();
     if (e.button === 2) {
@@ -295,16 +397,16 @@ export function createHolo(api) {
       if (live() && !locked() && r.moved < 6) { back(r.h && all().includes(r.h) ? r.h : null); api.clearHover(); }
     }
   }, true);
-  window.addEventListener('contextmenu', e => { if (live()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  window.addEventListener('contextmenu', e => { if (hears()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   window.addEventListener('click', e => {
-    if (!live()) return;
+    if (!hears()) return;
     const h = byEl(e.target); if (!h || h.kind !== 'content') return;
     clicking++; setTimeout(() => clicking--, 60);             // Auswahl aus der Leinwand heraus: weder wegfliegen noch umstellen
     const a = e.target.closest('a[href]');
     if (a && sess && /^https?:\/\//i.test(a.href) && !e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); openWeb(a.href); }
   }, true);
   window.addEventListener('wheel', e => {
-    if (!live()) return;
+    if (!hears()) return;
     const L = locked(), [x, y] = L ? centre() : [e.clientX, e.clientY];
     const hit = L ? hitAt(x, y) : (() => { const h = byEl(e.target); return h ? { h, el: e.target } : null; })();
     if (!hit) { if (focus) { e.preventDefault(); e.stopImmediatePropagation(); } return; }
@@ -322,7 +424,7 @@ export function createHolo(api) {
   }, { capture: true, passive: false });
   const mods = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
   function onKey(e, down) {
-    if (!live()) return;
+    if (!hears()) return;
     if (focus && focus.dir > 0 && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (down) leaveFocus(); return; }
     if (typing) {
       if (e.key === 'Escape') { e.stopImmediatePropagation(); typing = null; return; }
@@ -337,7 +439,7 @@ export function createHolo(api) {
   window.addEventListener('keydown', e => onKey(e, true), true);
   window.addEventListener('keyup', e => { if (typing || (focus && e.key === 'Escape')) onKey(e, false); }, true);
   window.addEventListener('paste', e => {
-    if (!live() || !typing) return;
+    if (!hears() || !typing) return;
     const t = e.clipboardData && e.clipboardData.getData('text'); e.preventDefault(); e.stopImmediatePropagation();
     if (t) send(typing, { t: 'text', text: t.slice(0, 20000) });
   }, true);
@@ -359,6 +461,24 @@ export function createHolo(api) {
 
   /* ------------------------------------------------------------ pro Bild */
   const M = new THREE.Matrix4(), T = new THREE.Matrix4(), Vp = new THREE.Matrix4(), v = new THREE.Vector3();
+  const hudBar = $('.c3bar');
+  /* M bildet die Leinwand auf den Bildschirm ab. Ragt sie ueber den Rand oder unter die Knopfleiste, wird das fertige Bild
+     verschoben und notfalls verkleinert; k blendet das beim Vergroessern aus. */
+  function keepInside(h, W, H, k) {
+    const e = M.elements, xs = [], ys = [];
+    for (const [x, y] of [[0, 0], [h.w, 0], [0, h.h], [h.w, h.h]]) {
+      const ww = e[3] * x + e[7] * y + e[15]; if (ww <= 0) return;
+      xs.push((e[0] * x + e[4] * y + e[12]) / ww); ys.push((e[1] * x + e[5] * y + e[13]) / ww);
+    }
+    const x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0;
+    const left = 8, right = W - 8, top = (hudBar ? hudBar.offsetTop + hudBar.offsetHeight : 0) + 8, bottom = H - 8;
+    if (x0 >= left && y0 >= top && x0 + bw <= right && y0 + bh <= bottom) return;
+    const s = Math.max(.05, Math.min(1, (right - left) / bw, (bottom - top) / bh));
+    const tx = Math.max(left, Math.min(right - s * bw, x0)) - s * x0, ty = Math.max(top, Math.min(bottom - s * bh, y0)) - s * y0;
+    const sk = 1 + (s - 1) * k;
+    M.premultiply(T.set(sk, 0, 0, tx * k, 0, sk, 0, ty * k, 0, 0, 1, 0, 0, 0, 0, 1));
+  }
+  function rehang(now, wait) { content.placed = false; content.wait = wait; content.since = now; }
   function setAim(el) {
     if (el === aimEl) return;
     if (aimEl) aimEl.classList.remove('c3aim');
@@ -368,6 +488,10 @@ export function createHolo(api) {
     if (!live()) { sync(); return; }
     if (S.sel && !content) { onSelect(S.sel, false); }
     if (!S.sel && content) detachPanel();
+    if (content && content.placed && !(focus && focus.h === content)) {
+      if (api.flying()) rehang(now, true);                                                     // die Kamera faehrt woandershin: danach neu aufhaengen
+      else if (Math.abs(api.camera().aspect - content.aspect) > .001) rehang(now, false);      // Fenster hat eine andere Form
+    }
     if (content && !content.placed && (!content.wait || api.settled() || now - content.since > 2500)) placeContent();
     if (focus) applyFocus(now);
     const cam = api.camera(); cam.updateMatrixWorld();
@@ -385,11 +509,13 @@ export function createHolo(api) {
           if (!front) show = false;
         }
       }
+      if (!show && h === content && h.placed && !focus && api.cam() !== 'free') rehang(now, true);     // Strategie: nie hinter der Kamera verlieren
       if (show !== h.shown) { h.shown = show; h.el.style.visibility = show ? 'visible' : 'hidden'; }
       else if (!h.el.style.visibility) h.el.style.visibility = show ? 'visible' : 'hidden';
       if (!show) continue;
       M.copy(Vp).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(h.model)
         .multiply(T.makeScale(h.s, -h.s, h.s)).multiply(T.makeTranslation(-h.w / 2, -h.h / 2, 0));
+      if (h === content && api.cam() !== 'free') keepInside(h, W, H, focus && focus.h === h ? 1 - focus.t : 1);
       const q = M.elements; q[2] = 0; q[6] = 0; q[10] = 1; q[14] = 0;
       const css = 'matrix3d(' + Array.from(q, x => Math.abs(x) < 1e-10 ? 0 : +x.toPrecision(9)).join(',') + ')';
       if (css !== h.css || !h.el.style.transform) { h.css = css; h.el.style.transform = css; }
@@ -425,9 +551,13 @@ export function createHolo(api) {
     c3.classList.remove('c3-focus'); bg.style.display = 'none'; fhint.style.display = 'none';
   }
 
+  /* die Kamera ist woandershin gefahren: die Tafel neu vor sie haengen, sobald sie steht */
+  function again() { if (content && content.placed && !(focus && focus.h === content)) { content.placed = false; content.since = performance.now(); content.wait = true; } }
+
   session();
+  shellSession();
   return {
-    update, sync, onSelect, openWeb, calm,
+    update, sync, onSelect, again, openWeb, openShell, hasShell, untype: () => { typing = null; drag = null; right = null; }, calm,
     any: () => all().length > 0,
     over: () => !!over || !!drag || !!focus,
     on: live,

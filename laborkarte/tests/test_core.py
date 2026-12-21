@@ -176,6 +176,31 @@ class ClaudeTests(unittest.TestCase):
             self.assertEqual(tool["result"], "up 3 days")
 
 
+class StoppedAgentTests(unittest.TestCase):
+    def test_interrupt_is_not_a_new_task(self):
+        with tempfile.TemporaryDirectory() as d:
+            sub = os.path.join(d, "proj", "abcd1234", "subagents")
+            os.makedirs(sub)
+            now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+            def user(text):
+                return json.dumps({"type": "user", "timestamp": now, "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n"
+            path = os.path.join(sub, "agent-xyz.jsonl")
+            with open(path, "w") as f:
+                f.write(user("Du heisst Otto") + user("[Request interrupted by user for tool use]"))
+            with open(os.path.join(sub, "agent-xyz.meta.json"), "w") as f:
+                json.dump({"description": "Otto: Pruefung"}, f)
+            os.utime(os.path.join(sub, "agent-xyz.meta.json"), (time.time() - 60, time.time() - 60))
+            w = ClaudeWatcher(Topology(TOPO), Bus(), {"claude_projects": d})
+            w.discover()
+            w.follow()
+            job = w.jobs["a:xyz"]
+            self.assertEqual((job.state(time.time()), job.doing), ("done", "wurde gestoppt"))
+            with open(path, "a") as f:
+                f.write(user("Mach bitte weiter"))
+            w.follow()
+            self.assertNotEqual(job.state(time.time()), "done")
+
+
 class OriginTests(unittest.TestCase):
     """Wer hat wen losgeschickt, und wo arbeitet er."""
 

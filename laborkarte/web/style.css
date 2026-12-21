@@ -284,8 +284,10 @@ body.narrow .jobs{max-height:104px}
 }
 
 /* ------------------------------------------------------------------ Notebook-Karte samt Claude Code */
-#n-nb,#n-nb.open{width:600px}
-#n-nb .figs{grid-template-columns:repeat(3,minmax(0,1fr))}
+#n-claude,#n-claude.open,#n-anthropic,#n-anthropic.open{width:600px}
+.cc-here{display:flex;align-items:center;gap:7px;margin:0 19px 12px;color:#c4b5fd;font-size:16px}
+#n-claude .cc{border-top:0;padding-top:0}
+#n-claude .cc-h b,#n-claude .cc-h svg{display:none}
 .cc{border-top:1px solid var(--line);padding-top:10px;cursor:default}
 .cc-h{display:flex;align-items:center;gap:9px;padding:0 19px 6px;color:#c4b5fd}
 .cc-h b{font-size:21px;color:var(--txt)} .cc-h small{font-size:17px;color:var(--dim)}
@@ -330,3 +332,13 @@ body:not(.narrow) .node.wide>.n-body>.msg{white-space:normal}
 body:not(.narrow) .node.wide>.n-body>.vd{margin-top:0}
 body:not(.narrow) .node.wide .vdc{gap:5px;padding-left:5px;padding-right:4px}
 body:not(.narrow) .node.wide>.n-more{grid-column:1/-1}
+
+/* Steuern ueber Meerkat (bridge.js) */
+.lkb-row{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+.lkb-b{display:inline-flex;align-items:center;gap:9px;padding:11px 17px;border-radius:12px;border:1px solid #2f4a7a;background:#12203a;color:#dbe6ff;font-weight:600;font-size:20px;font-family:inherit;cursor:pointer}
+.lkb-b:hover{background:#1b3158;border-color:#4c8dff} .lkb-b i{font-style:normal;color:#7fb0ff}
+.lkb-msg{margin:6px 0 10px;padding:12px 15px;border-radius:12px;border:1px solid var(--line);background:#0b1322;font-size:19px;white-space:pre-wrap}
+.lkb-msg.warn{border-color:#d9a441;background:#2a2010} .lkb-msg.ok{border-color:#2f8f62} .lkb-msg.err{border-color:#c2504f;background:#2a1215} .lkb-msg.busy{color:var(--dim)}
+
+/* was ein Helfer genau tut (Inhaltsseite, einfache Ansicht) */
+.s-now{display:block;color:#e4ecff;margin-top:2px}

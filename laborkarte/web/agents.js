@@ -14,7 +14,7 @@ const compName = c => S.simple ? (c.pl || c.label) : c.label;
 /* ------------------------------------------------------------------ Arbeitsorte */
 function workplaces(j) {                     // letzter Rechner der Kette = dort wird gearbeitet, davor nur Zwischenstationen
   const t = (j.targets || []).filter((x, i, a) => S.N[x] && a.indexOf(x) === i);
-  if (!t.length) return [{ node: 'nb', comps: [], via: false }];     // ohne anderes Ziel arbeitet er auf dem Notebook
+  if (!t.length) return [{ node: S.home, comps: [], via: false }];     // ohne anderes Ziel arbeitet er auf dem Notebook
   return t.map((x, i) => { const comps = (j.comps || []).filter(c => S.comp[c] && S.comp[c].node === x); return { node: x, comps, via: i < t.length - 1 && !comps.length }; });
 }
 const onDuty = j => j.kind === 'agent' ? j.state !== 'done' : j.state === 'run';
@@ -79,7 +79,7 @@ function chainHtml(j) {
 /* ------------------------------------------------------------------ Anordnung */
 const NARROW_BELOW = 1200, NARROW_W = 880, GAP = 22, EDGE = 8;      // EDGE: Rand ums Fenster in Bildschirmpunkten
 const isNarrow = () => view.clientWidth < NARROW_BELOW;
-const baseW = n => n.id === 'nb' ? 600 : S.simple ? (n.small ? 320 : 380) : n.small ? 220 : 350;
+const baseW = n => n.kind === 'claude' || n.id === 'anthropic' ? 600 : S.simple ? (n.small ? 320 : 380) : n.small ? 220 : 350;
 const headH = n => n.small ? 40 : 84;
 const anchor = id => (S.lay && S.lay[id]) || nodePos(id);
 function cardItem(n) {
@@ -91,24 +91,25 @@ function putCard(it, x, top) {
 }
 /* Breites Fenster: die Welt bekommt genau das Seitenverhaeltnis des Fensters. Erst wird der kleinste Platzbedarf gemessen,
    dann der Rest als Abstand und Rahmenbreite verteilt – Karten und Schrift werden dabei nie verzerrt.
-   Im Labor steht das Notebook (mit Claude Code) in einer eigenen Spalte, darunter "Was gerade passiert". Diese Spalte reicht
+   Claude Code steht in einem eigenen Bereich, darunter "Was gerade passiert". Diese Spalte reicht
    bis zum unteren Rand; ein zweiter Standort belegt nur die Ecke rechts daneben, der Bereich darueber wird zum L. */
 function layoutWide() {
-  const TOP = 18, HEAD = 36, FOOT = 14, PAD = 20, COLGAP = 40, ZGAP = 18, SIDE = 4, TICKER_MIN = 220, JOBS_MIN = 150;
-  const tk = $('#ticker'), ticker = !tk.classList.contains('hidden'), nb = $('#n-nb'), jobs = $('#jobs');
-  nb.style.width = ''; jobs.style.maxHeight = JOBS_MIN + 'px';
+  const LINKGAP = 66, TOP = 18, HEAD = 36, FOOT = 14, PAD = 20, COLGAP = 40, ZGAP = 18, SIDE = 4, TICKER_MIN = 220, JOBS_MIN = 150;
+  const tk = $('#ticker'), ticker = !tk.classList.contains('hidden'), cc = $('#n-claude'), jobs = $('#jobs');
+  cc.style.width = ''; jobs.style.maxHeight = JOBS_MIN + 'px';
   const zones = S.topo.zones.filter(z => !z.under).map(z => {
     const items = S.topo.nodes.filter(n => n.zone === z.id).map(cardItem).sort((a, b) => nodePos(a.n.id)[1] - nodePos(b.n.id)[1]);
-    const side = items.find(a => a.n.id === 'nb'), head = items.filter(a => a.n.kind === 'network'), rest = items.filter(a => a !== side && !head.includes(a));
+    const side = items.find(a => a.n.kind === 'claude'), above = side && items.find(a => a.n.id === 'anthropic'), head = items.filter(a => a.n.kind === 'network'), rest = items.filter(a => a !== side && a !== above && !head.includes(a));
     const xs = rest.map(a => nodePos(a.n.id)[0]), mid = (Math.min(...xs) + Math.max(...xs)) / 2;
     const cols = rest.length ? [rest.filter(a => nodePos(a.n.id)[0] <= mid), rest.filter(a => nodePos(a.n.id)[0] > mid)].filter(c => c.length) : [];
     const colW = cols.map(c => Math.max(...c.map(a => a.w)));
     const headH0 = head.reduce((s, a) => s + a.h + GAP, 0), colH = Math.max(0, ...cols.map(c => c.reduce((s, a) => s + a.h + GAP, -GAP)));
     const devW = Math.max(0, ...head.map(a => a.w), colW.reduce((s, x) => s + x + COLGAP, -COLGAP));
-    const sideH = side ? side.h + (ticker ? GAP + TICKER_MIN : 0) : 0;
-    const w = PAD * 2 + devW + (side ? side.w + COLGAP : 0), h = HEAD + Math.max(headH0 + colH, sideH) + FOOT;
-    return { id: z.id, side, head, cols, colW, devW, w, h };
+    const sideH = side ? side.h + (above ? above.h + LINKGAP : 0) + (ticker ? GAP + TICKER_MIN : 0) : 0;
+    const w = PAD * 2 + devW + (side ? side.w + (devW ? COLGAP : 0) : 0), h = HEAD + Math.max(headH0 + colH, sideH) + FOOT;
+    return { id: z.id, side, above, head, cols, colW, devW, w, h };
   });
+  zones.sort((a, b) => !!a.side - !!b.side);                       // Claude Code samt „Was gerade passiert“ steht rechts
   const subs = S.topo.zones.filter(z => z.under).map(z => {       // zweite Standorte stehen unter ihrem Bereich
     const items = S.topo.nodes.filter(n => n.zone === z.id).map(cardItem);
     return { id: z.id, under: z.under, items, w: PAD * 2 + items.reduce((s, a) => s + a.w + COLGAP, -COLGAP), h: HEAD + Math.max(0, ...items.map(a => a.h)) + FOOT };
@@ -123,7 +124,7 @@ function layoutWide() {
   const minW = SIDE * 2 + zones.reduce((s, z) => s + z.w + ZGAP, -ZGAP), minH = TOP + Math.max(...zones.map(z => z.h)) + SIDE;
   const aspect = Math.max(1, view.clientWidth - EDGE * 2) / Math.max(1, view.clientHeight - EDGE * 2);
   const W = Math.round(Math.max(minW, minH * aspect)), H = Math.round(Math.max(minH, minW / aspect));
-  const extra = W - minW, bottom = H - SIDE, share = z => zones.length < 2 ? 1 : z.side ? .6 : .4 / (zones.length - 1);
+  const extra = W - minW, bottom = H - SIDE, share = z => zones.length < 2 ? 1 : z.side ? .2 : .8 / (zones.length - 1);
   S.busX = {}; S.dropX = null;
   let x = SIDE;
   const byId = {};
@@ -132,7 +133,8 @@ function layoutWide() {
     let left = x + PAD, y = TOP + HEAD, spare = width - z.w;
     const zBottom = z.sub ? bottom - z.sub.h - GAP - 6 : bottom;
     byId[z.id] = [x, TOP, width, zBottom - TOP];
-    const wider = z.side ? Math.min(spare * .3, 140) : 0, cw = z.side ? z.side.w + wider : 0; spare -= wider;
+    const wider = z.side ? Math.min(spare, 140) : 0, cw = z.side ? z.side.w + wider : 0; spare -= wider;
+    if (z.side && !z.devW) { left += spare / 2; spare = 0; }          // Spalte ohne Geraete daneben: mittig
     if (z.sub) {                                                      // zweiter Standort: rechts neben der Notebook-Spalte
       const top = zBottom + GAP + 6, s = z.sub, strip = z.side ? PAD * 2 + cw : 0, sx = x + (strip ? strip + ZGAP : 0), sw = x + width - sx;
       byId[s.id] = [sx, top, sw, bottom - top];
@@ -142,11 +144,13 @@ function layoutWide() {
       S.dropX = x + width + ZGAP / 2;
     }
     if (z.side) {
-      nb.style.width = cw + 'px';
-      const free = Math.max(0, (ticker ? zBottom - GAP - TICKER_MIN : bottom) - FOOT - y - nb.offsetHeight);      // Platz ueber das Mindestmass hinaus
+      cc.style.width = cw + 'px';
+      let ah = 0;                                                    // ueber Claude Code die Modell-API, dazwischen die Leitung
+      if (z.above) { z.above.el.style.width = cw + 'px'; z.above.w = cw; ah = z.above.el.offsetHeight + LINKGAP; putCard(z.above, left, y); }
+      const free = Math.max(0, (ticker ? zBottom - GAP - TICKER_MIN : bottom) - FOOT - y - ah - cc.offsetHeight);      // Platz ueber das Mindestmass hinaus
       jobs.style.maxHeight = JOBS_MIN + free * (ticker ? .6 : 1) + 'px';
-      z.side.w = cw; z.side.h = nb.offsetHeight; putCard(z.side, left, y);
-      const ty = y + z.side.h + GAP;
+      z.side.w = cw; z.side.h = cc.offsetHeight; putCard(z.side, left, y + ah);
+      const ty = y + ah + z.side.h + GAP;
       Object.assign(tk.style, { left: left + 'px', top: ty + 'px', width: cw + 'px', height: Math.max(TICKER_MIN, bottom - FOOT - ty) + 'px' });
       left += cw + COLGAP;
     }
@@ -164,18 +168,18 @@ function layoutWide() {
   });
   S.topo.nodes.forEach(n => {                     // von Hand verschobene Karten bleiben, wo man sie hingelegt hat
     const p = S.pos[posKey(n.id)]; if (!p || p.fx == null) return;
-    const it = cardItem(n); if (n.id === 'nb') it.w = nb.offsetWidth;
+    const it = cardItem(n); if (n.kind === 'claude' || n.id === 'anthropic') it.w = it.el.offsetWidth;
     putCard(it, p.fx * W - it.w / 2, p.fy * H - headH(n));
   });
   return { size: [W, H], zones: S.topo.zones.map(z => byId[z.id]) };
 }
 function layoutNarrow() {                                        // schmales Fenster: Bereiche untereinander, zwei Spalten
   let y = 34; const zones = []; S.busX = null;
-  $('#n-nb').style.width = ''; $('#jobs').style.maxHeight = ''; Object.assign($('#ticker').style, { width: '', height: '' });
+  $('#n-claude').style.width = ''; if ($('#n-anthropic')) $('#n-anthropic').style.width = ''; $('#jobs').style.maxHeight = ''; Object.assign($('#ticker').style, { width: '', height: '' });
   S.topo.zones.forEach(z => {
     const items = S.topo.nodes.filter(n => n.zone === z.id).map(cardItem).sort((a, b) => nodePos(a.n.id)[1] - nodePos(b.n.id)[1]);
     const top = y; y += 40;
-    const full = [...items.filter(a => a.n.id === 'nb'), ...items.filter(a => a.n.kind === 'network' || a.n.wide)];     // Notebook zuerst, volle Breite
+    const full = [...items.filter(a => a.n.id === 'anthropic'), ...items.filter(a => a.n.kind === 'claude'), ...items.filter(a => a.n.kind === 'network' || a.n.wide)];     // volle Breite
     full.forEach(a => { putCard(a, (NARROW_W - a.w) / 2, y); y += a.h + GAP; });
     const rest = items.filter(a => !full.includes(a));
     if (rest.length) {

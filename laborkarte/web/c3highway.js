@@ -1,0 +1,251 @@
+/* Laborkarte 3D – Autobahnen der Raumstation. Alles, was zwei Stellen verbindet, faehrt ueber die Mitte seines Bereichs: vom Knoten radial zum Kreisverkehr
+   um die Mitte (Heimnetz-Router bzw. Internet-Knoten), dort herum, und radial wieder hinaus; in einen anderen Bereich durch eine Luecke zwischen zwei Knoten und
+   ueber eine Bruecke. Jede Verbindung und jeder Auftragsfluss (ein "Benutzer") bekommt auf jedem Stueck, das er befaehrt, eine eigene Spur. */
+import * as THREE from './vendor/three.module.min.js';
+import { clamp, hash } from './c3kit.js';
+
+const Col = THREE.Color, TAU = Math.PI * 2;
+const LANE = 1.5, MAXW = 22;                        // Spurbreite, groesste Fahrbahnbreite (darueber werden die Spuren schmaler)
+const Y_ROAD = .53, Y_MARK = .57, Y_LANE = .6;
+const ASPHALT = [.028, .034, .05], EDGE = [.34, .46, .72], DASH = [.22, .27, .38];
+const lanesOf = n => Math.max(2, n);                                             // jede Strasse ist mindestens zweispurig
+const laneW = n => Math.min(LANE, MAXW / lanesOf(n));
+const laneAt = (i, n) => (i - (lanesOf(n) - 1) / 2) * laneW(n);                // seitlicher Versatz der Spur i von n
+const norm = a => ((a % TAU) + TAU) % TAU;
+const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));          // kuerzeste Drehung von a nach b
+
+/* L: Knoten -> {st, x, z}; ST: Stationen (ST[0] ist Claude Code); hub: Kennung der Claude-Station */
+export function createHighway(L, ST, hub) {
+  const station = id => id === hub ? ST[0] : L[id] && L[id].st;
+  const central = id => id === hub || !!(L[id] && L[id].mid) || Math.hypot(L[id].x - L[id].st.cx, L[id].z - L[id].st.cz) < 1;
+  const ringR = s => ({ ring: s.hub ? 31 : 58 * (s.scale || 1), cluster: 26, claude: 46, post: 24 })[s.kind];
+  const stubR = s => ({ ring: s.hub ? 14 : 30, cluster: 13, claude: 34, post: 12 })[s.kind];       // so weit reicht die Zufahrt an einen Knoten in der Mitte
+  const rimR = s => ({ ring: 134 * (s.scale || 1), cluster: (s.Rc || 140) + 34, claude: 72, post: s.R - 20 })[s.kind];
+  const nodeA = id => Math.atan2(L[id].x - L[id].st.cx, L[id].z - L[id].st.cz);
+  const at = (s, a, r, o = 0, y = Y_LANE) => [s.cx + Math.sin(a) * r + Math.cos(a) * o, y, s.cz + Math.cos(a) * r - Math.sin(a) * o];
+
+  /* Ausfahrten: je Nachbarbereich eine eigene Luecke zwischen zwei Knoten, moeglichst in dessen Richtung */
+  const gates = new Map();
+  function gate(s, t) {
+    let g = gates.get(s);
+    if (!g) {
+      gates.set(s, g = new Map());
+      const as = Object.keys(L).filter(id => L[id].st === s && !central(id)).map(id => norm(nodeA(id))).sort((a, b) => a - b);
+      const gaps = as.map((a, i) => norm(a + (norm(as[(i + 1) % as.length] - a) || TAU) / 2)), used = new Set();
+      for (const o of ST) {
+        if (o === s) continue;
+        const want = Math.atan2(o.cx - s.cx, o.cz - s.cz);
+        let best = null; gaps.forEach((a, i) => { if (!used.has(i) && (best === null || Math.abs(turn(a, want)) < Math.abs(turn(gaps[best], want)))) best = i; });
+        if (best === null) g.set(o, want); else { used.add(best); g.set(o, gaps[best]); }
+      }
+    }
+    return g.get(t);
+  }
+
+  /* ---------------------------------------------------------------- Weg als Folge von Stuecken */
+  const spoke = (id, a) => {
+    const s = station(id), mid = central(id), key = 'sp:' + id + (mid ? ':' + Math.round(norm(a) * 12) : '');
+    return { t: 'sp', key, s, a: mid ? a : nodeA(id), end: mid ? stubR(s) : Math.max(ringR(s) + 8, Math.hypot(L[id].x - s.cx, L[id].z - s.cz) - 9) };
+  };
+  function legs(u, v) {
+    const su = station(u), sv = station(v);
+    if (!su || !sv || u === v) return [];
+    const same = su === sv, gu = same ? 0 : gate(su, sv), gv = same ? 0 : gate(sv, su);
+    let au = central(u) ? null : nodeA(u), av = central(v) ? null : nodeA(v);
+    if (au === null) au = same ? (av === null ? 0 : av) : gu;
+    if (av === null) av = same ? au : gv;
+    const out = [{ ...spoke(u, au), dir: 'in' }];
+    if (same) out.push({ t: 'rg', s: su, a: au, da: turn(au, av) });
+    else {
+      const first = ST.indexOf(su) < ST.indexOf(sv), A = first ? su : sv, B = first ? sv : su, key = 'br:' + ST.indexOf(A) + '-' + ST.indexOf(B);
+      const br = { A, B, ga: gate(A, B), gb: gate(B, A) };
+      out.push({ t: 'rg', s: su, a: au, da: turn(au, gu) });
+      out.push({ t: 'gw', key, s: su, a: gu, flip: first ? 1 : -1, dir: 'out' });
+      out.push({ t: 'br', key, ...br, back: !first });
+      out.push({ t: 'gw', key, s: sv, a: gv, flip: first ? -1 : 1, dir: 'in' });
+      out.push({ t: 'rg', s: sv, a: gv, da: turn(gv, av) });
+    }
+    out.push({ ...spoke(v, av), dir: 'out' });
+    return out;
+  }
+  const chainLegs = chain => chain.slice(1).flatMap((v, i) => legs(chain[i], v));
+
+  /* ---------------------------------------------------------------- Spuren verteilen */
+  function assign(users) {
+    const corr = new Map(), rings = new Map();
+    const list = users.map(u => ({ u, legs: chainLegs(u.chain) })).filter(q => q.legs.length);
+    for (const q of list) for (const g of q.legs) {
+      if (g.t === 'rg') {
+        if (Math.abs(g.da) < .01) continue;
+        const r = rings.get(g.s) || rings.set(g.s, []).get(g.s), from = norm(g.da < 0 ? g.a + g.da : g.a) - .05, len = Math.abs(g.da) + .1;
+        const hit = (x, y) => norm(y.from - x.from) < x.len || norm(x.from - y.from) < y.len, me = { from, len, user: q.u.id };
+        let c = 0; while (r.some(o => o.lane === c && hit(o, me))) c++;
+        me.lane = c; g.lane = c; r.push(me);
+      } else {
+        let c = corr.get(g.key); if (!c) corr.set(g.key, c = { users: [], leg: g, end: 0 });
+        if (!c.users.includes(q.u.id)) c.users.push(q.u.id);
+        if (g.t === 'sp') c.end = g.end;
+      }
+    }
+    const ringN = new Map([...rings].map(([s, r]) => [s, 1 + Math.max(...r.map(o => o.lane))]));
+    return { list, corr, ringN };
+  }
+
+  /* ---------------------------------------------------------------- Linienzug einer Spur */
+  function bridgePts(g, o, y) {
+    const p = at(g.A, g.ga, rimR(g.A), o, y), q = at(g.B, g.gb, rimR(g.B), -o, y), d = Math.hypot(q[0] - p[0], q[2] - p[2]), hgt = Math.min(90, d * .2), out = [];
+    for (let i = 0; i <= 28; i++) { const t = i / 28; out.push([p[0] + (q[0] - p[0]) * t, y + hgt * Math.sin(Math.PI * t), p[2] + (q[2] - p[2]) * t]); }
+    return out;
+  }
+  function round(pts) {                                // Ecken an Ein- und Ausfahrten ausrunden
+    if (pts.length < 3) return pts;
+    const out = [pts[0]], mix = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], p = pts[i], b = pts[i + 1], l1 = Math.hypot(p[0] - a[0], p[2] - a[2]), l2 = Math.hypot(b[0] - p[0], b[2] - p[2]);
+      const cos = ((p[0] - a[0]) * (b[0] - p[0]) + (p[2] - a[2]) * (b[2] - p[2])) / (l1 * l2 || 1);
+      if (cos > .85 || l1 < .05 || l2 < .05) { out.push(p); continue; }
+      const s = mix(p, a, Math.min(.5, 5 / l1)), e = mix(p, b, Math.min(.5, 5 / l2));
+      for (let k = 0; k <= 5; k++) { const t = k / 5; out.push(mix(mix(s, p, t), mix(p, e, t), t)); }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+  /* legsList eines Benutzers -> Punkte [x,y,z]; lane(leg) liefert den seitlichen Versatz (0 = Mitte) */
+  function line(list, lane, y = Y_LANE) {
+    const pts = [], push = p => { const l = pts[pts.length - 1]; if (!l || Math.hypot(p[0] - l[0], p[1] - l[1], p[2] - l[2]) > .05) pts.push(p); };
+    let R = 0;
+    list.forEach((g, i) => {
+      if (g.t === 'br') { const b = bridgePts(g, lane(g), y); (g.back ? b.reverse() : b).forEach(push); return; }
+      if (g.t === 'rg') {
+        R = ringR(g.s) + lane(g);
+        const prev = list[i - 1], next = list[i + 1], o0 = lane(prev) * (prev.flip || 1), o1 = lane(next) * (next.flip || 1);
+        const a0 = g.a + Math.asin(clamp(o0 / R, -.8, .8)), a1 = g.a + g.da + Math.asin(clamp(o1 / R, -.8, .8)), d = turn(a0, a1), n = Math.max(1, Math.ceil(Math.abs(d) / .09));
+        for (let k = 0; k <= n; k++) push(at(g.s, a0 + d * k / n, R, 0, y));
+        return;
+      }
+      const o = lane(g) * (g.flip || 1), ringLeg = g.dir === 'in' ? list[i + 1] : list[i - 1], rr = ringR(g.s) + (ringLeg && ringLeg.t === 'rg' ? lane(ringLeg) : 0);
+      const inner = at(g.s, g.a, Math.sqrt(Math.max(1, rr * rr - o * o)), o, y), outer = at(g.s, g.a, g.t === 'gw' ? rimR(g.s) : g.end, o, y);
+      if (g.dir === 'in') { push(outer); push(inner); } else { push(inner); push(outer); }
+    });
+    return round(pts);
+  }
+  /* Weg ohne Spurversatz, fuer alles, was keine eigene Spur hat */
+  const center = chain => { const l = chainLegs(chain); return l.length ? line(l, () => 0) : []; };
+
+  /* ---------------------------------------------------------------- Meshes */
+  function strip(buf, pts, off, half, color, y) {
+    const o = buf.pos.length / 3;
+    pts.forEach((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; let dx = b[0] - a[0], dz = b[2] - a[2]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      const cx = p[0] - dz * off, cz = p[2] + dx * off, h = p[1] + y - Y_LANE;
+      buf.pos.push(cx + dz * half, h, cz - dx * half, cx - dz * half, h, cz + dx * half); buf.col.push(...color, ...color);
+      if (i) { const k = o + (i - 1) * 2; buf.idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    });
+  }
+  const dense = (pts, step) => {                       // gleichmaessig unterteilen (fuer gestrichelte Linien und den Lauf der Pfeile)
+    const out = [pts[0]], cum = [0];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(1, Math.ceil(d / step));
+      for (let k = 1; k <= n; k++) { out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, a[2] + (b[2] - a[2]) * k / n]); cum.push(cum[cum.length - 1] + d / n); }
+    }
+    return { pts: out, cum, len: cum[cum.length - 1] };
+  };
+  function dashes(buf, pts, off) {
+    const d = dense(pts, 1.6);
+    for (let i = 0; i + 1 < d.pts.length; i += 2) strip(buf, [d.pts[i], d.pts[i + 1]], off, .07, DASH, Y_MARK);
+  }
+  /* Fahrbahn entlang einer Mittellinie mit n Spuren */
+  function road(buf, pts, users, closedSide = true) {
+    const n = lanesOf(users), w = laneW(users), half = n * w / 2 + .5;
+    strip(buf.road, pts, 0, half, ASPHALT, Y_ROAD);
+    if (closedSide) for (const s of [-1, 1]) strip(buf.mark, pts, s * (half - .1), .11, EDGE, Y_MARK);
+    for (let i = 1; i < n; i++) dashes(buf.mark, pts, (i - n / 2) * w);
+  }
+  const mesh = (b, mat) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+    if (b.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+    g.setIndex(b.idx);
+    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.userData.noBatch = true; m.userData.wusel = null; return m;
+  };
+  const empty = () => ({ pos: [], col: [], idx: [] });
+
+  /* users: [{id, chain:[Knoten…], color:[r,g,b] oder hex, flow: bool, tint: THREE.Color (nur feste Verbindungen)}] */
+  let paths = new Map(), chains = new Map();
+  function build(group, users, dash, shipGeo) {
+    const { list, corr, ringN } = assign(users);
+    const offset = id => g => {
+      if (g.t === 'rg') { const n = ringN.get(g.s) || 1; return g.lane === undefined ? 0 : laneAt(g.lane, n); }
+      const c = corr.get(g.key); return c ? laneAt(c.users.indexOf(id), c.users.length) : 0;
+    };
+    const buf = { road: empty(), mark: empty() };
+    for (const [s, n] of ringN) {                      // Kreisverkehr
+      const R = ringR(s), pts = Array.from({ length: 97 }, (_, i) => at(s, i / 96 * TAU, R)), w = laneW(n), half = lanesOf(n) * w / 2 + .5;
+      strip(buf.road, pts, 0, half, ASPHALT, Y_ROAD);
+      for (const d of [-1, 1]) strip(buf.mark, pts, d * (half - .1), .11, EDGE, Y_MARK);
+      for (let i = 1; i < lanesOf(n); i++) dashes(buf.mark, pts, (i - lanesOf(n) / 2) * w);
+    }
+    for (const c of corr.values()) {
+      const g = c.leg, n = c.users.length, R = ringR(g.s || g.A);
+      if (g.t === 'sp' || g.t === 'gw') {
+        const edge = lanesOf(ringN.get(g.s) || 1) * laneW(ringN.get(g.s) || 1) / 2, end = g.t === 'gw' ? rimR(g.s) : c.end;
+        const from = end < R ? R - edge : R + edge, p = [at(g.s, g.a, from), at(g.s, g.a, end)];
+        strip(buf.road, [at(g.s, g.a, R), p[1]], 0, lanesOf(n) * laneW(n) / 2 + .5, ASPHALT, Y_ROAD - .005);
+        road(buf, p, n);
+      }
+      if (g.t === 'br') road(buf, bridgePts(g, 0, Y_LANE), n);
+    }
+    const flat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    group.add(mesh(buf.road, flat), mesh(buf.mark, flat));
+
+    paths = new Map(); chains = new Map();
+    const fixed = empty(), flow = { ...empty(), uv: [] }, spans = [], lanes = [];
+    const col = new Col();
+    for (const q of list) {
+      const pts = line(q.legs, offset(q.u.id)); paths.set(q.u.id, pts); chains.set(q.u.id, q.u.chain);
+      let widest = 1; for (const g of q.legs) widest = Math.max(widest, g.t === 'rg' ? ringN.get(g.s) || 1 : (corr.get(g.key) || { users: [1] }).users.length);
+      const half = laneW(widest) * (q.u.flow ? .36 : .26);
+      if (!q.u.flow) { const o = fixed.pos.length / 3; strip(fixed, pts, 0, half, [.2, .3, .5], Y_LANE); spans.push([o, fixed.pos.length / 3 - o, q.u]); continue; }
+      const d = dense(pts, 6); col.set(q.u.color);
+      strip(flow, d.pts, 0, half, [col.r, col.g, col.b], Y_LANE + .02);
+      d.cum.forEach(c => flow.uv.push(c / 7, 0, c / 7, 1));
+      lanes.push({ pts: d.pts, cum: d.cum, len: d.len, hex: q.u.color, phase: hash(q.u.id) % 97, n: clamp(Math.floor(d.len / 170) + 1, 1, 4) });
+    }
+    const fm = mesh(fixed, flat); group.add(fm);
+    let tex = null, ships = null;
+    if (lanes.length) {
+      tex = dash.clone(); tex.needsUpdate = true; tex.wrapS = THREE.RepeatWrapping;
+      group.add(mesh(flow, new THREE.MeshBasicMaterial({ vertexColors: true, map: tex, transparent: true, alphaTest: .02, side: THREE.DoubleSide })));
+      const under = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide });
+      const solid = mesh({ pos: flow.pos.slice(), col: flow.col, idx: flow.idx }, under); solid.position.y = -.01; group.add(solid);
+      ships = new THREE.InstancedMesh(shipGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), lanes.reduce((a, l) => a + l.n, 0));
+      ships.instanceMatrix.setUsage(THREE.DynamicDrawUsage); ships.frustumCulled = false; ships.userData.noBatch = true; group.add(ships);
+      let k = 0; for (const l of lanes) { col.set(l.hex).lerp(new Col(1, 1, 1), .25).multiplyScalar(1.6); for (let i = 0; i < l.n; i++) ships.setColorAt(k++, col); }
+    }
+    function paint() {                                 // feste Verbindungen leuchten bei Verkehr auf (Farbe kommt von aussen in u.tint)
+      const a = fm.geometry.attributes.color; let dirty = false;
+      for (const s of spans) {
+        const [o, n, u] = s, c = u.tint, key = c.getHex(); if (s[3] === key) continue; s[3] = key; dirty = true;
+        const m = u.color; for (let i = o; i < o + n; i++) a.setXYZ(i, c.r * m[0], c.g * m[1], c.b * m[2]);
+      }
+      if (dirty) a.needsUpdate = true;
+    }
+    const obj = new THREE.Object3D(), look = new THREE.Vector3(); let last = null;
+    return (t, dt) => {
+      paint();
+      if (!ships) return;
+      tex.offset.x -= dt * 1.6; if (t === last) return; last = t;
+      let k = 0;
+      for (const l of lanes) for (let q = 0; q < l.n; q++) {
+        const d = (t * 24 + l.phase + q * l.len / l.n) % l.len; let i = 1; while (i < l.cum.length - 1 && l.cum[i] < d) i++;
+        const f = clamp((d - l.cum[i - 1]) / (l.cum[i] - l.cum[i - 1] || 1), 0, 1), a = l.pts[i - 1], b = l.pts[i];
+        obj.position.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f + .1, a[2] + (b[2] - a[2]) * f);
+        obj.lookAt(look.set(obj.position.x + b[0] - a[0], obj.position.y + b[1] - a[1], obj.position.z + b[2] - a[2]));
+        obj.scale.setScalar(.34 + Math.min(.3, Math.max(0, obj.position.y - 1) * .008)); obj.updateMatrix(); ships.setMatrixAt(k++, obj.matrix);
+      }
+      ships.instanceMatrix.needsUpdate = true;
+    };
+  }
+
+  return { build, center, path: id => paths.get(id), all: () => [...paths].map(([id, pts]) => ({ id, chain: chains.get(id), pts })) };
+}

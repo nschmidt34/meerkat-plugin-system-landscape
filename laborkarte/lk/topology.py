@@ -106,7 +106,7 @@ class Topology:
         """Fuer die Oberflaeche: ohne Pruefdetails mit Adressen/Aliassen."""
         nodes = []
         for n in self.raw["nodes"]:
-            d = {k: v for k, v in n.items() if k not in ("probe",)}
+            d = {k: v for k, v in n.items() if k not in ("probe", "shell")}      # "shell" nennt einen ssh-Namen (lk/shell.py)
             d["components"] = [{k: v for k, v in c.items() if k not in ("check", "match", "probe")} for c in n.get("components", [])]
             d["probe_type"] = n.get("probe", {}).get("type", "none")
             nodes.append(d)

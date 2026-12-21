@@ -104,6 +104,7 @@ class Job:
         self.last_ts = 0.0
         self.file_mtime = 0.0
         self.finished = False
+        self.stopped = False        # von aussen abgebrochen (TaskStop, Esc)
         self.tools = 0
         self.tok_in = 0
         self.tok_out = 0
@@ -306,7 +307,7 @@ class ClaudeWatcher(threading.Thread):
                 meta = p[:-len(".jsonl")] + ".meta.json"
                 try:
                     ms = os.stat(meta)
-                    if job.finished and st.st_mtime > ms.st_mtime + 5:
+                    if job.finished and not job.stopped and st.st_mtime > ms.st_mtime + 5:
                         job.finished = False        # fortgesetzt: schreibt wieder, nachdem er fertig war
                     elif ms.st_mtime >= st.st_mtime - 5 and not job.finished:
                         with open(meta, encoding="utf-8-sig") as mf:
@@ -450,8 +451,19 @@ class ClaudeWatcher(threading.Thread):
                     if txt.startswith("<task-notification"):
                         self.publish(job, {"kind": "notify", "t": ts, "text": clean(re.sub(r"<[^>]+>", " ", txt), 200)}, backfill)
                         continue
+                    if txt.startswith("[Request interrupted"):          # Abbruch, kein neuer Auftrag
+                        job.pending.clear()
+                        if job.kind == "agent":
+                            job.finished = job.stopped = True
+                        job.current = "gestoppt"; job.doing = "wurde gestoppt"
+                        self.publish(job, {"kind": "done", "t": ts, "text": f"{job.name} wurde gestoppt", "plain": "wurde gestoppt"}, backfill)
+                        continue
+                    if job.stopped:                          # spaeter fortgesetzt
+                        job.stopped = job.finished = False
                     if job.kind == "session":
                         job.task = clean(txt, 240)
+                    elif not job.brief:                      # der Auftrag steht nicht immer in der ersten Zeile des Protokolls
+                        job.brief = redact(txt, 1800)
                     self.publish(job, {"kind": "prompt", "t": ts, "text": clean(txt, 400)}, backfill)
                     job.current = "neuer Auftrag"; job.doing = "bekommt einen neuen Auftrag"
             return
@@ -474,7 +486,7 @@ class ClaudeWatcher(threading.Thread):
                 continue
             if it.get("type") == "text" and it.get("text", "").strip():
                 job.current = "schreibt"; job.doing = "schreibt"
-                self.publish(job, {"kind": "say", "t": ts, "text": clean(it["text"], 300)}, backfill)
+                self.publish(job, {"kind": "say", "t": ts, "text": clean(it["text"], 300), "end": msg.get("stop_reason") == "end_turn"}, backfill)
             elif it.get("type") == "tool_use":
                 name, inp = it.get("name", ""), it.get("input") or {}
                 text, detail = self.summarize_tool(name, inp)

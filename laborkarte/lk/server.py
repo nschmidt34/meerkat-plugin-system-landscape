@@ -1,4 +1,5 @@
 """HTTP-Server (nur Standardbibliothek): statische Oberflaeche, JSON-API, Live-Strom (SSE)."""
+import hashlib
 import json
 import mimetypes
 import os
@@ -12,9 +13,26 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlparse, parse_qs, unquote
 
 from . import __version__
+from . import bridge
 from . import canvas
+from . import stream
+from .paths import bridge_key
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+def page_stamp(folder=WEB):
+    """Stand der Oberflaeche: offene Seiten laden neu, sobald sich eine ihrer Dateien geaendert hat (nicht erst bei neuer Versionsnummer)."""
+    h = hashlib.sha1()
+    for root, dirs, files in os.walk(folder):
+        dirs.sort()
+        for name in sorted(files):
+            fp = os.path.join(root, name)
+            h.update(os.path.relpath(fp, folder).encode() + b"\0")
+            with open(fp, "rb") as f:
+                h.update(f.read())
+    return __version__ + "+" + h.hexdigest()[:10]
+
+
+PAGE = page_stamp()
 LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
@@ -40,6 +58,8 @@ class App:
         self.started = time.time()
         self.key = cfg.get("_key")
         self.canvases = None                       # setzt serve(), sobald der Port feststeht
+        self.bridge = None                         # ebenso
+        self.shells = None                         # bleibt None, solange Shell und 3D-Arbeitsplatz ausgeschaltet sind
 
     def nodes_now(self):
         nodes = self.state.snapshot_nodes()
@@ -176,6 +196,13 @@ def make_handler(app):
         def do_POST(self):
             path = urlparse(self.path).path
             try:
+                # Shell und 3D-Arbeitsplatz (lk/shell.py): nur wenn eingeschaltet, sonst gibt es den Pfad nicht (404 unten)
+                if getattr(app, "shells", None) is not None and path.startswith("/api/shell/"):
+                    return app.shells.handle(self, path, SECURITY_HEADERS)
+                if app.bridge is not None and path.startswith("/api/bridge/"):
+                    return bridge.handle(self, app.bridge, path, SECURITY_HEADERS)
+                if path == "/api/canvas/stream":
+                    return stream.handle(self, app, SECURITY_HEADERS)
                 if app.canvases is None or not path.startswith("/api/canvas/"):
                     self.close_connection = True
                     return self._send(404, "nicht gefunden", "text/plain; charset=utf-8", {"Connection": "close"})
@@ -206,7 +233,7 @@ def make_handler(app):
             self.end_headers()
             q = app.bus.subscribe()
             try:
-                hello = {"type": "hello", "topology": app.topo.public(), "state": app.tick(), "recent": list(app.bus.recent)[-150:], "version": __version__}
+                hello = {"type": "hello", "topology": app.topo.public(), "state": app.tick(), "recent": list(app.bus.recent)[-150:], "version": PAGE}
                 self._sse(hello)
                 last = time.time()
                 while True:
@@ -242,7 +269,39 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
+def make_shells(app, port):
+    """Shell in der Szene ("shell") und 3D-Arbeitsplatz ("workspace") gibt es nur, solange die Konfiguration true sagt (ab Werk, lk/main.py).
+    Sonst wird lk/shell.py nicht einmal geladen. Nur unter Linux und nie als root; vor dem ersten Terminal fragt die Karte nach."""
+    scene, workspace = app.cfg.get("shell") is True, app.cfg.get("workspace") is True
+    if not (scene or workspace):
+        return None
+    what = " und ".join(name for name, on in (("die Shell in der Szene", scene), ("der 3D-Arbeitsplatz", workspace)) if on)
+    if not sys.platform.startswith("linux") or not os.path.exists("/proc/net/tcp"):
+        print(f"laborkarte: {what}: das gibt es nur unter Linux, es bleibt aus.", flush=True)
+        return None
+    if os.getuid() == 0:
+        print(f"laborkarte: {what}: das gibt es nicht, wenn der Dienst als root laeuft, es bleibt aus.", flush=True)
+        return None
+    from . import shell                        # braucht pty und termios, die es nicht ueberall gibt
+    shells = shell.Shells(app.topo, app.cfg, port, scene, workspace)
+    print(f"laborkarte: ACHTUNG, {what} {'sind' if scene and workspace else 'ist'} eingeschaltet: Wer die Karte auf diesem Rechner unter deinem "
+          f"Benutzer erreicht, kann Befehle mit deinen Rechten ausfuehren. Nur ueber http://127.0.0.1:{port}/, vor dem ersten Terminal fragt die "
+          f"Karte nach. Abschalten: \"shell\": false, \"workspace\": false in config.json.", flush=True)
+    return shells
+
+
 def serve(app, bind, port):
     srv = Server((bind, port), make_handler(app))
     app.canvases = canvas.Canvases(app.cfg, srv.server_address[1])
-    srv.serve_forever()
+    app.shells = make_shells(app, srv.server_address[1])
+    if app.cfg.get("bridge", True):
+        try:
+            app.bridge = bridge.Bridge(app.topo.nodes, lambda: {nid: n["state"] in ("on", "warn") for nid, n in app.state.snapshot_nodes().items()},
+                                       bridge_key(), srv.server_address[1])
+        except OSError as e:              # ohne Schluesseldatei laeuft die Karte weiter, nur ohne Knoepfe
+            print(f"laborkarte: Bruecke zu Meerkat ist aus, der Schluessel laesst sich nicht anlegen: {e}", flush=True)
+    try:
+        srv.serve_forever()
+    finally:
+        if app.shells:
+            app.shells.shutdown()

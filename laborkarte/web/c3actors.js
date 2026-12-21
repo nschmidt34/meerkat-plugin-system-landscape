@@ -75,3 +75,56 @@ export function makeCar(hex) {
   grp.children.forEach(o => { o.castShadow = false; });
   return grp;
 }
+
+/* Shuttle fuer unterwegs: offen, mit Glasschirm; der Helfer liegt entspannt darin – Fuesse hoch, ein Arm hinter dem Kopf, in der anderen Hand ein Becher.
+   +z ist vorn. Jedes Shuttle hat eigene Geometrie und eigenes Material: es wird bei der Ankunft mit disposeTree weggeraeumt. */
+export function makeShuttle(hex) {
+  const c = new Col(hex), grp = new THREE.Group(), all = new THREE.Group(); grp.add(all);
+  const std = (color, more) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: .4, metalness: .35 }, more));
+  const paint = std(c, { emissive: c, emissiveIntensity: .25, roughness: .28, metalness: .55 }), hull = std(0xdfe6f5), dark = std(0x1a2338, { roughness: .65 });
+  const suit = std(c, { emissive: c, emissiveIntensity: .45 }), shell = std(0xf2f5fc, { metalness: .1 }), visor = std(0x06101f, { emissive: c, emissiveIntensity: 1.6, roughness: .1, metalness: .6 });
+  const glass = new THREE.MeshBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: .16, side: THREE.DoubleSide, depthWrite: false }), light = new THREE.MeshBasicMaterial({ color: c });
+  const add = (geom, m, x, y, z, parent = all) => { const o = new THREE.Mesh(geom, m); o.position.set(x, y, z); parent.add(o); return o; };
+  const UP = new THREE.Vector3(0, 1, 0);
+  const limb = (a, b, r, m, parent = all) => {                              // runder Stab von a nach b
+    const u = new THREE.Vector3(...a), v = new THREE.Vector3(...b), d = v.clone().sub(u);
+    const o = add(new THREE.CapsuleGeometry(r, d.length(), 4, 10), m, 0, 0, 0, parent); o.position.copy(u).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(UP, d.normalize()); return o;
+  };
+  const sprite = (color, x, y, z, s, op) => { const q = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: op })); q.scale.setScalar(s); q.position.set(x, y, z); all.add(q); return q; };
+  /* Rumpf */
+  add(new THREE.BoxGeometry(2.3, .3, 3.9), dark, 0, .34, -.1);
+  for (const sx of [-1.2, 1.2]) { limb([sx, .62, -2], [sx, .62, 1.6], .3, paint); limb([sx * 1.02, .94, -1.9], [sx * 1.02, .94, 1.5], .05, light); }
+  const nose = add(new THREE.SphereGeometry(1.2, 24, 14), paint, 0, .5, 1.75); nose.scale.set(1.2, .42, .8);
+  add(new THREE.BoxGeometry(2.5, .8, .7), hull, 0, .72, -2.15);
+  add(new THREE.BoxGeometry(1.7, .05, 3.3), light, 0, .15, -.1);
+  const flames = [-.7, .7].map(x => { const n = add(new THREE.CylinderGeometry(.32, .24, .5, 16), dark, x, .72, -2.7); n.rotation.x = Math.PI / 2; return sprite(0x9fd8ff, x, .72, -3.15, 1.7, .85); });
+  sprite(c, 0, .05, 0, 4.6, .3);
+  add(new THREE.CylinderGeometry(1.18, 1.18, .72, 28, 1, true, -.95, 1.9), glass, 0, 1.16, .62);
+  limb([-1.02, .9, -2.3], [-1.02, 2.7, -2.45], .03, hull); add(new THREE.BoxGeometry(.04, .34, .6), paint, -1.02, 2.5, -2.76);
+  /* Liegesitz */
+  const back = add(new THREE.BoxGeometry(1.05, 1.65, .22), dark, 0, 1.12, -1.3); back.rotation.x = -.62;
+  /* der Fahrgast */
+  limb([0, .76, -.5], [0, 1.45, -1.0], .4, suit);                                                  // Rumpf, zurueckgelehnt
+  const head = new THREE.Group(); head.position.set(0, 2.15, -1.2); all.add(head);
+  add(new THREE.SphereGeometry(.5, 24, 18), shell, 0, 0, 0, head);
+  const face = add(new THREE.SphereGeometry(.36, 20, 14), visor, 0, .02, .3, head); face.scale.set(1.05, .74, .55);
+  limb([.12, .42, 0], [.2, .78, -.05], .025, dark, head); add(new THREE.SphereGeometry(.09, 10, 8), visor, .2, .82, -.05, head);
+  limb([-.24, .8, -.45], [-.3, 1.5, .28], .2, shell); limb([-.3, 1.5, .28], [-.16, 1.34, 1.34], .18, shell);      // Beine hoch auf dem Armaturenbrett, uebereinander
+  limb([.24, .8, -.45], [.34, 1.7, .22], .2, shell); limb([.34, 1.7, .22], [-.34, 1.7, 1.2], .18, shell);
+  add(new THREE.SphereGeometry(.26, 14, 10), suit, -.15, 1.35, 1.47); const foot = add(new THREE.SphereGeometry(.26, 14, 10), suit, -.44, 1.74, 1.32);
+  limb([-.46, 1.5, -.98], [-1.08, 1.98, -1.1], .14, suit); limb([-1.08, 1.98, -1.1], [-.34, 2.28, -1.55], .12, suit);        // Arm hinter dem Kopf
+  limb([.46, 1.5, -.98], [1.0, 1.12, -.5], .14, suit); limb([1.0, 1.12, -.5], [.8, 1.36, .12], .12, suit);                    // der andere liegt auf, mit Becher
+  add(new THREE.CylinderGeometry(.17, .13, .38, 16), shell, .8, 1.58, .18); add(new THREE.CylinderGeometry(.168, .15, .13, 16), paint, .8, 1.58, .18);
+  limb([.8, 1.72, .18], [.68, 2.02, .06], .022, light);
+  grp.traverse(o => { o.castShadow = false; });
+  grp.userData = { all, head, foot, flames };
+  return grp;
+}
+
+/* waehrend der Fahrt: sanft schweben, der Fuss wippt, der Kopf nickt mit, die Duesen flackern */
+export function animateShuttle(ride, t) {
+  const u = ride.userData;
+  u.all.position.y = Math.sin(t * 2.1) * .09; u.all.rotation.z = Math.sin(t * 1.25) * .035;
+  u.foot.position.y = 1.74 + Math.max(0, Math.sin(t * 5.2)) * .09; u.head.rotation.x = Math.sin(t * 2.6) * .07; u.head.rotation.y = .25 + Math.sin(t * .8) * .3;
+  u.flames.forEach((f, i) => f.scale.setScalar(1.6 + Math.sin(t * 23 + i * 2) * .2));
+}
