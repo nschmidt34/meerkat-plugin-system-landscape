@@ -1,0 +1,168 @@
+/* Konferenz: Bedienfeld, Raum, Kennzeichen (conf.js, confboard.js, c3konf.js) */
+:is(#konf-panel, #konf-menu), #konf-room, #konf-pill, #konf-toasts, #konf-ende { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; color: #e8eefc; }
+:is(#konf-panel, #konf-menu) [hidden], #konf-room [hidden] { display: none !important; }
+:is(#konf-panel, #konf-menu) button, #konf-room button, #konf-toasts button, #konf-ende button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 14px; border: 1px solid #2d4a80; border-radius: 10px; background: #14223f; color: #dbe6ff; font: inherit; line-height: 1.25; cursor: pointer; }
+:is(#konf-panel, #konf-menu) button:hover, #konf-room button:hover, #konf-toasts button:hover { border-color: #8ab4ff; color: #fff; }
+:is(#konf-panel, #konf-menu) button:disabled, #konf-room button:disabled { opacity: .45; cursor: default; }
+:is(#konf-panel, #konf-menu) button.haupt, #konf-room button.haupt, #konf-toasts button:first-of-type, #konf-ende button.haupt { background: #3b2a78; border-color: #a78bfa; color: #fff; }
+:is(#konf-panel, #konf-menu) button.rot, #konf-room button.rot { background: #4a1822; border-color: #f87171; }
+:is(#konf-panel, #konf-menu) button.klein { padding: 3px 10px; font-size: 13px; border-radius: 8px; }
+:is(#konf-panel, #konf-menu) button.breit { width: 100%; }
+:is(#konf-panel, #konf-menu) input[type=text], #konf-room input[type=text] { box-sizing: border-box; min-width: 0; padding: 7px 11px; border: 1px solid #2d4a80; border-radius: 9px; background: #070d1a; color: #e8eefc; font: inherit; }
+:is(#konf-panel, #konf-menu) input[type=text]:focus, #konf-room input[type=text]:focus { outline: 2px solid #a78bfa88; border-color: #a78bfa; }
+
+#konf-panel { position: fixed; right: 12px; top: 66px; z-index: 240; display: flex; flex-direction: column; width: min(390px, calc(100vw - 24px)); max-height: calc(100vh - 78px); border: 1px solid #35548f; border-radius: 16px; background: #0b1424f7; box-shadow: 0 18px 60px #000b, 0 0 34px #8b5cf622; font-size: 14.5px; line-height: 1.4; }
+#konf-panel[hidden], #konf-panel section[hidden] { display: none; }
+body.v3d-fs #konf-panel { top: 52px; max-height: calc(100vh - 64px); }
+.konf-h { display: flex; justify-content: space-between; align-items: center; padding: 11px 14px 9px 18px; border-bottom: 1px solid #22365e; font-size: 17px; }
+:is(#konf-panel, #konf-menu) .konf-h button.x { padding: 2px 9px; border: 0; background: none; color: #8ea0c4; }
+.konf-b { overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 16px; }
+:is(#konf-panel, #konf-menu) section { margin-top: 12px; }
+:is(#konf-panel, #konf-menu) h4 { margin: 0 0 7px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #7f93ba; }
+:is(#konf-panel, #konf-menu) p { margin: 6px 0; }
+.konf-lead { color: #c3d2f3; }
+.leer { color: #7f93ba; font-size: 13px; }
+.konf-warn { color: #ffcf7a; }
+.konf-gut { color: #6ee7a8; font-size: 13px; }
+.konf-warnbox { margin: 12px 0; padding: 10px 14px; border: 2px solid #ffb38a; border-radius: 12px; background: #2a1a12; }
+.konf-warnbox b { color: #ffb38a; font-size: 15.5px; }
+.konf-warnbox p { margin: 6px 0 2px !important; }
+.konf-name { display: block; margin: 0 0 12px; }
+.konf-name small, .konf-link small { display: block; margin-bottom: 4px; color: #8ea0c4; font-size: 12.5px; }
+.konf-name input { width: 100%; }
+.konf-link { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; margin-bottom: 8px; }
+.konf-link small { grid-column: 1 / -1; }
+.konf-link input { width: 100%; font-size: 12.5px !important; }
+.konf-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.konf-row { display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 2px 0; }
+.konf-row i { flex: none; width: 11px; height: 11px; border-radius: 50%; }
+.konf-row b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.konf-row small { flex: 1; min-width: 0; color: #8ea0c4; font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.konf-row.warten { padding: 5px 9px; margin-bottom: 4px; border: 1px solid #a78bfa66; border-radius: 10px; background: #1a1540; }
+.konf-row.warten b { flex: 1; }
+.konf-row.verborgen b { opacity: .55; }
+.konf-chk { display: flex; align-items: flex-start; gap: 9px; margin: 7px 0; cursor: pointer; }
+.konf-chk input { flex: none; width: 17px; height: 17px; margin-top: 1px; accent-color: #a78bfa; }
+.konf-chat { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.konf-log { overflow-y: auto; overscroll-behavior: contain; max-height: 190px; min-height: 60px; padding: 4px 10px; border: 1px solid #22365e; border-radius: 10px; background: #070d1a; font-size: 13.5px; }
+.konf-log p { margin: 4px 0 !important; overflow-wrap: anywhere; }
+.konf-log b { margin-right: 6px; }
+.konf-chat form { display: flex; gap: 6px; }
+.konf-chat form input { flex: 1; }
+.konf-chat form button { padding: 6px 11px !important; }
+
+#konf-pill { flex: 0 1 auto; min-width: 46px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 6px 16px; line-height: 1.3; color: #e8eefc; border: 1px solid #f87171; border-radius: 999px; background: #3a0f18f2; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 0 22px #f8717155; }
+#konf-pill[hidden] { display: none; }
+body.lk-guest #konf-pill:not(.frei) { flex: none; max-width: 270px; }
+#konf-pill.frei { position: fixed; left: 50%; top: 11px; transform: translateX(-50%); z-index: 250; max-width: 60vw; }
+#konf-pill::before { content: ""; display: inline-block; margin-right: 9px; width: 9px; height: 9px; border-radius: 50%; background: #f87171; box-shadow: 0 0 8px #f87171; }
+#konf-pill.pause { border-color: #fbbf24; background: #33270af2; box-shadow: none; } #konf-pill.pause::before { background: #fbbf24; box-shadow: none; }
+body.lk-guest #konf-pill { border-color: #a78bfa; background: #1a1540f2; box-shadow: 0 0 22px #8b5cf655; } body.lk-guest #konf-pill::before { background: #a78bfa; box-shadow: 0 0 8px #a78bfa; }
+@media (max-width: 1399px) { body.konf-leiste #c3hint { top: calc(var(--c3bar-bottom, 51px) + 52px); } }      /* Kennzeichen zwischen Knopfleiste und Tastenhilfe */
+#konf-pill.wartet { animation: konfpuls 1.4s ease-in-out infinite; }
+@keyframes konfpuls { 50% { box-shadow: 0 0 34px #a78bfa; border-color: #c4b5fd; } }
+#konfbtn.live, #bKonf.live { border-color: #a78bfa; color: #fff; }
+#konfbtn.live::after, #bKonf.live::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #f87171; box-shadow: 0 0 8px #f87171; }
+#bKonf.live::after { position: absolute; top: 4px; right: 4px; }
+@media (max-width: 899px) { #konf-pill { font-size: 12.5px; padding: 4px 10px; } #konf-pill.frei { top: auto; bottom: 8px; max-width: 92vw; } }
+@media (max-width: 560px) { #konf-pill:not(.frei) { flex: none; min-width: 0; font-size: 0; padding: 8px; } #konf-pill:not(.frei)::before { margin: 0; } .konf-side { bottom: 172px !important; max-height: 40% !important; } }
+
+#konf-toasts { position: fixed; left: 50%; top: 120px; transform: translateX(-50%); z-index: 420; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: 94vw; }
+.konf-toast { display: flex; align-items: center; gap: 10px; padding: 9px 12px 9px 18px; border: 1px solid #35548f; border-radius: 12px; background: #0e1a34f7; box-shadow: 0 10px 34px #000a; font-size: 15px; pointer-events: auto; }
+.konf-toast > span { max-width: 52ch; overflow: hidden; text-overflow: ellipsis; }
+.konf-toast.err { border-color: #f87171; }
+.konf-toast.offer, .konf-toast.lobby { border-color: #a78bfa; box-shadow: 0 0 30px #8b5cf655; }
+
+#konf-ende { position: fixed; inset: 0; z-index: 450; display: flex; align-items: center; justify-content: center; background: rgba(3, 8, 20, .86); }
+#konf-ende .card { width: min(440px, calc(100vw - 32px)); padding: 24px 28px; border: 1px solid #35548f; border-radius: 16px; background: #0e1a34; text-align: center; font-size: 16px; }
+#konf-ende h2 { margin: 0 0 10px; font-size: 22px; }
+body.lk-paused #banner { display: none !important; }
+
+/* Figurenschilder */
+.c3l.k-gast { display: block; padding: 2px 10px; border-radius: 999px; border: 2px solid var(--h); background: #0b1424e6; font-size: 13px; font-weight: 620; }
+
+/* Fenster mitten in der Szene (confhud.js) */
+#konf-menu { position: fixed; inset: 0; z-index: 390; display: flex; align-items: center; justify-content: center; background: rgba(3, 8, 20, .55); font-size: 15px; line-height: 1.4; }
+#konf-menu[hidden], #konf-menu [hidden] { display: none !important; }
+#konf-menu .card { display: flex; flex-direction: column; box-sizing: border-box; width: min(470px, calc(100vw - 24px)); max-height: calc(100vh - 24px); border: 1px solid #a78bfa; border-radius: 18px; background: #0b1424fa; box-shadow: 0 24px 80px #000c, 0 0 44px #8b5cf640; outline: none; }
+#konf-menu .card.kick { width: min(400px, calc(100vw - 24px)); }
+#konf-menu section { margin-top: 12px; }
+#konf-menu .konf-btns { margin-top: 12px; justify-content: flex-end; }
+#konf-menu section .konf-btns { justify-content: flex-start; margin-top: 0; }
+#konf-menu button.mehr { width: 100%; margin-top: 16px; color: #8ea0c4; background: none; }
+#konf-menu button:focus-visible, #konf-toasts button:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 2px; }
+#konf-room button.klein { flex: none; padding: 2px 8px; font-size: 12px; border-radius: 8px; }
+.konf-toast kbd, #konfbtn kbd { padding: 0 6px; border: 1px solid #8ea0c4; border-bottom-width: 2px; border-radius: 5px; font: 700 12px/1.6 system-ui, sans-serif; white-space: nowrap; }
+.konf-toast.lobby { font-size: 16px; }
+.c3l.k-gast.k-kick { pointer-events: auto; cursor: pointer; }
+.c3l.k-gast.k-kick:hover { border-color: #f87171; background: #3a0f18f2; z-index: 2000 !important; }
+
+/* auf dem Platz liegt nichts von der Karte ueber der Leinwand */
+#c3.konf-on #c3lbl, #c3.konf-on #c3hud, #c3.konf-on #c3holo, body.konf-on #panel, body.konf-on .banner3d, body.v3d.konf-on #c3 #ticker { display: none !important; }
+#c3.konf-on #c3cv { cursor: default; }
+
+/* Der Raum: Reiter oben, Leinwand deckungsgleich mit dem Schirm in der Szene, Werkzeuge unten, Leute und Chat rechts */
+#konf-room { position: absolute; inset: 0; z-index: 1150; pointer-events: none; font-size: 14.5px; line-height: 1.35; user-select: none; -webkit-user-select: none; }
+#konf-room[hidden] { display: none; }
+.konf-top { position: absolute; left: 14px; right: 14px; top: 10px; display: flex; align-items: center; gap: 12px; }
+.konf-tabs { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; padding: 3px 2px; scrollbar-width: thin; pointer-events: auto; }
+#konf-room button.konf-tab { flex: none; max-width: 210px; white-space: nowrap; border-radius: 999px; padding: 6px 15px; background: #0e1a34ee; }
+.konf-tab span { overflow: hidden; text-overflow: ellipsis; }
+#konf-room button.konf-tab.on { background: #3b2a78; border-color: #c4b5fd; color: #fff; }
+.konf-tab.live::after { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #f87171; box-shadow: 0 0 7px #f87171; }
+.konf-tab.fenster::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 3px; background: #6ee7a8; }
+.konf-tab.fenster.claude::before { background: #ffb38a; }
+.konf-tab.fenster.web::before { background: #c9a7ff; }
+.konf-tab.off { opacity: .55; }
+.konf-right { flex: none; display: flex; gap: 6px; pointer-events: auto; }
+#konf-room button.konf-tg { white-space: nowrap; background: #0e1a34ee; }
+#konf-room .konf-right button.konf-tg.on { border-color: #6ee7a8; color: #fff; }
+#konf-room .konf-right button.konf-tg.on::before { content: "✓"; color: #6ee7a8; font-weight: 700; }
+#konf-room button.konf-tg.auf { border-color: #f8a0a0; }
+.konf-board { position: absolute; pointer-events: auto; border-radius: 4px; box-shadow: 0 0 0 2px #4c3a92, 0 0 46px #8b5cf640, 0 18px 50px #000a; opacity: 0; transition: opacity .3s; }
+#konf-room.da .konf-board { opacity: 1; }
+#konf-cv { display: block; width: 100%; height: 100%; border-radius: 4px; touch-action: none; }
+#konf-room.drop .konf-board { box-shadow: 0 0 0 4px #6ee7a8, 0 0 46px #6ee7a880; }
+.konf-badge { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); white-space: nowrap; padding: 4px 14px; border-radius: 999px; background: #0b1424ee; border: 1px solid #c4b5fd; font-size: 13px; pointer-events: none; }
+.konf-badge[hidden] { display: none; }
+.konf-keys { position: absolute; left: -3000px; top: 0; width: 10px; height: 10px; opacity: 0; }
+.konf-edit { position: absolute; box-sizing: border-box; padding: 0; margin: 0; border: 2px dashed #2563eb; outline: none; resize: none; overflow: hidden; background: #ffffffd0; font-family: system-ui, sans-serif; font-weight: 600; line-height: 1.25; user-select: text; -webkit-user-select: text; }
+.konf-edit.note { padding: 1%; border-style: solid; box-shadow: 0 8px 22px #0f172a44; font-weight: 500; }
+.konf-tools { position: absolute; left: 14px; right: 14px; bottom: 12px; display: flex; justify-content: center; }
+#konf-room.side .konf-tools { right: 318px; }
+.konf-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; max-width: 100%; padding: 7px 10px; border: 1px solid #35548f; border-radius: 14px; background: #0b1424f2; box-shadow: 0 8px 30px #0009; pointer-events: auto; }
+.konf-bar[hidden] { display: none; }
+.konf-bar.info { padding: 10px 20px; color: #b9c8e6; }
+.konf-bar.web { flex-wrap: nowrap; width: min(900px, 100%); box-sizing: border-box; }
+.konf-bar.web input { flex: 1; }
+.konf-bar.ask { border-color: #f87171; gap: 12px; padding-left: 18px; }
+.konf-bar:has(> span:first-child):not(.ask):not(.info) { gap: 14px; padding-left: 18px; color: #b9c8e6; }
+#konf-room button.konf-t { width: 40px; height: 38px; padding: 0; flex: none; }
+#konf-room button.konf-t.on { background: #3b2a78; border-color: #c4b5fd; color: #fff; }
+#konf-room button.konf-ink { width: 28px; height: 28px; padding: 0; flex: none; border-radius: 50%; border: 2px solid #5a6d96; background: var(--ink); }
+#konf-room button.konf-ink.on { border-color: #fff; box-shadow: 0 0 0 3px #a78bfa; }
+#konf-room button.konf-w { width: 34px; height: 34px; padding: 0; flex: none; }
+.konf-w i { display: block; width: 18px; border-radius: 9px; background: currentColor; }
+#konf-room button.konf-w.on { background: #3b2a78; border-color: #c4b5fd; }
+.konf-sep { width: 1px; height: 26px; margin: 0 5px; background: #2d4a80; }
+.konf-side { position: absolute; right: 12px; top: 66px; bottom: 12px; width: 292px; box-sizing: border-box; display: flex; flex-direction: column; padding: 10px 14px 12px; border: 1px solid #35548f; border-radius: 14px; background: #0b1424ee; pointer-events: auto; }
+.konf-side[hidden] { display: none; }
+.konf-side h4 { margin: 2px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #7f93ba; }
+.konf-people { flex: 0 1 auto; max-height: 45%; overflow-y: auto; margin-bottom: 10px; }
+.konf-side .konf-chat { flex: 1; }
+.konf-side .konf-log { flex: 1; max-height: none; }
+@media (max-width: 1100px) { .konf-right button span { font-size: 12.5px; } }
+@media (max-width: 899px) {
+  .konf-top { flex-wrap: wrap; gap: 6px; } .konf-tabs { flex-basis: 100%; }
+  .konf-side { top: auto; bottom: 90px; max-height: 46%; width: min(292px, calc(100% - 24px)); }
+  #konf-room.side .konf-tools { right: 14px; }
+}
+
+/* Arbeitsplatz als Gast (workspace.js): nur ansehen */
+#ws.gast .ws-desk { cursor: default; }
+.ws-follow { position: absolute; left: 50%; top: 11px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; white-space: nowrap; padding: 7px 8px 7px 18px; border: 1px solid #a78bfa; border-radius: 999px; background: #1a1540f2; color: #e8eefc; font: 14.5px system-ui, sans-serif; }
+.ws-follow button { padding: 5px 14px; border: 1px solid #5a4aa8; border-radius: 999px; background: #241c55; color: #e8eefc; font: inherit; cursor: pointer; }
+.ws-follow button.on { border-color: #6ee7a8; }
+.ws-follow button.on::before { content: "✓ "; color: #6ee7a8; font-weight: 700; }
+.ws-desk.hosttype { border-color: #c4b5fd !important; box-shadow: 0 0 80px rgba(167, 139, 250, .55) !important; }
+.ws-desk.verborgen { cursor: default; }

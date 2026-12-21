@@ -108,7 +108,9 @@ export function createHolo(api) {
   }
 
   /* ------------------------------------------------------------ Webseiten */
+  const GUEST = !!document.querySelector('meta[name=lk-guest]');     // Gaeste einer Konferenz: keine Leinwaende, keine Shells
   function session() {
+    if (GUEST) return Promise.resolve();
     if (sess || sessP) return sessP;
     sessP = fetch('/api/canvas/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       .then(r => r.ok ? r.json() : null).then(d => { sess = d && d.available ? d : null; }, () => { }).finally(() => { sessP = null; });
@@ -185,7 +187,7 @@ export function createHolo(api) {
   /* ------------------------------------------------------------ Shells (lk/shell.py): eine Leinwand wie bei Webseiten, gezeichnet aus dem Raster */
   let shells = null;                                         // {token, nodes, cols, rows} oder null
   async function shellSession() {
-    if (location.hostname !== '127.0.0.1') return;          // nur dort bedient der Dienst Shells
+    if (GUEST || location.hostname !== '127.0.0.1') return;          // nur dort bedient der Dienst Shells
     try {
       const r = await fetch('/api/shell/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LK-Page': '1' }, body: '{}' });
       shells = r.ok ? await r.json() : null;
@@ -563,6 +565,7 @@ export function createHolo(api) {
     on: live,
     clicking: () => clicking > 0,
     focusing: () => !!focus,
+    typingNow: () => !!typing,
     frozen: () => !!focus && focus.t === 1 && focus.dir > 0,
     dbg: { get webs() { return webs; }, get content() { return content; }, get typing() { return typing; }, get focus() { return focus; }, get over() { return over; }, get sess() { return !!sess; }, local, pagePoint },
   };

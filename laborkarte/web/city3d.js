@@ -13,10 +13,12 @@ import { createHolo } from './c3holo.js';
 import * as workspace from './workspace.js';
 import * as consent from './consent.js';
 import { createKino } from './c3kino.js';
+import { createKonf } from './c3konf.js';
+import * as conf from './conf.js';
 import { createBatcher, createCuller } from './c3batch.js';
 import { createWusel } from './c3wusel.js';
 import { createStation, createSpace } from './c3st.js';
-let holo = null, st = null, space = null, kino = null;    // st: nur im Setting "Raumstation" gesetzt; alles Stationsspezifische steht in c3st*.js und c3kino.js
+let holo = null, st = null, space = null, kino = null, konf = null;    // st: nur im Setting "Raumstation" gesetzt; alles Stationsspezifische steht in c3st*.js, c3kino.js und c3konf.js
 const SC = 1 / 6;                                   // 2D-Punkte -> Welteinheiten
 const LS = 'lk.3d';
 const DEF = { sens: 1, speed: 1, fov: 62, invertY: false, edge: true, shadows: true, labels: true, spin: true, cam: 'rts', quality: 'auto', tod: 'night', tilt: false, wusel: 'auto', setting: 'station', setV: 2 };
@@ -138,7 +140,7 @@ function buildCity() {
 
   city.world.push(st ? st.buildExtras(g, city) : buildExtras(g, city));
   if (st) st.buildLinks(city);
-  if (st) { kino.build(g, city, st); st.stations.forEach(s => stationLabel(s)); stationLabel(kino.station); } else kino.unbuild();
+  if (st) { kino.build(g, city, st); konf.build(g, city, st); st.stations.forEach(s => stationLabel(s)); stationLabel(kino.station); stationLabel(konf.station); } else { kino.unbuild(); konf.unbuild(); }
   if (st) { city.batch = { ready: () => true, update() { scene.matrixWorldAutoUpdate = true; }, setLite() { } }; city.cull = { update() { }, setLite() { } }; }         // die Station ist schon beim Bauen zusammengefasst
   else {
     city.batch = createBatcher(g, o => o === city.figG || o === city.laneG, () => fx.shadowDirty(), renderer, camera);
@@ -361,6 +363,7 @@ function placeCamera(dt) {
 function stepCamera(dt, mdt = dt) {                        // mdt: echte Zeit fuers Bewegen, damit das Tempo nicht von der Bildrate abhaengt
   if (holo && holo.focusing()) { placeCamera(dt); return; }              // eine Leinwand ist gross: die Kamera gehoert ihr
   if (kino && kino.seated()) { lastInput = performance.now(); placeCamera(dt); kino.camera(dt); return; }      // Kinoplatz: die Kamera steht fest
+  if (konf && konf.seated()) { lastInput = performance.now(); placeCamera(dt); konf.camera(dt); return; }      // Konferenzplatz ebenso
   const sens = .0022 * cfg.sens;
   if (flight) {
     flight.t += dt / .9; const k = flight.t >= 1 ? 1 : 1 - Math.pow(1 - flight.t, 3), a = flight.from, b = flight.to;
@@ -386,6 +389,7 @@ function stepCamera(dt, mdt = dt) {                        // mdt: echte Zeit fu
   }
   placeCamera(dt);
   if (kino) kino.camera(dt);                                  // Rueckflug vom Kinoplatz
+  if (konf) konf.camera(dt);
 }
 function setCam(mode) {
   if (mode === cfg.cam) return;
@@ -414,8 +418,10 @@ function pickAt(cx, cy, fromCenter) {
   const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(nx, ny), camera); rc.far = st ? 6000 : 600;
   const hit = rc.intersectObjects(city.pick, false)[0]; return hit ? hit.object.userData.pick : null;
 }
+const SCENE = ['kino', 'seat', 'konf', 'konfmenu', 'gast'];      // Dinge, die man in der Szene bedient statt auswaehlt
 function doSelect(p) {
   if (p && p.type === 'kino') { kino.click(); return; }
+  if (p && SCENE.includes(p.type)) { konf.click(p); return; }
   if (p && p.type === 'ws') { setHover(null); workspace.enter(); return; }
   internalPick = true;
   if (p && p.type === 'claude') { const js = Object.values(S.jobs).filter(j => j.kind === 'session'), j = js.find(q => q.state === 'run') || js[0]; p = j ? { type: 'job', id: j.id } : { type: 'node', id: S.home }; }
@@ -427,7 +433,7 @@ function bindInput() {
   cv.addEventListener('pointerdown', e => {
     mouse.x = e.clientX; mouse.y = e.clientY; mouse.moved = 0; mouse.btn = e.button;
     if (locked) { if (e.button === 0) { const p = pickAt(0, 0, true); if (p) doSelect(p); } return; }
-    if (cfg.cam === 'free' && e.button === 0) { const p = pickAt(e.clientX, e.clientY); if (p && p.type === 'kino') doSelect(p); else lockMouse(); return; }                  // wie im Spiel: der erste Klick faengt die Maus, ab dann steuert sie den Blick
+    if (cfg.cam === 'free' && e.button === 0) { const p = pickAt(e.clientX, e.clientY); if (p && SCENE.includes(p.type)) doSelect(p); else lockMouse(); return; }                  // wie im Spiel: der erste Klick faengt die Maus, ab dann steuert sie den Blick
     mouse.dragging = { sx: e.clientX, sy: e.clientY, btn: e.button, sel: pickAt(e.clientX, e.clientY) }; cv.setPointerCapture(e.pointerId);
   });
   cv.addEventListener('pointermove', e => {
@@ -447,7 +453,7 @@ function bindInput() {
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('pointerleave', () => { mouse.inside = false; if (!locked) setHover(null); });
   cv.addEventListener('pointerenter', e => { mouse.inside = true; mouse.x = e.clientX; mouse.y = e.clientY; });
-  cv.addEventListener('dblclick', e => { if (locked) return; const p = pickAt(e.clientX, e.clientY); if (p && p.type === 'kino') return; if (p) { doSelect(p); setTimeout(focusSelection, 0); } else overview(); });
+  cv.addEventListener('dblclick', e => { if (locked) return; const p = pickAt(e.clientX, e.clientY); if (p && SCENE.includes(p.type)) return; if (p) { doSelect(p); setTimeout(focusSelection, 0); } else overview(); });
   cv.addEventListener('wheel', e => {
     e.preventDefault(); const dy = clamp(e.deltaY, -240, 240);
     if (cfg.cam === 'free') { free.speedMul = clamp(free.speedMul * Math.exp(-dy * .0035), .4, 12); flashSpeed(); return; }
@@ -519,7 +525,7 @@ function ensureDom() {
     <div id="c3tip" hidden></div>
     <div id="c3spd" hidden></div>
     <div id="c3hint"></div>
-    <div id="c3freetag"><b>Freiflug</b><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fliegen</span><span>Maus umsehen</span><span><kbd>Leertaste</kbd> <kbd>C</kbd> hoch, runter</span><span><kbd>Umschalt</kbd> schnell</span><span><kbd>V</kbd> zurück</span></div>
+    <div id="c3freetag"><b>Freiflug</b><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fliegen</span><span>Maus umsehen</span><span><kbd>Leertaste</kbd> <kbd>C</kbd> hoch, runter</span><span><kbd>Umschalt</kbd> schnell</span><span><kbd>V</kbd> zurück</span><span id="c3ft-konf" hidden><kbd>G</kbd> Gäste einladen</span></div>
     <div id="c3click" hidden>Klick ins Bild: Maus einfangen und losfliegen</div>
     <canvas id="c3map" width="480" height="270"></canvas>
   </div>`;
@@ -527,9 +533,9 @@ function ensureDom() {
 }
 let hintTimer = 0;
 function hintText() {
-  return cfg.cam === 'rts'
+  return (cfg.cam === 'rts'
     ? ['<b>WASD / Pfeile</b> Karte bewegen', '<b>Q / E</b> drehen', '<b>Mausrad</b> zoomen', '<b>Rechte Taste ziehen</b> drehen &amp; neigen', '<b>Linke Taste ziehen</b> verschieben', '<b>Klick</b> auswählen', '<b>Rechtsklick</b> Leinwand schließen', '<b>Doppelklick / Leertaste</b> hinfliegen', '<b>F</b> Überblick', '<b>V</b> Freiflug', '<b>Enter</b> Vollbild']
-    : ['<b>Klick ins Bild</b> Maus einfangen', '<b>Maus</b> umsehen', '<b>WASD</b> fliegen', '<b>Leertaste / Strg</b> hoch / runter', '<b>Shift</b> schneller', '<b>Mausrad</b> Geschwindigkeit', '<b>Klick</b> Ziel im Fadenkreuz auswählen', '<b>Rechtsklick</b> zurück / Leinwand schließen', '<b>Tab / Esc</b> Maus freigeben', '<b>V</b> Strategie', '<b>Enter</b> Vollbild'];
+    : ['<b>Klick ins Bild</b> Maus einfangen', '<b>Maus</b> umsehen', '<b>WASD</b> fliegen', '<b>Leertaste / Strg</b> hoch / runter', '<b>Shift</b> schneller', '<b>Mausrad</b> Geschwindigkeit', '<b>Klick</b> Ziel im Fadenkreuz auswählen', '<b>Rechtsklick</b> zurück / Leinwand schließen', '<b>Tab / Esc</b> Maus freigeben', '<b>V</b> Strategie', '<b>Enter</b> Vollbild']).concat(conf.hosting() ? ['<b>G</b> Gäste einladen', '<b>J / N</b> Anklopfende reinlassen / abweisen'] : []);
 }
 function showHint(force) {
   const h = $q('#c3hint'); if (!h) return; h.innerHTML = hintText().map(t => `<span>${t}</span>`).join(''); h.classList.add('on'); clearTimeout(hintTimer);
@@ -555,7 +561,12 @@ function bindHud() {
   const bar = $q('.c3bar'); new ResizeObserver(() => $q('#c3').style.setProperty('--c3bar-bottom', bar.offsetTop + bar.offsetHeight + 'px')).observe(bar);
   document.querySelectorAll('#c3cam button').forEach(b => b.addEventListener('click', () => setCam(b.dataset.c)));
   on('#wsbtn', 'click', e => { e.currentTarget.blur(); workspace.enter(); });
-  workspace.probe({ label: nlabel, dropKeys: () => { dropKeys(); holo.untype(); kino.stand(); }, trace: traceHost })   // beim Einsteigen: keine Leinwand tippt weiter, kein Kinoplatz faengt Tasten
+  if (conf.GUEST) workspace.guestMode(conf.guestWorkspace);
+  workspace.watch(conf.poke);                                  // Gaeste sehen ohne Verzug, wohin sich der Gastgeber dreht
+  conf.subscribe(() => { $q('#c3ft-konf').hidden = !conf.hosting(); });
+  conf.attach({ trace: traceHost, ws: workspace, cam: setCam, label: id => nlabel(id), holoTyping: () => !!holo && holo.typingNow(), ensureRoom: () => setSetting('station'), flyRoom: () => { setSetting('station'); doSelect(null); glide(konf.station); },
+    pose: () => { const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'), p = camera.position; return [p.x, p.y, p.z, e.y, e.x].map(v => Math.round(v * 100) / 100); } });
+  workspace.probe({ label: nlabel, dropKeys: () => { dropKeys(); holo.untype(); kino.stand(); conf.stand(); }, trace: traceHost })   // beim Einsteigen: keine Leinwand tippt weiter, kein Kinoplatz faengt Tasten
     .then(ok => { $q('#wsbtn').hidden = !ok; if (ok) { addPortal(); kick(); } });
   on('#c3vr', 'click', () => vr && vr.toggle()); on('#c3fs', 'click', toggleFs); on('#c3ov', 'click', overview); on('#c3hb', 'click', () => showHint(true)); on('#c3sb', 'click', () => { const s = $q('#c3set'); s.hidden = !s.hidden; $q('#c3sb').classList.toggle('on', !s.hidden); syncHud(); });
   const rng = (id, key, f) => { on(id, 'input', e => { cfg[key] = +e.target.value; saveCfg(); syncHud(); if (f) f(); }); on(id, 'change', e => e.target.blur()); };
@@ -585,7 +596,7 @@ function drawMap() {
   city.zones.forEach(zn => { g.fillStyle = '#' + zn.col.getHexString() + '33'; g.strokeStyle = '#' + zn.col.getHexString() + 'aa'; g.lineWidth = 1.5; g.fillRect(zn.x * m.k + m.ox, zn.zz * m.k + m.oz, zn.w * m.k, zn.d * m.k); g.strokeRect(zn.x * m.k + m.ox, zn.zz * m.k + m.oz, zn.w * m.k, zn.d * m.k); });
   g.strokeStyle = '#3a5380'; g.lineWidth = 1.4; city.roads.forEach(r => { if (!r.pts) return; g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p[0] * m.k + m.ox, p[1] * m.k + m.oz) : g.moveTo(p[0] * m.k + m.ox, p[1] * m.k + m.oz)); g.stroke(); });
   Object.values(city.nodes).forEach(o => { g.fillStyle = '#' + (ST_COL[o.rt.state] ?? ST_COL.unknown).toString(16).padStart(6, '0'); const s = Math.max(st ? 4 : 5, Math.max(o.w, o.d) * m.k * .8); g.fillRect(o.x * m.k + m.ox - s / 2, o.z * m.k + m.oz - s / 2, s, s); if (S.sel && S.sel.id === o.id) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(o.x * m.k + m.ox - s / 2 - 2, o.z * m.k + m.oz - s / 2 - 2, s + 4, s + 4); } });
-  if (st) { st.drawMapNames(g, m); kino.drawMap(g, m); }
+  if (st) { st.drawMapNames(g, m); kino.drawMap(g, m); konf.drawMap(g, m); }
   Object.values(city.figs).forEach(f => { g.fillStyle = jcol(f.j); g.beginPath(); g.arc(f.g.position.x * m.k + m.ox, f.g.position.z * m.k + m.oz, 3.2, 0, 7); g.fill(); });
   const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const p = ground(a, b); return p && [p.x * m.k + m.ox, p.z * m.k + m.oz]; });
   g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath();
@@ -595,6 +606,7 @@ function drawMap() {
 
 /* ================================================================== Hover-Hinweis und Namensschilder */
 function setHover(p) {
+  if (konf) konf.hover(p && p.type === 'seat' ? p.n : -1);
   const key = p ? p.type + ':' + p.id : ''; if (hover && hover.key === key) return; hover = p ? Object.assign({ key }, p) : null;
   const tip = $q('#c3tip'), hr = city && city.hoverRing; if (!p) { tip.hidden = true; if (hr) hr.visible = false; document.body.classList.remove('c3-hot'); return; }
   document.body.classList.add('c3-hot');
@@ -615,9 +627,10 @@ function setHover(p) {
     h = `<b>Claude Code</b><span class="st on">${ns} ${ns === 1 ? 'Auftrag' : 'Aufträge'}</span><p>Von hier gehen die Aufträge an die anderen Stationen.</p><p class="act">Klick: ${ns ? 'Auftrag öffnen' : 'Notebook öffnen'}</p>`;
   }
   if (p.type === 'kino') h = kino.tip();
+  if (p.type !== 'kino' && SCENE.includes(p.type)) h = konf.tip(p);
   if (p.type === 'ws') h = `<b>3D-Arbeitsplatz</b><p>${workspace.hasClaude() ? 'Claude Code, Kommandozeilen und Browser' : 'Kommandozeilen und Browser'} rundherum.</p><p class="act">Klick: einsteigen</p>`;
   tip.innerHTML = h; tip.hidden = !h;
-  if (hr) { hr.visible = p.type !== 'kino' && p.type !== 'ws'; hr.scale.setScalar(r); hr.position.set(x, .72, z); }
+  if (hr) { hr.visible = p.type !== 'ws' && !SCENE.includes(p.type); hr.scale.setScalar(r); hr.position.set(x, .72, z); }
 }
 
 const _v = new V3();
@@ -637,7 +650,7 @@ function updateLabels() {
     if (l.kind === 'node') { const o = l.o; l.anchor.set(o.x, .5 + o.h + 3.2, o.z); show = show && (inView(l.id) || l.id === selId); if (st) { const dx = o.x - cp.x, dz = o.z - cp.z, f = Math.max(o.w, o.d) * .55 / (Math.hypot(dx, dz) || 1); l.anchor.x += dx * f; l.anchor.z += dz * f; }
       if (st) l.el.classList.toggle('c3hov', l.id === selId || !!(hover && hover.type === 'node' && hover.id === l.id)); }
     else if (l.kind === 'comp') { const c = l.o; if (l.el.classList.contains('c3wrap')) { const a = c.g.rotation.y, f = l.el.classList.contains('c3flat') ? 4.7 : 1.7; l.anchor.set(c.x + Math.sin(a) * f, 1.2, c.z + Math.cos(a) * f); } else l.anchor.set(c.x, .5 + c.top + 1, c.z); show = show && compShow.has(l.id); }
-    else if (l.kind === 'station') { const s = l.o; st.labelAnchor(s, cp, l.anchor); show = show && s !== near0 && !s.hidden && !(s.kind === 'kino' && cp.distanceTo(l.anchor) < 230); }
+    else if (l.kind === 'station') { const s = l.o; st.labelAnchor(s, cp, l.anchor); show = show && s !== near0 && !s.hidden && !((s.kind === 'kino' || s.kind === 'konf') && cp.distanceTo(l.anchor) < 240); }
     else if (l.kind === 'edge') show = show && !st && cp.distanceTo(l.anchor) < 150 * far;
     place(l, show, W, H);
   });
@@ -657,6 +670,7 @@ function declutter(selId) {
     const r = e.getBoundingClientRect(); if (r.width > 4) taken.push([r.left - o.left, r.top - o.top, r.right - o.left, r.bottom - o.top]);
   }
   const kb = st && kino.box(); if (kb) taken.push(kb);
+  const vb = st && konf.box(); if (vb) taken.push(vb);
   const rank = l => l.ride ? -1 : l.kind === 'station' ? 0 : l.kind === 'node' ? (l.id === selId ? 1 : hover && hover.type === 'node' && hover.id === l.id ? 2 : 3) : l.kind === 'comp' ? 5 : 4;
   const list = city.labels.concat(Object.values(city.figs).map(f => f.lbl)).filter(l => l.vis);
   const cp = camera.position, free = r => !taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
@@ -909,7 +923,7 @@ function needDraw(now) {
     if (want !== lite) { setLite(want); kicks = Math.max(kicks, 3); }
     if (warmLite > 0) { warmLite--; kicks = Math.max(kicks, 3); return true; }
   } else if (lite) { setLite(false); kicks = Math.max(kicks, 3); }
-  if (!isStill() || city.wusel.busy || !city.batch.ready() || (holo && holo.any()) || (kino && (kino.busy() || kino.seated()))) return true;
+  if (!isStill() || city.wusel.busy || !city.batch.ready() || (holo && holo.any()) || (kino && (kino.busy() || kino.seated())) || (konf && (konf.busy() || konf.seated()))) return true;
   if (kicks > 0) { kicks--; return true; }
   return now - drawAt > 1000;
 }
@@ -951,7 +965,7 @@ function applyQuality() {
 }
 let sun, hemi, amb, fx, vr;
 function frame(ts, xr) {
-  if (!xr && vr && vr.on) { kino.leaveView(); holo.sync(); return; } if (!xr) raf = requestAnimationFrame(frame); if (!active || !city || window.__lkEgg) { kino.leaveView(); holo.sync(); return; }
+  if (!xr && vr && vr.on) { kino.leaveView(); konf.leaveView(); holo.sync(); return; } if (!xr) raf = requestAnimationFrame(frame); if (!active || !city || window.__lkEgg) { kino.leaveView(); konf.leaveView(); holo.sync(); return; }
   if (!xr && kino.hold()) {                                   // Film laeuft: die Szene steht, gezeichnet wird nur nach Aenderungen (und alle 5 s)
     lastT = ts / 1000; drawn = false; GOV.from = 0; stepCamera(0); kino.update(ts); if (kino.takeRender()) fx.render(0); return;
   }
@@ -978,18 +992,18 @@ function frame(ts, xr) {
   if (hooks.size) { hooks.forEach(h => h(Math.min(.1, raw))); if (cfg.cam === 'rts') placeCamera(0); }
   const sc = city.sel; if (sc) { const fg = sc.fig; if (fg) { sc.x = fg.g.position.x; sc.z = fg.g.position.z; city.selRing.position.set(sc.x, .7, sc.z); city.selBeam.position.x = sc.x; city.selBeam.position.z = sc.z; } city.selRing.material.opacity = .65 + .3 * Math.sin(clock * 4); city.selRing.rotation.z += adt; city.selBeam.material.opacity = .26 + .1 * Math.sin(clock * 3); }
   city.wusel.update(dt, ts);
-  if (!xr) kino.update(ts);
+  if (!xr) { kino.update(ts); konf.update(ts); }
   drawn = xr || needDraw(ts); if (drawn) drawAt = ts;
   const tb = PF ? performance.now() : 0; if (drawn) { city.batch.update(); city.cull.update(); } PF && T('h_batch', tb);
   if (xr) { fx.update(dt, clock, true); renderer.render(scene, camera); return; }
   if (!xr) kino.update(ts);
   holo.update(ts);
-  if (holo.over() || kino.seated()) setHover(null);
+  if (holo.over() || kino.seated() || konf.seated()) setHover(null);
   else if (cfg.cam === 'free' && locked) { if (!mouse.hoverAt || ts - mouse.hoverAt > 90) { mouse.hoverAt = ts; setHover(pickAt(0, 0, true)); } }
   else if (mouse.inside && !mouse.dragging && (!mouse.hoverAt || ts - mouse.hoverAt > 70)) { mouse.hoverAt = ts; setHover(pickAt(mouse.x, mouse.y)); }
   if (hover) { const tip = $q('#c3tip'); if (locked) { tip.style.left = innerWidth / 2 + 28 + 'px'; tip.style.top = innerHeight / 2 + 18 + 'px'; } else { tip.style.left = Math.min(innerWidth - 400, mouse.x + 22) + 'px'; tip.style.top = Math.min(innerHeight - 200, mouse.y + 18) + 'px'; } }
   if (!drawn) return;
-  const t1 = PF ? performance.now() : 0; fx.update(adt, clock, cfg.cam === 'free'); PF && T('d_fxupd', t1); const t2 = PF ? performance.now() : 0; if (!holo.calm()) fx.render(dt); PF && T('e_render', t2); if (kino.seated()) return; const t3 = PF ? performance.now() : 0; updateLabels(); PF && T('f_labels', t3);
+  const t1 = PF ? performance.now() : 0; fx.update(adt, clock, cfg.cam === 'free'); PF && T('d_fxupd', t1); const t2 = PF ? performance.now() : 0; if (!holo.calm()) fx.render(dt); PF && T('e_render', t2); if (kino.seated() || konf.seated()) return; const t3 = PF ? performance.now() : 0; updateLabels(); PF && T('f_labels', t3);
   const t4 = PF ? performance.now() : 0; if (still || !frame.m || ts - frame.m > 120) { frame.m = ts; drawMap(); } PF && T('g_map', t4); if (PF) PF.n = (PF.n || 0) + 1;
 }
 function resize() { if (!renderer) return; const c = $q('#c3'), w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; fx.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); if (kino) kino.invalidate(); }
@@ -1016,15 +1030,17 @@ function init() {
     state: { start: () => { const [x0, z0, x1, z1] = city ? city.bounds : [0, 0, 440, 240]; return { x: (x0 + x1) / 2, y: 0, z: z1 + 30, scale: 16, yaw: 0 }; }, end: () => { lastT = performance.now() / 1000; if (!raf && active) raf = requestAnimationFrame(frame); } } });
   vr.check().then(ok => { const b = $q('#c3vr'); if (b) b.hidden = !ok; });
   ['pointerdown', 'wheel', 'keydown'].forEach(ev => addEventListener(ev, () => { lastInput = performance.now(); }, true));
-  holo = createHolo({ camera: () => camera, cam: () => cfg.cam, active: () => active && !(kino && kino.seated()), locked: () => locked, vr: () => !!(vr && vr.on),
+  holo = createHolo({ camera: () => camera, cam: () => cfg.cam, active: () => active && !(kino && kino.seated()) && !(konf && konf.seated()), locked: () => locked, vr: () => !!(vr && vr.on),
     depth: () => cfg.cam === 'free' ? 18 : clamp(rts.dist * .4, 20, 120),
-    settled: () => !(kino && kino.returning()) && (cfg.cam === 'free' ? !flight : Math.abs(rts.dist - goal.dist) < 3 && Math.abs(rts.tx - goal.tx) < 2 && Math.abs(rts.tz - goal.tz) < 2 && Math.abs(rts.ty - goal.ty) < 1 && Math.abs(rts.yaw - goal.yaw) < .03 && Math.abs(rts.pitch - goal.pitch) < .03),
+    settled: () => !(kino && kino.returning()) && !(konf && konf.returning()) && (cfg.cam === 'free' ? !flight : Math.abs(rts.dist - goal.dist) < 3 && Math.abs(rts.tx - goal.tx) < 2 && Math.abs(rts.tz - goal.tz) < 2 && Math.abs(rts.ty - goal.ty) < 1 && Math.abs(rts.yaw - goal.yaw) < .03 && Math.abs(rts.pitch - goal.pitch) < .03),
     flying: () => cfg.cam === 'free' && !!flight,
     deselect: () => doSelect(null), clearHover: () => setHover(null), dropKeys, kick: () => kick(), covered: () => workspace.isOpen() || consent.isOpen(),
     relock: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); lockMouse(); clearTimeout(holo.rt); holo.rt = setTimeout(() => { if (active && cfg.cam === 'free' && !locked && !holo.focusing()) lockMouse(); }, 1300); } });      // direkt nach Esc sperrt der Browser das Einfangen kurz
   kino = createKino({ camera: () => camera, cfg, active: () => active && !!st, vr: () => !!(vr && vr.on), still: () => isStill(), kick, dropKeys, clearHover: () => setHover(null),
     flyTo: s => flyToStation(s), glide: s => { glide(s); holo.again(); }, relabel: () => applyState(),
-    prepare: () => { if (document.pointerLockElement) document.exitPointerLock(); dropKeys(); mouse.dragging = null; flight = null; doSelect(null); setHover(null); holo.sync(); } });
+    prepare: () => { if (document.pointerLockElement) document.exitPointerLock(); conf.stand(); dropKeys(); mouse.dragging = null; flight = null; doSelect(null); setHover(null); holo.sync(); } });
+  konf = createKonf({ camera: () => camera, cfg, active: () => active && !!st, vr: () => !!(vr && vr.on), kick, relabel: () => applyState(), portal: () => city && city.portal && city.portal.position,
+    prepare: () => { if (document.pointerLockElement) document.exitPointerLock(); kino.stand(); holo.untype(); dropKeys(); mouse.dragging = null; flight = null; doSelect(null); setHover(null); holo.sync(); } });
   if (cfg.setting === 'station') applySetting();
   bindInput(); bindHud(); new ResizeObserver(resize).observe($q('#c3')); window.addEventListener('resize', resize);
   ready = true; syncHud();

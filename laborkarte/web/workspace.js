@@ -2,10 +2,11 @@
    A/D (oder Pfeile) dreht, W/S wechselt die Reihe, Klick oder Enter bestaetigt. Beim Tippen gehen alle Tasten ins Fenster; Rechtsklick ist "zurueck".
    Dritte Reihe: Browser-Fenster (wsweb.js). Alles laeuft auf diesem Rechner; auf andere geht man in der Szene. Echte Sitzungen (lk/shell.py), nur ueber 127.0.0.1.
    Ohne Claude Code auf diesem Rechner fehlt die obere Reihe. Nach dem Aussteigen zeigt die Karte,
-   was die letzte Eingabe ausgeloest hat (wstrace.js). */
+   was die letzte Eingabe ausgeloest hat (wstrace.js).
+   Gaeste einer Konferenz (conf.js, guestMode) sehen denselben Rundkreis nur an: Bilder und Zustand kommen aus dem Konferenzraum, nichts geht an eine Shell. */
 import * as web from './wsweb.js';
 import { ensure as consent } from './consent.js';
-import { showTrail, hideTrail } from './wstrace.js';
+import { showTrail, hideTrail, running } from './wstrace.js';
 const N = 6, ROWS = 3, STEP = 360 / N, PW = 1000, PH = 640, CW = 1600, CH = 960, RADIUS = 920, ROWGAP = 720;
 const HEAD = { 'Content-Type': 'application/json', 'X-LK-Page': '1' };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -15,6 +16,9 @@ let root = null, stage = null, ring = null, hint = null, input = null;
 let open = false, typing = false, row = 0, col = 0, turn = 0, timer = 0;
 const desks = [[], [], []];            // [Reihe][Platz]: Claude, Kommandozeilen, Browser
 let lastInput = null;                  // letzte abgeschickte Eingabe an Claude: {session, text, t, desk}
+let guest = null, followText = null, followBtn = null, changed = null;       // guest: Gast einer Konferenz; changed: meldet Drehen und Ein-/Aussteigen
+export const guestMode = g => { guest = g; };
+export const watch = f => { changed = f; };
 
 export const isOpen = () => open;
 export const available = () => !!(info && info.workspace && info.local);
@@ -24,6 +28,7 @@ const top = () => hasClaude() ? 0 : 1;                        // erste Reihe, di
 
 export async function probe(api) {
   host = api;
+  if (guest) { info = guest.info(); return true; }
   if (location.hostname !== '127.0.0.1') return false;        // nur dort bedient der Dienst Shells
   info = await session();
   return available();
@@ -57,38 +62,47 @@ function build() {
     d.el = el('div', `ws-desk ws-${d.kind}${node ? '' : ' ws-none'}`);
     const bar = el('div', 'ws-bar'); bar.append(el('i'), el('b', null, d.title), el('span'));
     d.state = bar.lastChild;
-    const box = el('label', 'ws-track'), check = el('input'); check.type = 'checkbox';
-    box.title = 'Auftrag nach dem Abschicken auf der Karte begleiten und mit dem Ergebnis zurückkehren (Taste T)';
-    box.append(check, el('span', null, 'Verfolgen')); bar.appendChild(box);
-    d.check = check; check.checked = tracked().includes(d.slot);
-    box.addEventListener('click', e => { e.stopPropagation(); if (typing) setTimeout(() => input.focus(), 0); });
-    check.addEventListener('change', () => remember(d));
+    if (!guest) {
+      const box = el('label', 'ws-track'), check = el('input'); check.type = 'checkbox';
+      box.title = 'Auftrag nach dem Abschicken auf der Karte begleiten und mit dem Ergebnis zurückkehren (Taste T)';
+      box.append(check, el('span', null, 'Verfolgen')); bar.appendChild(box);
+      d.check = check; check.checked = tracked().includes(d.slot);
+      box.addEventListener('click', e => { e.stopPropagation(); if (typing) setTimeout(() => input.focus(), 0); });
+      check.addEventListener('change', () => remember(d));
+    }
     d.cv = el('canvas'); d.cv.width = CW; d.cv.height = CH; d.g = d.cv.getContext('2d');
     d.el.append(bar, d.cv);
-    d.el.addEventListener('click', e => { if (d.kind === 'web') return; e.stopPropagation(); if (!typing) choose(d); else input.focus(); });
-    if (d.kind === 'web') web.setup(d);
+    d.el.addEventListener('click', e => { if (d.kind === 'web' || guest) return; e.stopPropagation(); if (!typing) choose(d); else input.focus(); });
+    if (d.kind === 'web' && !guest) web.setup(d);
     ring.appendChild(d.el); desks[r][c] = d; idle(d);
   }
-  web.bind({ desks: () => desks[2], front: () => desks[row][col], open: () => open });
+  if (!guest) web.bind({ desks: () => desks[2], front: () => desks[row][col], open: () => open });
+  else {
+    root.classList.add('gast');
+    const bar = el('div', 'ws-follow'); followText = el('span'); followBtn = el('button', null, 'Gastgeber folgen'); followBtn.type = 'button';
+    followBtn.addEventListener('click', e => { e.stopPropagation(); guest.setFollow(!guest.follow()); });
+    bar.append(followText, followBtn); root.appendChild(bar);
+  }
   hint = el('div', 'ws-hint'); root.appendChild(hint);
   input = el('textarea', 'ws-input'); input.setAttribute('autocomplete', 'off'); input.spellcheck = false; root.appendChild(input);
   root.addEventListener('contextmenu', e => e.preventDefault());
   root.addEventListener('mousedown', e => {
     if (e.button === 2) { e.preventDefault(); back(); return; }
-    const d = desks[row][col]; if (e.button === 0 && typing && d.kind === 'web') { e.preventDefault(); web.mouse(d, e, 'down'); input.focus(); }
+    const d = desks[row][col]; if (e.button === 0 && !guest && typing && d.kind === 'web') { e.preventDefault(); web.mouse(d, e, 'down'); input.focus(); }
   });
-  root.addEventListener('mouseup', e => { const d = desks[row][col]; if (e.button === 0 && typing && d.kind === 'web') web.mouse(d, e, 'up'); });
-  root.addEventListener('mousemove', e => { const d = desks[row][col]; if (typing && d.kind === 'web') web.mouse(d, e, 'move'); });
+  root.addEventListener('mouseup', e => { const d = desks[row][col]; if (e.button === 0 && !guest && typing && d.kind === 'web') web.mouse(d, e, 'up'); });
+  root.addEventListener('mousemove', e => { const d = desks[row][col]; if (!guest && typing && d.kind === 'web') web.mouse(d, e, 'move'); });
   root.addEventListener('click', click);
-  root.addEventListener('wheel', e => { e.preventDefault(); const d = desks[row][col]; if (d.kind === 'web') { if (d.web) web.wheel(d, e); return; } if (d.id) { d.back = Math.max(0, d.back + (e.deltaY < 0 ? 3 : -3)); poll(true); } }, { passive: false });
+  root.addEventListener('wheel', e => { e.preventDefault(); if (guest) return; const d = desks[row][col]; if (d.kind === 'web') { if (d.web) web.wheel(d, e); return; } if (d.id) { d.back = Math.max(0, d.back + (e.deltaY < 0 ? 3 : -3)); poll(true); } }, { passive: false });
   document.body.appendChild(root);
   addEventListener('resize', () => open && place());
   addEventListener('keydown', onKey, true);
   addEventListener('keyup', e => { const d = open && typing && desks[row][col]; if (d && d.kind === 'web') { e.stopImmediatePropagation(); web.key(d, e, false); } }, true);
-  input.addEventListener('input', () => { const d = desks[row][col]; if (typing && input.value) { if (d.kind === 'web') web.text(d, input.value); else send(d, input.value); } input.value = ''; });
+  input.addEventListener('input', () => { const d = desks[row][col]; if (!guest && typing && input.value) { if (d.kind === 'web') web.text(d, input.value); else send(d, input.value); } input.value = ''; });
   input.addEventListener('paste', e => {
     const t = e.clipboardData && e.clipboardData.getData('text'); e.preventDefault();
     const d = desks[row][col];
+    if (guest) return;
     if (typing && t && d.kind === 'web') web.text(d, t);
     else if (typing && t) send(d, d.kind === 'claude' ? `\x1b[200~${t.slice(0, 20000)}\x1b[201~` : t.slice(0, 20000), t);
   });
@@ -98,6 +112,12 @@ function build() {
 function click(e) {
   const inside = q => { const r = q.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
   const front = desks[row][col];
+  if (guest) {                                                 // ansehen: Nachbar anklicken dreht hin, das vordere holt naeher heran
+    const side = !inside(front.el) && [-1, 1].map(k => desks[row][(col + k + N) % N]).find(d => inside(d.el));
+    guest.setFollow(false);
+    if (side) choose(side); else { typing = !typing; place(); }
+    input.focus(); return;
+  }
   if (front.kind === 'web') { if (web.bar(front, e)) { if (!typing) { typing = true; place(); web.pump(); poll(true); } input.focus(); return; } }
   else if (inside(front.check.parentElement)) { front.check.checked = !front.check.checked; remember(front); if (typing) input.focus(); return; }
   if (typing) { input.focus(); return; }
@@ -105,6 +125,7 @@ function click(e) {
   choose(side || front);
 }
 function idle(d) {
+  if (guest) { guestIdle(d); return; }
   if (d.kind === 'web') { web.idle(d); return; }
   const g = d.g; g.fillStyle = '#0a101c'; g.fillRect(0, 0, CW, CH);
   g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -145,11 +166,13 @@ function place() {
     d.el.style.pointerEvents = off <= 1 ? 'auto' : 'none';
     d.el.classList.toggle('on', d.row === row && d.col === col);
     const here = typing && d === desks[row][col];
-    d.state.textContent = d.kind === 'web' ? (d.web ? (here ? 'du bedienst' : 'offen') : '') : d.id ? (d.alive ? (here ? 'du tippst' : 'läuft') : 'beendet') : '';
+    d.state.textContent = guest ? d.says || '' : d.kind === 'web' ? (d.web ? (here ? 'du bedienst' : 'offen') : '') : d.id ? (d.alive ? (here ? 'du tippst' : 'läuft') : 'beendet') : '';
   }));
-  hint.textContent = typing ? (desks[row][col].kind === 'web' ? 'Maus und Tasten gehen in die Seite  ·  Strg+L: Adresse  ·  Rechtsklick: zurück in den Rundkreis' : 'Tippen geht ins Fenster  ·  Rechtsklick: zurück in den Rundkreis')
+  hint.textContent = guest ? `Nur ansehen   ·   A / D  drehen   ·   W / S  Reihe   ·   Klick  näher heran   ·   Rechtsklick  ${typing && !guest.follow() ? 'zurück' : 'aussteigen'}`
+    : typing ? (desks[row][col].kind === 'web' ? 'Maus und Tasten gehen in die Seite  ·  Strg+L: Adresse  ·  Rechtsklick: zurück in den Rundkreis' : 'Tippen geht ins Fenster  ·  Rechtsklick: zurück in den Rundkreis')
     : `A / D  drehen   ·   W / S  Reihe: ${hasClaude() ? 'Claude, ' : ''}Kommandozeile, Browser   ·   Klick oder Enter  bestätigen   ·   T  verfolgen   ·   Rechtsklick  aussteigen`;
   root.classList.toggle('typing', typing);
+  if (changed && !guest) changed();
 }
 function go(dx, dy) {
   if (dx) { turn += dx; col = ((turn % N) + N) % N; }
@@ -161,13 +184,13 @@ function choose(d) {
     let delta = (((d.col - col) % N) + N) % N; if (delta > N / 2) delta -= N;
     turn += delta; col = d.col; row = d.row; place(); poll(true); return;
   }
-  if (!d.node) return;
+  if (!d.node || guest) return;
   if (d.kind === 'web') { typing = true; web.start(d); web.pump(); }
   else { if (!d.id || !d.alive) start(d); typing = true; }
   place(); input.focus(); poll(true);
 }
 function back() {
-  if (typing) { typing = false; place(); return; }
+  if (typing && !(guest && guest.follow())) { typing = false; place(); return; }
   leave();
 }
 async function start(d) {
@@ -188,15 +211,16 @@ async function fetchScreen(d, wait) {
   if (d.abort) d.abort.abort();
   const ac = d.abort = new AbortController();
   try {
-    const r = await call('screen', { id: d.id, seq: d.back !== d.shown ? 0 : d.seq, wait, back: d.back }, ac.signal);
+    const r = guest ? await guest.screen(d.id, d.rows ? d.seq : 0, wait, ac.signal) : await call('screen', { id: d.id, seq: d.back !== d.shown ? 0 : d.seq, wait, back: d.back }, ac.signal);
     d.seq = r.seq; d.alive = r.alive;
-    if (r.rows) { d.rows = r.rows; d.cursor = r.cursor; d.back = d.shown = r.back || 0; draw(d); }
+    if (r.rows) { d.rows = r.rows; d.cursor = r.cursor; if (!guest) d.back = d.shown = r.back || 0; draw(d); }
   } catch (e) { if (e.status === 404) { d.id = null; d.alive = false; idle(d); } }
   finally { if (d.abort === ac) d.abort = null; }
 }
 function poll(now) {
   clearTimeout(timer); const no = ++pollNo;
   desks.flat().forEach(d => { if (d.abort) d.abort.abort(); });
+  if (guest) { if (open) timer = setTimeout(() => guestPoll(no), now ? 0 : 500); return; }
   const loop = async () => {
     if (no !== pollNo) return;
     const front = desks[row][col], rest = desks.flat().filter(d => d.id && d !== front);      // Browser holen ihre Bilder selbst (d.id bleibt leer)
@@ -216,8 +240,13 @@ function poll(now) {
 /* ------------------------------------------------------------ Tasten */
 const KEYS = { Enter: '\r', Backspace: '\x7f', Tab: '\t', Escape: '\x1b', ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', ArrowRight: '\x1b[C', ArrowLeft: '\x1b[D', Home: '\x1b[H', End: '\x1b[F', Delete: '\x1b[3~', PageUp: '\x1b[5~', PageDown: '\x1b[6~', Insert: '\x1b[2~' };
 function onKey(e) {
-  if (!open) return;
+  if (!open || e.target && e.target.closest && e.target.closest('#konf-panel, #konf-toasts')) return;      // Chat der Konferenz: dort wird getippt
   e.stopImmediatePropagation();                                // die Stadt dahinter bekommt nichts davon
+  if (guest) {
+    const to = { KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0], KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1] }[e.code];
+    if (to) { guest.setFollow(false); go(...to); } else if (e.code === 'Escape') leave(); else if (e.code === 'Enter' || e.code === 'Space') { guest.setFollow(false); typing = !typing; place(); } else return;
+    e.preventDefault(); return;
+  }
   if (!typing) {
     const k = e.code;
     if (k === 'KeyA' || k === 'ArrowLeft') go(-1, 0); else if (k === 'KeyD' || k === 'ArrowRight') go(1, 0);
@@ -273,7 +302,7 @@ async function flush(d) {
 /* ------------------------------------------------------------ Ein- und Aussteigen */
 export async function enter(at) {
   if (open) return;
-  info = await session() || info;
+  if (!guest) info = await session() || info;
   if (!available()) return;
   if (!info.consent) {                                         // beim ersten Betreten: die Sicherheitsabfrage
     if (!await consent(host.dropKeys)) return;
@@ -284,9 +313,10 @@ export async function enter(at) {
   for (const s of info.places || []) { const d = desks[Math.floor(s.slot / N)] && desks[Math.floor(s.slot / N)][s.slot % N]; if (d && d.node && !d.id) adopt(d, s); }
   if (at) { row = at.row; turn = col = at.col; }
   row = Math.max(top(), row);
-  typing = false; root.hidden = false; root.classList.remove('in'); host.dropKeys(); web.pump();
+  typing = false; root.hidden = false; root.classList.remove('in'); host.dropKeys(); if (!guest) web.pump();
   if (document.pointerLockElement) document.exitPointerLock();
   place(); void root.offsetWidth; root.classList.add('in'); input.focus(); poll(true);
+  if (guest) { guestSync(); guest.refresh(); guest.poke(); }
 }
 export function leave() {
   if (!open) return;
@@ -294,6 +324,7 @@ export function leave() {
   setTimeout(() => { if (!open) root.hidden = true; }, 450);
   input.blur(); poll(false);
   if (lastInput && (lastInput.session || lastInput.kind === 'shell')) { trace(lastInput); lastInput = null; }
+  if (changed) changed();
 }
 
 /* ------------------------------------------------------------ Spur: was die Eingabe ausgeloest hat (wstrace.js) */
@@ -305,3 +336,74 @@ async function home(desk) {
   desk.el.classList.add('result'); setTimeout(() => desk.el.classList.remove('result'), 4000);
 }
 const trace = input_ => showTrail(host.trace, input_, { local: info.local, label: host.label, pos: host.trace.pos, fetch: d => fetchScreen(d, 0), route: text => call('route', { text }).catch(() => ({ targets: [] })), home, isOpen: () => open });
+
+/* ------------------------------------------------------------ Konferenz: was der Gastgeber meldet, was der Gast daraus zeigt */
+/* Gastgeber: welches Fenster vorn ist, ob er tippt, welche Sitzung auf welchem Platz liegt, und die laufende Verfolgung */
+export function state() {
+  const windows = {};
+  desks.flat().forEach(d => { const id = d.kind === 'web' ? d.web : d.id; if (id) windows[d.slot] = id; });
+  return { open, slot: row * N + col, typing: open && typing, windows, trace: running() };
+}
+function guestIdle(d) {
+  const g = d.g, color = d.kind === 'claude' ? '#ffb38a' : d.kind === 'web' ? '#c9a7ff' : '#6ee7a8';
+  g.fillStyle = '#0a101c'; g.fillRect(0, 0, CW, CH); g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = color; g.font = 'bold 96px system-ui, sans-serif'; g.fillText(d.why === 'verborgen' ? '⊘' : d.why ? '❚❚' : d.kind === 'claude' ? '✳' : d.kind === 'web' ? '◎' : '>_', CW / 2, CH / 2 - 120);
+  g.fillStyle = '#e8eefc'; g.font = 'bold 56px system-ui, sans-serif'; g.fillText(d.title, CW / 2, CH / 2 + 20);
+  g.fillStyle = '#8ea0c4'; g.font = '40px system-ui, sans-serif';
+  g.fillText(d.why === 'verborgen' ? 'verborgen' : d.why ? 'Die Übertragung ist pausiert' : d.id ? 'Bild wird geholt …' : 'nicht geöffnet', CW / 2, CH / 2 + 100);
+  g.textAlign = 'left';
+}
+/* Fenster den Plaetzen zuordnen und, wer folgt, dorthin drehen, wo der Gastgeber steht */
+export function guestSync() {
+  if (!guest || !root) return;
+  const h = guest.host(), list = guest.windows(), paused = guest.paused(), name = guest.hostName(), gone = new Set(h && h.hidden || []);
+  const at = new Map(list.filter(w => w.slot != null).map(w => [w.slot, w]));
+  for (const [slot, id] of Object.entries(h && h.windows || {})) at.set(+slot, list.find(w => w.id === id) || { id });
+  let fresh = false;
+  const here = h && h.open ? h.slot : -1;
+  for (const d of desks.flat()) {
+    const why = paused ? 'pause' : gone.has(d.slot) ? 'verborgen' : '', w = why ? null : at.get(d.slot), id = w ? w.id : null;
+    if (w && w.cols) { d.cols = w.cols; d.lines = w.rows; }
+    if (id !== d.id || why !== d.why) { d.id = id; d.why = why; d.rows = null; d.seq = 0; d.got = 0; d.alive = !!id; idle(d); fresh = true; }
+    d.el.classList.toggle('verborgen', why === 'verborgen');
+    d.el.classList.toggle('hosttype', d.slot === here && !!h.typing);
+    d.says = why === 'verborgen' ? 'verborgen' : d.slot === here ? name + (h.typing ? ' tippt' : ' schaut hier') : d.id ? (d.kind === 'web' ? 'offen' : d.alive ? 'läuft' : 'beendet') : '';
+  }
+  if (open && here >= 0 && guest.follow()) {
+    const r = Math.floor(here / N), c = here % N;
+    if (r !== row || c !== col) { let delta = (((c - col) % N) + N) % N; if (delta > N / 2) delta -= N; turn += delta; col = c; row = r; fresh = true; }
+    typing = !!h.typing;
+  }
+  followText.textContent = "Zu Gast · " + (paused ? "Übertragung pausiert" : h && h.open ? `${name} ist im Arbeitsplatz` : `${name} ist gerade nicht im Arbeitsplatz`);
+  followBtn.classList.toggle('on', guest.follow());
+  if (open) { place(); if (fresh) poll(true); }
+}
+/* das Fenster vorn wartet auf Neues, die anderen werden alle paar Sekunden nachgesehen (der Dienst bremst Gaeste) */
+let othersAt = 0;
+async function guestPoll(no) {
+  if (no !== pollNo || !open) return;
+  const front = desks[row][col];
+  let pause = 700;
+  try {
+    const due = performance.now() - othersAt > 4000;
+    if (due) {
+      othersAt = performance.now();
+      for (const d of desks.flat()) { if (no !== pollNo) return; if (d !== front && d.id && d.kind !== 'web') await fetchScreen(d, 0); }
+    }
+    const pictures = desks.flat().filter(d => d.kind === 'web' && d.id && (d === front || due || !d.got));
+    if (pictures.length) {
+      const r = await guest.frames(Object.fromEntries(pictures.map(d => [d.id, d.got || 0])), front.kind === 'web' ? .4 : 0);
+      for (const f of r.frames) {
+        const d = pictures.find(q => q.id === f.id); if (!d) continue;
+        const bmp = await createImageBitmap(new Blob([f.bytes], { type: 'image/jpeg' }));
+        if (d.id === f.id) { d.got = f.seq; d.g.fillStyle = '#0a101c'; d.g.fillRect(0, 0, CW, CH); d.g.drawImage(bmp, 32, 0, 1536, CH); }
+        bmp.close();
+      }
+    }
+    if (no !== pollNo) return;
+    if (front.id && front.kind !== 'web') { await fetchScreen(front, 2); pause = 90; } else if (front.id) pause = 120;
+  } catch (e) { pause = 1200; }
+  if (no === pollNo) timer = setTimeout(() => guestPoll(no), pause);
+}
+export function guestDesk(slot) { build(); guestSync(); return desks[Math.floor(slot / N)][slot % N]; }
+export { fetchScreen };

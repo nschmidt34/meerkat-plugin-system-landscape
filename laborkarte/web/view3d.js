@@ -21,6 +21,6 @@
   }
   document.addEventListener('click', e => { const b = e.target.closest('#vmode button'); if (b) setView(b.dataset.v); });
   document.addEventListener('keydown', e => { if (e.target.matches && e.target.matches('input,textarea')) return; if ((e.key === '3' || e.key === '2') && !e.ctrlKey && !e.altKey && !e.metaKey) setView(e.key === '3' ? '3d' : '2d'); });
-  const q = new URLSearchParams(location.search).get('view'), start = q || localStorage.getItem('lk.view') || '2d';
+  const q = new URLSearchParams(location.search).get('view'), start = q || localStorage.getItem('lk.view') || (document.querySelector('meta[name=lk-guest]') ? '3d' : '2d');      // Gaeste einer Konferenz kommen in die Szene
   mark(start === '3d' ? '3d' : '2d'); if (start === '3d') setView('3d', false);
 })();

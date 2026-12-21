@@ -157,8 +157,9 @@ class Session:
                     return
             time.sleep(.02)
 
-    def view(self, seen, wait, back=0):
-        self.used = time.monotonic()
+    def view(self, seen, wait, back=0, touch=True):
+        if touch:                               # Zuschauer der Konferenz (lk/conf.py) halten keine Shell am Leben
+            self.used = time.monotonic()
         with self.cv:
             self.cv.wait_for(lambda: self.seq != seen or not self.alive, timeout=wait)
             if self.seq == seen:
@@ -226,6 +227,11 @@ class Shells:
                 "workspace": self.workspace, "local": self.local if self.workspace else None,
                 "claude": bool(self.claude and self.local), "places": places}
 
+    def listing(self):
+        """Alle laufenden Terminals: (Kennung, Angaben, Spalten, Zeilen), fuer die Konferenz."""
+        with self.lock:
+            return [(sid, dict(s.meta), s.cols, s.rows) for sid, s in self.open_sessions.items() if s.alive]
+
     def open(self, node, kind=None, slot=None):
         if slot is None and not self.scene:
             raise ShellError("die Shell in der Szene ist ausgeschaltet", 403)
@@ -242,7 +248,9 @@ class Shells:
         with self.lock:
             if sum("slot" not in s.meta for s in self.open_sessions.values()) >= MAX_OPEN:
                 raise ShellError("zu viele offene Shells")
-            sid = self._add(Session(argv))
+            session = Session(argv)
+            session.meta = {"node": node}            # ohne "slot": kein Platz im Arbeitsplatz
+            sid = self._add(session)
         return {"id": sid}
 
     def _add(self, session):

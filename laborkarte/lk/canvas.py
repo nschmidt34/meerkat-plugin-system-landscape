@@ -94,8 +94,10 @@ def check_url(url, own_port=None):
 
 # ---------------------------------------------------------------------------------------------- Browser an der Pipe
 class Browser:
-    def __init__(self, exe, profile, on_event, on_exit):
+    def __init__(self, exe, profile, on_event, on_exit, extra=(), features=(), env=None):
+        # extra, features, env: zusaetzliche Schalter, abzuschaltende Funktionen und Umgebung (Konferenz-Browser, lk/confweb.py)
         os.makedirs(profile, mode=0o700, exist_ok=True)
+        self.env = dict(os.environ) if env is None else env
         self.on_event, self.on_exit = on_event, on_exit
         self.ids = itertools.count(1)
         self.waiting = {}
@@ -104,8 +106,8 @@ class Browser:
         self.ua = ""
         args = ["--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
                 "--disable-gpu", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update",
-                "--disable-features=Translate,MediaRouter,OptimizationHints", "--password-store=basic", "--mute-audio", "--hide-crash-restore-bubble",
-                "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", f"--window-size={W},{H}"]
+                "--disable-features=" + ",".join(("Translate", "MediaRouter", "OptimizationHints", *features)), "--password-store=basic", "--mute-audio", "--hide-crash-restore-bubble",
+                "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", f"--window-size={W},{H}", *extra]
         self.pid = None
         self.proc = None
         if sys.platform == "win32":
@@ -126,7 +128,7 @@ class Browser:
                 (os.POSIX_SPAWN_OPEN, 0, os.devnull, os.O_RDONLY, 0), (os.POSIX_SPAWN_OPEN, 1, os.devnull, os.O_WRONLY, 0),
                 (os.POSIX_SPAWN_OPEN, 2, os.devnull, os.O_WRONLY, 0)]
         try:
-            self.pid = os.posix_spawn(exe, [exe] + args + ["about:blank"], os.environ, file_actions=acts, setsid=True)
+            self.pid = os.posix_spawn(exe, [exe] + args + ["about:blank"], self.env, file_actions=acts, setsid=True)
         except Exception:
             os.close(to_w), os.close(from_r)
             raise
@@ -145,7 +147,7 @@ class Browser:
         si.lpAttributeList = {"handle_list": [h_in, h_out]}
         try:
             self.proc = subprocess.Popen([exe] + args + [f"--remote-debugging-io-pipes={h_in},{h_out}", "about:blank"], startupinfo=si,
-                                         close_fds=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                         env=self.env, close_fds=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.pid = self.proc.pid
         except Exception:
             os.close(to_w), os.close(from_r)
@@ -461,6 +463,27 @@ class Canvases:
                             "info": {i: {"url": c.url, "title": c.title[:200]} for i, c in self.items.items()}}
                     return head, [c.jpeg for c in out]
                 self.cond.wait(min(.25, deadline - now))
+
+    # -- nur lesen, fuer die Konferenz (lk/conf.py): kein Lebenszeichen (haelt nichts offen), keine Groesse, keine Adresse, keine Eingabe
+    def listing(self):
+        with self.cond:
+            return [(c.id, c.url, c.title) for c in self.items.values()]
+
+    def peek(self, cid, since):
+        """(Bildnummer, JPEG) bei einem neueren Bild, sonst (since, None); None, wenn es die Leinwand nicht gibt."""
+        with self.cond:
+            c = self.items.get(cid)
+            if not c:
+                return None
+            c.polled = time.monotonic()
+            if not c.casting and self.br:
+                try:
+                    self._cast(self.br, c)
+                except CanvasError:
+                    pass
+            if c.jpeg is not None and c.seq != since:
+                return c.seq, c.jpeg
+            return since, None
 
     def input(self, cid, events):
         br, c = self._get(cid)

@@ -291,6 +291,88 @@ trust with your account, set both to `false`.
 Both need Linux (**not offered on Windows** and macOS: the service cannot tell there who is on the other end) and are
 refused when the service runs as root. See "Privacy and security" for who can use them.
 
+## Conference mode
+
+> **What guests see.** Guests see **everything you see**, including the windows of the 3D workspace and the shells: every
+> command, every answer, and any password or private text that is on one of those screens. They can only watch, never type
+> into your windows. Hide a window or pause before you show something that is not for them.
+
+You start a session from the card (or right in the 3D scene: key G or the button "Konferenz"; the conference platform
+appears only while a session runs),
+send the invite link, let each guest in from the waiting room (J or N) and can throw anyone out again (click their
+figure). Guests look around
+the 3D scene, can watch the 3D workspace and follow you in tracking mode, and take one of ten seats in a conference area
+with a shared screen: a whiteboard with four pages (drawing, notes, pasted images), a shared web browser and your
+windows. There is a short text chat and no audio. Up to 16 guests. The interface is German; the design and the wire
+format are in [docs/CONFERENCE.md](docs/CONFERENCE.md).
+
+Guests do not use the card's port. While a session runs, and only then, the service listens on a second port (8795) with
+its own short list of routes. A firewall on your computer may have to let that port in.
+
+`config.json`, all keys optional; `"conference": false` switches the feature off:
+
+```json
+{"conference": {"port": 8795, "bind": "0.0.0.0", "public_url": "", "relay": null, "block": [], "web": null}}
+```
+
+| Key | Meaning |
+|---|---|
+| `port`, `bind` | Where guests connect. The link for your home network is `http://<address>:<port>/#<code>` |
+| `public_url` | Address under which guests from outside reach that port; gives a second link. `https://` only |
+| `relay` | `{"ssh": "<host from ~/.ssh/config>", "remote": "<address>:<port>"}`: while a session runs, the service keeps `ssh -N -R <remote>:127.0.0.1:<port>` open to your own server. `remote` must be a loopback or private address there |
+| `block` | Further addresses or networks the conference browser must not reach, for example your fixed internet address |
+| `web` | The shared browser. Unset: on under Linux, off under Windows and macOS (see below); `true`/`false` to force |
+
+**Guests from the internet** need a server of your own that does TLS and passes requests to the forwarded port. With
+Caddy on that server this is all:
+
+    konf.example.org {
+        reverse_proxy 127.0.0.1:18795
+    }
+
+and on your computer:
+
+```json
+{"conference": {"public_url": "https://konf.example.org",
+                "relay": {"ssh": "myserver", "remote": "127.0.0.1:18795"}}}
+```
+
+With another proxy, pass `X-Forwarded-Proto` and do not buffer `/api/stream`. The proxy **must** append the guest's
+address to `X-Forwarded-For` (Caddy does): all requests arrive from 127.0.0.1, and without that header the service cannot
+tell guests apart, so the limits per guest apply to all of them together and removing someone only blocks the browser's
+cookie. When a session with a relay starts, the service also runs `ssh <host> 'echo $SSH_CLIENT'` once to learn your
+public address and keep the conference browser away from it. The link for the home network is plain HTTP: whoever can read that
+network can read the invite code, the guest's cookie and everything shown. Use the `https` link if you do not trust it.
+
+**What protects you.**
+
+* The invite code alone does not let anyone in; you admit each guest. Someone you turn down or remove stays out (their
+  cookie and address); "Neuer Link" replaces the code, lifts those bans and keeps everyone who is already in. "Sitzung
+  beenden" invalidates the link and every cookie and closes the port.
+* The guest port has no route to a shell, to the canvases, to the bridge or to anything that changes your machines.
+* Your windows are only read. Watching neither keeps a shell alive nor resizes or navigates anything.
+* The conference browser is steered by your guests but runs on your computer, so it is not your canvas browser: a
+  throw-away profile per session, no downloads or file dialogs, and every connection goes through a filter of the service
+  that only lets public IPv4 addresses through, never this computer or your networks. Links such as `mailto:` would start
+  programs on your computer: under Linux they end in do-nothing stand-ins for `xdg-open`. Keys reach the page only for
+  typing, editing and moving, never as browser shortcuts. Before the first page the service checks that the browser
+  really uses the filter, that WebRTC cannot get around it and that such links are caught, and stays closed otherwise.
+* **Windows and macOS** have no way to catch those links from outside the browser, so the shared browser is off there.
+  `"web": true` turns it on; then a page a guest opens can, for example, start your mail program.
+* The session is controlled only over `http://127.0.0.1:<port>` by a browser of your own user (on Windows the service
+  cannot check the user), like the shells.
+
+**What does not protect you.**
+
+* Guests surf with **your** internet address. Services that trust that address are open to them. Without a relay the
+  service cannot know your router's public address: put it into `block` if the router answers on it from inside.
+* Hiding applies to the window and to its place in the ring until you show it again. While a terminal is hidden, guests
+  see only the Claude sessions of visible Claude windows on the map, because any other session might run in the hidden one.
+* Pausing and hiding take effect for what is read afterwards; what a guest has seen or saved stays with them. What is
+  still on a terminal after a pause is visible again.
+* Connections are limited per guest and per address, but someone with many addresses can still crowd the guest port.
+* As with the shells, every program that already runs as your user can start a session.
+
 ## Topology file
 
 | Key | Meaning |
@@ -341,7 +423,8 @@ checks show no state there.
 `config.json` in the folder of your setup (`~/.config/laborkarte/` on Linux, `%APPDATA%\laborkarte\` on Windows), all keys optional (see `config/config.example.json`): `port`, `bind`, `topology`,
 `claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`, `bridge` (default `true`;
 `false` removes the [bridge](docs/BRIDGE.md)), `shell` and `workspace` (default `true`, Linux only, see
-[Shell in the scene and 3D workspace](#shell-in-the-scene-and-3d-workspace)).
+[Shell in the scene and 3D workspace](#shell-in-the-scene-and-3d-workspace)), `conference` (see
+[Conference mode](#conference-mode)).
 
 `sources` maps a name to a command given as a list (run without a shell, as your user):
 
@@ -402,6 +485,8 @@ replies, shell commands, file paths and the beginning of tool results.
   also a sandboxed one with access to the local network (Flatpak, Snap, a container in the host network). A port
   forwarding or proxy of your own that adds no headers makes others look local. Set both to `false` if any of that
   applies to you.
+* **Conference mode** opens a second port while a session runs, to the home network and, with a relay, to the internet.
+  See [Conference mode](#conference-mode) for what guests see and what keeps them out.
 * The topology and configuration files are trusted input: they name hosts and commands to run. Do not use files from
   others without reading them.
 
@@ -409,7 +494,8 @@ replies, shell commands, file paths and the beginning of tool results.
 
 `/api/stream` (SSE), `/api/state`, `/api/summary` (compact), `/api/topology`, `/api/ticker`, `/api/job/<id>`,
 `/api/node/<id>`, `/healthz`. All `GET`. With a key, send it as the cookie `lk_key` or as `?key=`. The `POST` endpoints of
-the bridge are in [docs/BRIDGE.md](docs/BRIDGE.md). `POST /api/shell/*` exists only while `shell` or `workspace` is on.
+the bridge are in [docs/BRIDGE.md](docs/BRIDGE.md). `POST /api/shell/*` exists only while `shell` or `workspace` is on,
+`/api/conf/*` only with the conference mode ([docs/CONFERENCE.md](docs/CONFERENCE.md)).
 
 ### Names the System-Landscape-Plugin expects
 
@@ -432,6 +518,8 @@ topology uses all of them; keep them if you want to use the plugin:
     python3 -m unittest discover -s tests
 
 (`python -m unittest discover -s tests` on Windows.) A few tests ask Windows itself and are skipped elsewhere; one needs `bash` and is skipped on Windows.
+The tests of the conference browser start a real Chrome, Chromium or Edge and are skipped without one; `LK_TEST_BROWSER`
+names another program to use (in a container a script that adds `--no-sandbox`).
 
 ( on Windows.) A few tests ask Windows itself and are skipped elsewhere; one needs  and is skipped on Windows.
 
