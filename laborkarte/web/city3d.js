@@ -894,7 +894,8 @@ function init() {
   ['pointerdown', 'wheel', 'keydown'].forEach(ev => addEventListener(ev, () => { lastInput = performance.now(); }, true));
   holo = createHolo({ camera: () => camera, cam: () => cfg.cam, active: () => active && !(kino && kino.seated()), locked: () => locked, vr: () => !!(vr && vr.on),
     depth: () => cfg.cam === 'free' ? 18 : clamp(rts.dist * .4, 20, 120),
-    settled: () => !(kino && kino.returning()) && (cfg.cam === 'free' ? !flight : Math.abs(rts.dist - goal.dist) < 3 && Math.abs(rts.tx - goal.tx) < 2 && Math.abs(rts.tz - goal.tz) < 2),
+    settled: () => !(kino && kino.returning()) && (cfg.cam === 'free' ? !flight : Math.abs(rts.dist - goal.dist) < 3 && Math.abs(rts.tx - goal.tx) < 2 && Math.abs(rts.tz - goal.tz) < 2 && Math.abs(rts.ty - goal.ty) < 1 && Math.abs(rts.yaw - goal.yaw) < .03 && Math.abs(rts.pitch - goal.pitch) < .03),
+    flying: () => cfg.cam === 'free' && !!flight,
     deselect: () => doSelect(null), clearHover: () => setHover(null), dropKeys,
     relock: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); lockMouse(); clearTimeout(holo.rt); holo.rt = setTimeout(() => { if (active && cfg.cam === 'free' && !locked && !holo.focusing()) lockMouse(); }, 1300); } });      // direkt nach Esc sperrt der Browser das Einfangen kurz
   kino = createKino({ camera: () => camera, cfg, active: () => active && !!st, vr: () => !!(vr && vr.on), still: () => isStill(), kick, dropKeys, clearHover: () => setHover(null),

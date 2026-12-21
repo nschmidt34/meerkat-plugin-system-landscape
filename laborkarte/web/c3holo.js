@@ -1,4 +1,5 @@
 /* Leinwaende in der 3D-Stadt. Die Inhaltsseite (#panel) und geoeffnete Webseiten stehen weltfest in der Szene, in Freiflug und Strategie.
+   Die Inhaltsseite bleibt dabei lesbar: in der Strategie wird sie ins Bild zurueckgeholt, wenn sie ueber den Rand ragen wuerde.
    Freiflug: bedient wird mit dem Fadenkreuz; Strategie und Fokus: mit dem Mauszeiger. Rechtsklick ist immer "zurueck", eine Stufe pro Klick:
    Tippen beenden, Fokus verlassen, sonst Leinwand schliessen. Webseiten laufen in einem kopflosen Browser beim Dienst (/api/canvas/, nur auf diesem Rechner). */
 import * as THREE from './vendor/three.module.min.js';
@@ -46,7 +47,7 @@ export function createHolo(api) {
     h.quat = cam.quaternion.clone();
     h.model = new THREE.Matrix4().compose(h.pos, h.quat, new THREE.Vector3(1, 1, 1));
     h.inv = h.model.clone().invert();
-    h.placed = true; h.order = ++serial;
+    h.placed = true; h.order = ++serial; h.aspect = cam.aspect;
   }
   function placeContent() {
     if (api.cam() === 'free') place(content, half => Math.min(.99 - half, .07 + half), 0, .46, .8);
@@ -359,6 +360,24 @@ export function createHolo(api) {
 
   /* ------------------------------------------------------------ pro Bild */
   const M = new THREE.Matrix4(), T = new THREE.Matrix4(), Vp = new THREE.Matrix4(), v = new THREE.Vector3();
+  const hudBar = $('.c3bar');
+  /* M bildet die Leinwand auf den Bildschirm ab. Ragt sie ueber den Rand oder unter die Knopfleiste, wird das fertige Bild
+     verschoben und notfalls verkleinert; k blendet das beim Vergroessern aus. */
+  function keepInside(h, W, H, k) {
+    const e = M.elements, xs = [], ys = [];
+    for (const [x, y] of [[0, 0], [h.w, 0], [0, h.h], [h.w, h.h]]) {
+      const ww = e[3] * x + e[7] * y + e[15]; if (ww <= 0) return;
+      xs.push((e[0] * x + e[4] * y + e[12]) / ww); ys.push((e[1] * x + e[5] * y + e[13]) / ww);
+    }
+    const x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0;
+    const left = 8, right = W - 8, top = (hudBar ? hudBar.offsetTop + hudBar.offsetHeight : 0) + 8, bottom = H - 8;
+    if (x0 >= left && y0 >= top && x0 + bw <= right && y0 + bh <= bottom) return;
+    const s = Math.max(.05, Math.min(1, (right - left) / bw, (bottom - top) / bh));
+    const tx = Math.max(left, Math.min(right - s * bw, x0)) - s * x0, ty = Math.max(top, Math.min(bottom - s * bh, y0)) - s * y0;
+    const sk = 1 + (s - 1) * k;
+    M.premultiply(T.set(sk, 0, 0, tx * k, 0, sk, 0, ty * k, 0, 0, 1, 0, 0, 0, 0, 1));
+  }
+  function rehang(now, wait) { content.placed = false; content.wait = wait; content.since = now; }
   function setAim(el) {
     if (el === aimEl) return;
     if (aimEl) aimEl.classList.remove('c3aim');
@@ -368,6 +387,10 @@ export function createHolo(api) {
     if (!live()) { sync(); return; }
     if (S.sel && !content) { onSelect(S.sel, false); }
     if (!S.sel && content) detachPanel();
+    if (content && content.placed && !(focus && focus.h === content)) {
+      if (api.flying()) rehang(now, true);                                                     // die Kamera faehrt woandershin: danach neu aufhaengen
+      else if (Math.abs(api.camera().aspect - content.aspect) > .001) rehang(now, false);      // Fenster hat eine andere Form
+    }
     if (content && !content.placed && (!content.wait || api.settled() || now - content.since > 2500)) placeContent();
     if (focus) applyFocus(now);
     const cam = api.camera(); cam.updateMatrixWorld();
@@ -385,11 +408,13 @@ export function createHolo(api) {
           if (!front) show = false;
         }
       }
+      if (!show && h === content && h.placed && !focus && api.cam() !== 'free') rehang(now, true);     // Strategie: nie hinter der Kamera verlieren
       if (show !== h.shown) { h.shown = show; h.el.style.visibility = show ? 'visible' : 'hidden'; }
       else if (!h.el.style.visibility) h.el.style.visibility = show ? 'visible' : 'hidden';
       if (!show) continue;
       M.copy(Vp).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(h.model)
         .multiply(T.makeScale(h.s, -h.s, h.s)).multiply(T.makeTranslation(-h.w / 2, -h.h / 2, 0));
+      if (h === content && api.cam() !== 'free') keepInside(h, W, H, focus && focus.h === h ? 1 - focus.t : 1);
       const q = M.elements; q[2] = 0; q[6] = 0; q[10] = 1; q[14] = 0;
       const css = 'matrix3d(' + Array.from(q, x => Math.abs(x) < 1e-10 ? 0 : +x.toPrecision(9)).join(',') + ')';
       if (css !== h.css || !h.el.style.transform) { h.css = css; h.el.style.transform = css; }
