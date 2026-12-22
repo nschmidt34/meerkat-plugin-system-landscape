@@ -142,7 +142,17 @@ function apply(r) {
   if (before || r.full) for (const m of fresh) if (st.me && m.by !== st.me.id && st.seat == null && panel.hidden) toast(m.name + ': ' + m.text, 'chat');
   emit();
   follow();
+  if (shotSink && st.me) shotSink(r.shots || []);
 }
+/* fuer c3shoot.js: eingehende Schuesse, und ob jemand gerade in der Szene ist (nicht im Arbeitsplatz, tippt nicht in eine Leinwand) */
+let shotSink = null;
+export const onShots = f => { shotSink = f; };
+export const inScene = () => !!scene && !scene.ws.isOpen() && !scene.holoTyping();
+export const sceneCam = mode => { if (scene) scene.cam(mode); };
+/* vor allen anderen Tasten dieser Seite (auch vor denen des Konferenzplatzes, die nichts durchlassen) */
+let keyHook = null;
+export const onKey = f => { keyHook = f; };
+window.addEventListener('keydown', e => { if (keyHook) keyHook(e); }, true);
 
 /* ------------------------------------------------------------ Platz nehmen */
 let seatBusy = false;

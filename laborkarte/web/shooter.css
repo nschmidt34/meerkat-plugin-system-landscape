@@ -1,0 +1,36 @@
+/* Schiess-Modus der Konferenz (c3shoot.js): nichts davon faengt Klicks ab. */
+.lks-hud, .lks-fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none; }
+.lks-hud { z-index: 34; }
+.lks-fx { z-index: 35; }
+.lks-hud[hidden], .lks-fx[hidden] { display: none; }
+.lks-cross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border-radius: 50%; border: 2px solid #fde047;
+  background: radial-gradient(circle, #fde047 0 2px, transparent 3px); box-shadow: 0 0 6px #000a; }
+.lks-hud[data-gun=rail] .lks-cross { width: 34px; height: 34px; margin: -17px; border-color: #c084fc; border-style: dashed; background: radial-gradient(circle, #67e8f9 0 3px, transparent 4px); }
+.lks-hud.frei .lks-cross { opacity: .25; }
+.lks-mark { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(45deg); font-size: 34px; color: #fff; text-shadow: 0 0 6px #000; opacity: 0; }
+.lks-mark.zeig { animation: lks-mark .35s ease-out; }
+@keyframes lks-mark { 0% { opacity: 1; } 100% { opacity: 0; } }
+.lks-gun { position: absolute; right: 8%; bottom: -14px; width: min(30vw, 340px); filter: drop-shadow(0 6px 10px #0009); }
+.lks-gun svg { display: block; width: 100%; }
+#c3.lks-on #c3freetag { visibility: hidden; }      /* dort steht die Waffe */
+.lks-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); white-space: pre; padding: 5px 14px; border-radius: 999px;
+  background: #0b1224d9; border: 1px solid #a78bfa66; color: #e9e5ff; font: 600 12px system-ui, sans-serif; }
+
+.lks-word { position: absolute; display: grid; place-items: center; min-width: 230px; padding: 40px 46px; text-align: center; font-family: system-ui, sans-serif; color: #1e1b4b;
+  filter: drop-shadow(0 8px 14px #0008); }
+.lks-word::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #fde047;
+  clip-path: polygon(50% 0, 60% 15%, 76% 4%, 77% 22%, 97% 18%, 87% 36%, 100% 48%, 86% 60%, 96% 80%, 75% 77%, 74% 97%, 59% 84%, 48% 100%, 39% 84%, 23% 95%, 23% 76%, 2% 80%, 13% 62%, 0 50%, 14% 37%, 3% 18%, 24% 22%, 25% 3%, 41% 15%); }
+.lks-word b { font-size: 34px; font-weight: 900; letter-spacing: .5px; }
+.lks-word small { font-size: 13px; font-weight: 700; max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lks-word.rail { z-index: 2; color: #fff; }
+.lks-word.rail::before { background: #7c3aed; }
+.lks-word.rail b { font-size: 46px; text-shadow: 0 3px 0 #1e1b4b; }
+.lks-bit { position: absolute; width: 11px; height: 16px; border-radius: 2px; }
+.lks-splat { position: absolute; width: min(16vw, 190px); transform: translate(-50%,-50%); }
+.lks-crack { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lks-crack path { fill: none; vector-effect: non-scaling-stroke; }
+.lks-crack .dunkel { stroke: #0f172acc; stroke-width: 3.5px; }
+.lks-crack .hell { stroke: #e0f2fe; stroke-width: 1.3px; }
+.lks-stars { position: absolute; left: 50%; top: 22%; width: 0; height: 0; }
+.lks-stars span { position: absolute; margin: -18px 0 0 -14px; font-size: 34px; color: #fde047; text-shadow: 0 0 8px #000a; }
+.lks-duck { position: absolute; left: -12%; width: min(11vw, 130px); filter: drop-shadow(0 6px 8px #0008); }
