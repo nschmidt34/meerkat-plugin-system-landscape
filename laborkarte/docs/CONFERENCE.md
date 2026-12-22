@@ -85,6 +85,11 @@ Host only: `lock {on}` (while locked only the host draws, switches and uses the 
 no state updates and no room content; they see "pausiert"), `admit {pid, ok}`, `kick {pid}`, `hide {window, hidden}`.
 Drawing, switching and the web need a seat (the host always may).
 
+`shooter {on}` and `shot {w: "mg"|"rail", to: [x,y,z], hit: id|null}` belong to a hidden just-for-fun feature
+(`web/c3shoot.js`). A shot changes nothing in the room: the service checks it (types, limits, rate, seen as origin the
+camera position it already knows) and passes it in `poll` (`shots`) only to participants who switched the mode on
+themselves; only they can be hit, and only they learn who else takes part.
+
 ### `upload`
 
 Raw body, `Content-Type` image/png|jpeg|gif|webp, at most 5 MiB, 100 MiB per session; the type is checked by its magic

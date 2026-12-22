@@ -377,6 +377,10 @@ class Session:
             room.set_view(person, d.get("view"))
         elif op == "chat":
             room.say(person, d.get("text"))
+        elif op == "shooter":
+            room.arm(person, d.get("on"))
+        elif op == "shot":
+            extra["hit"] = room.shoot(person, d)
         elif op == "lock":
             room.lock(person, d.get("on"))
         elif op == "pause":

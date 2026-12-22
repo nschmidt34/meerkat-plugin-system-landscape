@@ -40,6 +40,9 @@ ITEM_TYPES = ("stroke", "line", "rect", "ellipse", "text", "note", "image")
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
 _PID = re.compile(r"p[0-9]{1,6}\Z")
+# Gimmick (web/c3shoot.js): je Waffe (Schuss je Sekunde, auf einmal). Kein Schaden, nur ein Effekt bei denen, die selbst mitmachen.
+GUNS = {"mg": (12.0, 8), "rail": (1.0, 2)}
+SHOT_AGE = 3                # so alte Schuesse werden nicht mehr zugestellt
 
 
 class RoomError(Exception):
@@ -266,6 +269,9 @@ class Person:
         self.away = False
         self.source = None              # Anschluss, von dem er kam (nur wenn bekannt)
         self.token = None               # Pruefsumme seines Cookies
+        self.armed = False              # hat den Schiess-Modus selbst eingeschaltet
+        self.shots = deque(maxlen=40)   # (Zeit, Schuss): noch nicht abgeholt
+        self.ammo = {}                  # Waffe -> (Vorrat, Zeit) fuer die Begrenzung
 
     def public(self, live=True):
         return {"id": self.id, "name": self.name, "color": self.color, "host": self.host, "seat": self.seat,
@@ -639,6 +645,51 @@ class Room:
             with self.cond:
                 self.hidden_sessions.setdefault(window, set()).add(session)
 
+    # ------------------------------------------------------------ Schiess-Modus (versteckt, nur Spass)
+    def arm(self, p, on):
+        """Mitmachen oder aufhoeren; aufhoeren geht auch in der Pause."""
+        if type(on) is not bool:
+            raise bad()
+        with self.cond:
+            self.require_member_or_paused(p)
+            p.armed = on
+            p.shots.clear()
+            self.presence += 1
+            self.cond.notify_all()
+
+    def shoot(self, p, d):
+        """Eine Schussmeldung. Sie aendert nichts am Raum: sie wird geprueft und an die anderen Mitmachenden weitergereicht.
+        Abschussort ist die dem Dienst bekannte Kamera des Schuetzen. -> getroffene Kennung oder None"""
+        gun, to, hit = d.get("w"), d.get("to"), d.get("hit")
+        if not isinstance(gun, str) or gun not in GUNS or not isinstance(to, list) or len(to) != 3 \
+                or hit is not None and not (isinstance(hit, str) and _PID.match(hit)):
+            raise bad()
+        to = [number(v, -1e5, 1e5) for v in to]
+        with self.cond:
+            self.require_member(p)
+            if not p.armed:
+                raise RoomError("erst mitmachen", 403)
+            if p.pos is None:
+                raise RoomError("nur in der 3D-Szene", 409)
+            now = self.clock()
+            rate, burst = GUNS[gun]
+            left, at = p.ammo.get(gun, (burst, now))
+            left = min(burst, left + max(0.0, now - at) * rate)
+            if left < 1:
+                p.ammo[gun] = (left, now)
+                raise RoomError("zu schnell", 429)
+            p.ammo[gun] = (left - 1, now)
+            target = self.people.get(hit)
+            if not (target and target is not p and target.armed and target.state == "admitted" and self.present(target)
+                    and target.pos is not None and target.at != "workspace" and (target.host or not self.paused)):
+                hit = None
+            shot = {"by": p.id, "w": gun, "from": p.pos[:3], "to": to, "hit": hit}
+            for o in self.people.values():
+                if o is not p and o.armed and o.state == "admitted" and self.present(o) and (o.host or not self.paused):
+                    o.shots.append((now, shot))
+            self.cond.notify_all()
+            return hit
+
     # ------------------------------------------------------------ Bilder
     def upload(self, p, ctype, data):
         ctype = (ctype or "").split(";")[0].strip().lower()
@@ -696,7 +747,7 @@ class Room:
             seen, paused = self.presence, self.paused
             while not self.closed and p.state == "admitted":
                 now = time.monotonic()
-                if now >= end or self.paused != paused:
+                if now >= end or self.paused != paused or p.shots:
                     break
                 if not (self.paused and not p.host):
                     if self.rev > rev or rev > self.rev or self.presence != seen and now - start >= .15:
@@ -721,12 +772,21 @@ class Room:
             paused = self.paused and not p.host
             me = {"id": p.id, "host": p.host, "seat": p.seat}
             people = [o.public(not paused) for o in self.people.values() if self.present(o)]
+            shots = [s for t, s in p.shots if self.clock() - t < SHOT_AGE]
+            p.shots.clear()
+            if p.armed:                                 # nur wer mitmacht, erfaehrt, wer sonst mitmacht
+                me["shooter"] = True
+                for o in people:
+                    if self.people[o["id"]].armed:
+                        o["shooter"] = True
             if paused:                                  # nichts vom Inhalt; danach (rev 0) alles neu
                 return {"rev": 0, "full": False, "paused": True, "locked": self.locked, "me": me, "people": people,
                         "view": {"surface": "board", "page": 0, "window": None, "by": self.host.id}, "events": []}
             full = not self.dropped <= rev <= self.rev
             out = {"rev": self.rev, "full": full, "paused": self.paused, "locked": self.locked, "me": me, "people": people,
                    "view": dict(self.view), "events": [] if full else [e for r, e, _ in self.events if r > rev]}
+            if p.armed and shots:
+                out["shots"] = shots
             if full and packed:
                 out["blob"] = self._full()
             elif full:

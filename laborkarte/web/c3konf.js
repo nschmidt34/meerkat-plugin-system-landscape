@@ -6,6 +6,7 @@ import { clamp, canvasTex } from './c3kit.js';
 import { Parts, hullMat, glowMat, meshOf } from './c3st.js';
 import { makeWorker } from './c3actors.js';
 import * as conf from './conf.js';
+import { createShooter } from './c3shoot.js';
 
 const V3 = THREE.Vector3, M4 = THREE.Matrix4;
 const SW = 80, SH = 45, FOV = 40;                    // Leinwand 16:9 in Welteinheiten, Blickwinkel auf dem Platz
@@ -21,6 +22,7 @@ export function createKonf(api) {
   c3.insertBefore(conf.board.root, document.querySelector('#c3hud').nextSibling);
   let cx = 0, cz = 0, scene = null, shown = false, seat = false, k = 0, fovOwn = false, texVersion = -1, hoverSeat = -1, labelKey = '', lastTs = 0;
   const folk = new Map();                            // pid -> Figur
+  const shooter = createShooter({ ...api, folk, group: () => scene && shown ? scene.folk : null, seated: () => seat });      // versteckt, c3shoot.js
   const taken = () => { const m = new Map(); for (const p of conf.st.people) if (p.seat != null) m.set(p.seat, p); return m; };
   const seatAt = i => { const a = -SPREAD + i * (2 * SPREAD / (SEATS - 1)); return [cx + Math.sin(a) * ARC, cz + ARC_Z + Math.cos(a) * ARC, Math.atan2(-Math.sin(a), -Math.cos(a))]; };
 
@@ -267,7 +269,7 @@ export function createKonf(api) {
     if (conf.board.version !== texVersion) { texVersion = conf.board.version; scene.tex.needsUpdate = true; api.kick(); }
     const who = taken();
     scene.marks.forEach((m, i) => { const p = who.get(i); m.material.color.set(p ? p.color : i === hoverSeat ? 0xffffff : FREE); m.material.opacity = p ? .95 : i === hoverSeat ? .95 : .6; });
-    people(dt); labels();
+    people(dt); labels(); shooter.update(dt);
     const h = station.html(); if (h !== labelKey) { labelKey = h; api.relabel(); }
   }
   /* Flaeche der Leinwand am Schirm: dort setzt die Karte keine Stationsnamen hin */
@@ -296,6 +298,6 @@ export function createKonf(api) {
     build, unbuild, update, camera, click, tip, leaveView, drawMap, box, station,
     hover: n => { hoverSeat = n; },
     active: () => shown, seated: () => seat, returning: () => !seat && k > 0,
-    busy: () => !!scene && (seat ? k < 1 : k > 0),
+    busy: () => !!scene && (seat ? k < 1 : k > 0) || shooter.busy(),
   };
 }
