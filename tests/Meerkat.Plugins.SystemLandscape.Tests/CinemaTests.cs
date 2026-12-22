@@ -153,6 +153,58 @@ public class CinemaTests
     }
 
     [Fact]
+    public void Screen_GoesIntoAWindowOutOfSightWhereACutOffOneKeepsNothing()
+    {
+        var rig = new Rig();
+        rig.X.OutOfSight = rig.X.CreateHolder();
+        rig.Start();
+        var picture = rig.Appear();
+        var screen = rig.X.All[rig.ScreenOf(picture)];
+        rig.Visible = null;
+
+        rig.Cinema.Place(new ScreenRect(50, 40, 300, 170, 500, 300), visible: false, watch: true);
+        rig.Run(0.5);
+
+        Assert.True(screen.IsMapped);
+        Assert.Equal(rig.X.OutOfSight, screen.Parent);
+        Assert.Equal((0, 0, 600, 340), (screen.X, screen.Y, screen.Width, screen.Height));
+        Assert.Equal(screen.Id, picture.Parent);
+
+        rig.Cinema.Place(new ScreenRect(50, 40, 300, 170, 500, 300), visible: true);
+        rig.Run(0.5);
+
+        Assert.Equal(rig.Page, screen.Parent);
+        Assert.Equal((100, 80, 600, 340), (screen.X, screen.Y, screen.Width, screen.Height));
+    }
+
+    [Fact]
+    public void WindowsOfOurOwn_AreMovedIntoThePageAsideAndAwayAgain()
+    {
+        // Real windows, so only where there are some to be had.
+        if (Win32WindowServer.TryConnect() is not { } windows)
+        {
+            return;
+        }
+
+        var (page, screen) = (windows.CreateHolder(), windows.CreateHolder());
+        Assert.True(windows.Reparent(screen, page, 10, 20));
+        Assert.Equal(new WindowPlace(page, 10, 20, 640, 360, false), windows.Locate(screen));
+
+        windows.Map(screen);
+        Assert.True(windows.Locate(screen)!.Value.IsMapped);
+        Assert.Equal([screen], windows.ChildrenOf(page));
+
+        var aside = windows.Aside(320, 180);
+        Assert.True(windows.Reparent(screen, aside, 0, 0));
+        Assert.Equal(aside, windows.Locate(screen)!.Value.Parent);
+        Assert.True(windows.Locate(aside)!.Value.X + windows.Locate(aside)!.Value.Width <= 0);
+
+        // Out of everything: it stays a child of a window that is never shown.
+        Assert.True(windows.Reparent(screen, windows.Root, 0, 0));
+        Assert.NotEqual(windows.Root, windows.Locate(screen)!.Value.Parent);
+    }
+
+    [Fact]
     public void Screen_IsHiddenAsThePageSaysAndWhenItFallsSilentOrIsNotLookedAt()
     {
         var rig = new Rig();

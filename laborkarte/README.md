@@ -246,7 +246,7 @@ service cannot check that**: another user of the computer can use them). Pages o
 "Die Karte darf Aktionen ausführen" is on, the panel of a machine gets buttons: wake, shut down, restart, a shell, your
 menu entries and streams, as far as Meerkat and its plugins offer them for that machine. In the space station setting a
 stream is shown on the screen of a cinema ship; seen from the side, the picture of the stream is part of the scene (Linux
-with X11 or XWayland). Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
+with X11 or XWayland, and Windows). Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
 
 ## Shell in the scene and 3D workspace
 

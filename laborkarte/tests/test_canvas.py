@@ -2,6 +2,8 @@
 from unittest import mock
 import json
 import os
+import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -12,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from lk import canvas
 from lk import stream
+from lk import stream_win
 from lk.bus import Bus
 from lk.claude import ClaudeWatcher
 from lk.server import App, Server, make_handler
@@ -250,7 +253,7 @@ class StreamPictureTests(unittest.TestCase):
         return r.status, r.read()
 
     def test_only_with_the_token_and_a_live_stream(self):
-        with mock.patch.object(stream.GRABBER, "grab", return_value=(1, 1, b"rgba")) as grab:
+        with mock.patch.object(stream, "_other_user", return_value=False), mock.patch.object(stream.GRABBER, "grab", return_value=(1, 1, b"rgba")) as grab:
             self.assertEqual(self.post("wrong")[0], 401)
             self.assertEqual(self.post("t-test"), (204, b""))
             grab.assert_not_called()                                     # ohne laufenden Stream wird kein Fenster gelesen
@@ -261,6 +264,35 @@ class StreamPictureTests(unittest.TestCase):
     def test_another_user_gets_nothing(self):
         with mock.patch.object(canvas, "same_user", return_value=False):
             self.assertEqual(self.post("t-test")[0], 403)
+
+
+class WindowsStreamTests(unittest.TestCase):
+    """Die Auswahl des Fensters und der Gegenstelle unter Windows (lk/stream_win.py), ohne Windows pruefbar."""
+
+    def test_only_the_picture_of_moonlight_of_the_same_user(self):
+        exe = "C:\\Program Files\\Moonlight Game Streaming\\Moonlight.exe"
+        good = (7, "TOWER - Moonlight", exe, True, 1280, 720)
+        for bad in ((1, "TOWER - Moonlight", "C:\\x\\notepad.exe", True, 1920, 1080),      # nur der Titel genuegt nicht
+                    (2, "TOWER - Moonlight", exe, False, 1920, 1080),                          # anderer oder unbekannter Benutzer
+                    (3, "Moonlight", exe, True, 1920, 1080),                                   # das Menue, nicht das Bild
+                    (4, "TOWER - Moonlight", "", True, 1920, 1080),
+                    (5, "TOWER - Moonlight", exe, True, 32, 32)):
+            self.assertIsNone(stream_win.pick([bad], stream.TITLE_END), bad)
+        self.assertEqual(stream_win.pick([good, (8, "PI - Moonlight", exe, True, 640, 360)], stream.TITLE_END), 7)
+
+    def test_the_peer_in_the_tables_of_windows(self):
+        def addr(ip, port):
+            return socket.inet_aton(ip), struct.pack(">H", port) + b"\0\0"
+        (a, p), (b, q) = addr("127.0.0.1", 50000), addr("127.0.0.1", 8790)
+        raw = struct.pack("<I", 1) + struct.pack("<I4s4s4s4sI", 5, a, p, b, q, 4321)
+        mapped = b"\0" * 10 + b"\xff\xff"
+        raw6 = struct.pack("<I", 1) + struct.pack("<16sI4s16sI4sII", mapped + a, 0, p, mapped + b, 0, q, 5, 4321)
+        for rows in (stream_win.parse_tcp4(raw), stream_win.parse_tcp6(raw6)):
+            self.assertEqual(stream_win.peer_pid(rows, ("127.0.0.1", 50000), ("127.0.0.1", 8790)), 4321)
+            self.assertIsNone(stream_win.peer_pid(rows, ("127.0.0.1", 50001), ("127.0.0.1", 8790)))
+
+    def test_colours(self):
+        self.assertEqual(stream_win.rgba(b"\1\2\3\0\4\5\6\0", 2, 1), b"\3\2\1\xff\6\5\4\xff")
 
 
 if __name__ == "__main__":

@@ -35,6 +35,12 @@ internal interface IWindowServer
     /// </summary>
     uint CreateHolder();
 
+    /// <summary>
+    /// A window of our own, shown where nothing of it is seen, in which the picture keeps being drawn so that it can
+    /// still be read; it is at least as large as asked. 0 where a window that is cut off beside the page does that (X).
+    /// </summary>
+    uint Aside(int width, int height);
+
     /// <summary>Takes a window off the screen and tells the window manager that it is no longer its to look after.</summary>
     void Withdraw(uint window);
 

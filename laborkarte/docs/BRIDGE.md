@@ -82,7 +82,8 @@ the plugin, `title` the name of the stream, `text` a message for the page.
 
 `watch` is `true` with `visible: false` while the page looks at the running stream from the side: the window then stays
 out of sight and the page draws the picture itself. It asks its own service for it (`/api/canvas/stream`, the token of
-the canvases, only the same user on Linux), which reads the window of Moonlight from the X server.
+the canvases, only the same user of the computer), which reads the window of Moonlight from the X server, on Windows with
+`PrintWindow`, and there only a window of `moonlight.exe` of that user.
 
 ## Page: `state` and `call`
 
@@ -101,6 +102,6 @@ token), 403 (not allowed) or 409 (not offered, or Meerkat does not answer).
 
 `web/bridge.js` adds the buttons to the panel of a machine and asks before anything that the plugin marks so. In the
 space station setting of the 3D view a stream has a screen of its own: a ship docks at the machine that streams (or
-stays at the node with `"cinema": true`), and the window of Moonlight is laid over its screen (Linux with X11; on Windows
-the picture stays in Moonlight's own window and the screen says so). Seen from the side, the screen shows the picture of
-the stream as part of the scene (Linux with X11 or XWayland).
+stays at the node with `"cinema": true`), and the window of Moonlight is laid over its screen (Linux with X11, and
+Windows). Seen from the side, the screen shows the picture of
+the stream as part of the scene (Linux with X11 or XWayland, and Windows).
