@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULTS = {"port": 8790, "bind": "127.0.0.1", "claude_projects": "~/.claude/projects", "allowed_hosts": [],
             "ssh_agent": "", "sources": {}, "printer_status_file": "", "bridge": True,
             "conference": {},                             # Konferenz-Modus (lk/conf.py), false schaltet ihn aus
-            "shell": True, "workspace": True}            # nur unter Linux; vor dem ersten Start fragt die Karte nach (lk/shell.py)
+            "shell": True, "workspace": True}            # Linux und Windows; vor dem ersten Start fragt die Karte nach (lk/shell.py)
 
 
 def load_cfg(path):

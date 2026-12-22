@@ -2,7 +2,7 @@
    Die Inhaltsseite bleibt dabei lesbar: in der Strategie wird sie ins Bild zurueckgeholt, wenn sie ueber den Rand ragen wuerde.
    Freiflug: bedient wird mit dem Fadenkreuz; Strategie und Fokus: mit dem Mauszeiger. Rechtsklick ist immer "zurueck", eine Stufe pro Klick:
    Tippen beenden, Fokus verlassen, sonst Leinwand schliessen. Webseiten laufen in einem kopflosen Browser beim Dienst (/api/canvas/, nur auf diesem Rechner).
-   Shells (unter Linux an, "shell": false in config.json schaltet sie ab) sind Leinwaende derselben Art, siehe lk/shell.py. */
+   Shells (ab Werk an, "shell": false in config.json schaltet sie ab) sind Leinwaende derselben Art, siehe lk/shell.py. */
 import * as THREE from './vendor/three.module.min.js';
 import { ensure as consent } from './consent.js';
 

@@ -253,11 +253,12 @@ with X11 or XWayland). Who may use this and how it works: [docs/BRIDGE.md](docs/
 > **What they are.** Both give the web page real terminals: whoever operates the map then runs any command
 > **with all your rights**, on this computer and over your SSH keys on the machines of your topology.
 
-On Linux both are there from the start. The first time you enter the workspace or click "Shell öffnen", the map shows a
+On Linux and Windows both are there from the start. The first time you enter the workspace or click "Shell öffnen", the map shows a
 warning and asks; **until you confirm, the service starts no shell and no Claude Code**. The answer is kept in the file
 `shell-consent` next to your `config.json`, readable only by you. To take it back, delete that file (open shells keep
 running until you restart the service). To switch the two off, each has its own key in `config.json`
-(`~/.config/laborkarte/`); restart the service afterwards (`systemctl --user restart laborkarte`):
+(`~/.config/laborkarte/`, on Windows `%APPDATA%\laborkarte\`); restart the service afterwards (`systemctl --user restart laborkarte`,
+on Windows `schtasks /End /TN laborkarte` and `schtasks /Run /TN laborkarte`):
 
 ```json
 {"shell": false, "workspace": false}
@@ -265,7 +266,8 @@ running until you restart the service). To switch the two off, each has its own 
 
 While both are `false` the service does not load the code for them and has no endpoint under `/api/shell/`. The service
 says in its log at every start when they are on. Open the map as `http://127.0.0.1:8790/`: under any other name,
-`localhost` included, the two are not offered. They are Linux only and never run as root.
+`localhost` included, the two are not offered. They never run as root, on Windows never with an administrator token
+("Run as administrator", an administrator's SSH session, or an administrator account with User Account Control switched off).
 
 **What the question does not do.** It is there so that nobody opens a terminal without knowing what that means. It is not
 a lock: every program that already runs as your user can use the shells and answer the question itself, **also if you
@@ -288,8 +290,11 @@ trust with your account, set both to `false`.
   map and returns with the answer. A `claude-settings.json` next to your `config.json` is passed to the Claude windows.
   Closing the page ends the terminals after 15 minutes (the ones in the city after 90 seconds).
 
-Both need Linux (**not offered on Windows** and macOS: the service cannot tell there who is on the other end) and are
-refused when the service runs as root. See "Privacy and security" for who can use them.
+Both need Linux or Windows 10 1809 or newer (not offered on macOS: the service cannot tell there who is on the other
+end). On Windows the command line is PowerShell (`pwsh` if installed, else Windows PowerShell), `ssh` is the OpenSSH
+client, and Claude Code is used if `claude.exe` is found (an `npm` install with only `claude.cmd` is not used). Tried on
+Windows 11 with Edge: shell in the scene and command line in the workspace; **not tried there: Claude Code in the
+workspace and `ssh` to another machine**. See "Privacy and security" for who can use them.
 
 ## Conference mode
 
@@ -422,7 +427,7 @@ checks show no state there.
 
 `config.json` in the folder of your setup (`~/.config/laborkarte/` on Linux, `%APPDATA%\laborkarte\` on Windows), all keys optional (see `config/config.example.json`): `port`, `bind`, `topology`,
 `claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`, `bridge` (default `true`;
-`false` removes the [bridge](docs/BRIDGE.md)), `shell` and `workspace` (default `true`, Linux only, see
+`false` removes the [bridge](docs/BRIDGE.md)), `shell` and `workspace` (default `true`, Linux and Windows, see
 [Shell in the scene and 3D workspace](#shell-in-the-scene-and-3d-workspace)), `conference` (see
 [Conference mode](#conference-mode)).
 
@@ -477,7 +482,7 @@ replies, shell commands, file paths and the beginning of tool results.
   programs. They answer only on this computer, with a session token for the page and a key file for the plugin. On Linux
   the page has to be open in a browser of the same user; **on Windows the service cannot check that**. Details and limits:
   [docs/BRIDGE.md](docs/BRIDGE.md#who-may-talk-to-it).
-* **Shell in the scene and 3D workspace** (Linux only, on unless switched off, asked for once before the first
+* **Shell in the scene and 3D workspace** (Linux and Windows, on unless switched off, asked for once before the first
   terminal). The service answers them only over loopback, only with the `Host` header `127.0.0.1:<port>`, only with the
   matching `Origin` (so no foreign web page, also not through DNS rebinding), never with the headers a proxy adds, only
   for a connection that belongs to the user the service runs as, and with a token of the running service. The LAN key

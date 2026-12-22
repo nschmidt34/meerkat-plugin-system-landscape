@@ -5,24 +5,19 @@ Gestartet wird nichts, bevor die Sicherheitsabfrage der Karte einmal bestaetigt 
 Benutzer). Die Abfrage klaert auf, sie ist keine Sperre: ein Programm, das schon als derselbe Benutzer laeuft, kann sie selbst beantworten.
 
 Wer hier tippt, hat die Rechte des Benutzers, unter dem der Dienst laeuft. Deshalb bedient der Dienst nur
-  eine Verbindung ueber Loopback, deren Gegenstelle demselben Benutzer gehoert (canvas.same_user, /proc/net),
+  eine Verbindung ueber Loopback, deren Gegenstelle demselben Benutzer gehoert (canvas.same_user: /proc/net, unter Windows lk/winuser.py),
   mit dem Host-Kopf 127.0.0.1:PORT und passender Herkunft (gegen fremde Webseiten und DNS-Rebinding) und ohne Proxy-Koepfe,
   mit dem eigenen Kopf der Seite und (ausser bei der ersten Anfrage) dem Sitzungsschluessel dieses Dienststarts.
 "localhost" gilt hier bewusst nicht: der Name kann im Browser bei ::1 landen, wo ein anderer Benutzer lauschen kann (der Dienst hoert nur IPv4).
-Nur Linux (ohne /proc laesst sich der Benutzer der Gegenstelle nicht pruefen), nie als root: das entscheidet server.make_shells.
+Linux und Windows, nie als root oder Administrator: das entscheidet server.make_shells. Das Terminal selbst: lk/tty_posix.py, lk/tty_windows.py.
 Gewaehlt wird nur ein Knoten der Karte oder Claude Code, nie ein Befehl; geweckt wird niemand (ssh ohne ProxyCommand)."""
 import codecs
-import fcntl
 import itertools
 import json
 import os
 import secrets
-import select
 import shutil
-import signal
-import struct
-import subprocess
-import termios
+import sys
 import threading
 import time
 import uuid
@@ -30,6 +25,12 @@ import uuid
 from . import canvas, vt
 from .canvas import same_user
 from .paths import config_dir
+
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    from . import tty_windows as tty
+else:
+    from . import tty_posix as tty
 
 COLS, ROWS = 80, 24
 MAX_OPEN = 3                # Shells in der Szene
@@ -45,6 +46,9 @@ CONSENT = "zugestimmt-1"    # erstes Wort der Datei; neue Zahl, wenn die Abfrage
 
 def claude_path():
     """Claude Code auf diesem Rechner, oder None (dann bietet der Arbeitsplatz nur Kommandozeilen und Browser)."""
+    if WINDOWS:
+        local = os.path.expanduser("~\\.local\\bin\\claude.exe")
+        return tty.program("claude") or (local if os.path.isfile(local) else None)
     local = os.path.expanduser("~/.local/bin/claude")
     return shutil.which("claude") or (local if os.access(local, os.X_OK) else None)
 
@@ -53,6 +57,14 @@ class ShellError(Exception):
     def __init__(self, message, code=409):
         super().__init__(message)
         self.code = code
+
+
+def local_shell():
+    """Die Kommandozeile dieses Rechners."""
+    if not WINDOWS:
+        return [os.environ.get("SHELL") or "/bin/bash", "-i"]
+    windows = os.environ.get("SystemRoot") or "C:\\Windows"
+    return [tty.program("pwsh") or os.path.join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo"]
 
 
 def commands(nodes, cfg):
@@ -70,7 +82,7 @@ def commands(nodes, cfg):
                 argv.append(f"-oIdentityAgent={agent}")
             out[n["id"]] = argv + [str(alias)]
         elif probe.get("type") == "local":
-            out[n["id"]] = [os.environ.get("SHELL") or "/bin/bash", "-i"]
+            out[n["id"]] = local_shell()
     return out
 
 
@@ -79,24 +91,12 @@ class Session:
         cols, rows = cols or COLS, rows or ROWS
         self.cols, self.rows, self.idle = cols, rows, idle
         self.meta = {}
-        master, slave = os.openpty()
-        try:
-            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-            env = dict(os.environ, TERM="xterm-256color", COLUMNS=str(cols), LINES=str(rows))
-            for name in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):      # eine neue Sitzung, keine Unter-Sitzung
-                env.pop(name, None)
-            env.update(extra_env or {})
-            # setsid -c: eigene Sitzung, und das PTY wird ihr steuerndes Terminal
-            self.proc = subprocess.Popen(["setsid", "-c", *argv], stdin=slave, stdout=slave, stderr=slave, env=env,
-                                         cwd=os.path.expanduser("~"), close_fds=True)
-        except Exception:
-            os.close(master)
-            raise
-        finally:
-            os.close(slave)
-        os.set_blocking(master, False)
-        self.fd = master
-        self.io = threading.Lock()                  # schuetzt fd: nach dem Schliessen darf die Nummer niemand mehr benutzen
+        env = dict(os.environ, TERM="xterm-256color", COLUMNS=str(cols), LINES=str(rows))
+        for name in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):      # eine neue Sitzung, keine Unter-Sitzung
+            env.pop(name, None)
+        env.update(extra_env or {})
+        self.term = tty.Terminal(argv, cols, rows, env, os.path.expanduser("~"))
+        self.proc = self.term.proc
         self.screen = vt.Screen(cols, rows)
         self.cv = threading.Condition()
         self.seq, self.alive, self.closed = 1, True, False
@@ -104,21 +104,19 @@ class Session:
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
 
+    @property
+    def fd(self):
+        """-1, sobald das Terminal freigegeben ist."""
+        return self.term.fd
+
     def _read(self):
-        """Allein dieser Faden liest und schliesst das PTY."""
+        """Allein dieser Faden liest das Terminal und gibt es frei."""
         decode = codecs.getincrementaldecoder("utf-8")("replace").decode
-        ready = select.poll()
-        ready.register(self.fd, select.POLLIN)
         try:
             while not self.closed:
-                if not ready.poll(250):
+                data = self.term.read(.25)
+                if data is None:
                     continue
-                try:
-                    data = os.read(self.fd, 65536)
-                except BlockingIOError:
-                    continue
-                except OSError:
-                    data = b""
                 if not data:
                     break
                 with self.cv:
@@ -129,33 +127,23 @@ class Session:
                 for r in replies:
                     self.write(r)
         finally:
-            with self.io:
-                os.close(self.fd)
-                self.fd = -1
+            self.term.release()
             with self.cv:
                 self.alive = False
                 self.seq += 1
                 self.cv.notify_all()
-            try:
-                self.proc.wait(5)
-            except subprocess.TimeoutExpired:
-                pass
 
     def write(self, text):
         data = text.encode("utf-8", "replace")
         end = time.monotonic() + WRITE_S
         while data and not self.closed and time.monotonic() < end:
-            with self.io:
-                if self.fd < 0:
-                    return
-                try:
-                    data = data[os.write(self.fd, data):]
-                    continue
-                except BlockingIOError:
-                    pass
-                except OSError:
-                    return
-            time.sleep(.02)
+            try:
+                n = self.term.write(data)
+            except OSError:
+                return
+            data = data[n:]
+            if not n:
+                time.sleep(.02)
 
     def view(self, seen, wait, back=0, touch=True):
         if touch:                               # Zuschauer der Konferenz (lk/conf.py) halten keine Shell am Leben
@@ -172,14 +160,7 @@ class Session:
     def close(self):
         if self.closed:
             return
-        for sig in (signal.SIGHUP, signal.SIGKILL):
-            if self.proc.poll() is not None:
-                break
-            try:
-                os.killpg(self.proc.pid, sig)
-                self.proc.wait(2)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+        self.term.end()
         self.closed = True
         self.reader.join(2)
 
@@ -211,9 +192,10 @@ class Shells:
         with self.lock:
             os.makedirs(os.path.dirname(self.consent_file), mode=0o700, exist_ok=True)
             new = self.consent_file + ".neu"
-            fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                os.fchmod(fd, 0o600)
+                if hasattr(os, "fchmod"):          # unter Windows schuetzt der Ordner des Benutzers
+                    os.fchmod(fd, 0o600)
                 f.write(f"{CONSENT} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             os.replace(new, self.consent_file)
         return {"ok": True}
