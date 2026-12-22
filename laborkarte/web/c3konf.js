@@ -295,7 +295,7 @@ export function createKonf(api) {
   }
 
   return {
-    build, unbuild, update, camera, click, tip, leaveView, drawMap, box, station,
+    build, unbuild, update, camera, click, tip, leaveView, drawMap, box, station, pad: shooter.pad,
     hover: n => { hoverSeat = n; },
     active: () => shown, seated: () => seat, returning: () => !seat && k > 0,
     busy: () => !!scene && (seat ? k < 1 : k > 0) || shooter.busy(),

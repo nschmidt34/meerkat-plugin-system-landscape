@@ -248,6 +248,30 @@ menu entries and streams, as far as Meerkat and its plugins offer them for that 
 stream is shown on the screen of a cinema ship; seen from the side, the picture of the stream is part of the scene (Linux
 with X11 or XWayland, and Windows). Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
 
+## Gamepad (3D view)
+
+An Xbox controller or another pad the browser knows can steer the 3D view, over USB or Bluetooth. Click into the map once
+and press a button on the pad.
+
+| Pad | In the city |
+|---|---|
+| Left stick | move |
+| Right stick | look around, like the mouse (leaves the city view for free flight, Y goes back) |
+| RT / LT | forward / back, the further you pull the faster (city view: zoom) |
+| LB / RB | down / up |
+| A | select what is at the dot in the middle, or press the chosen button |
+| D-pad | choose a button on the information panel (for example Wake) |
+| B / Y / Start / Back / X | close / city or free flight / overview / map / name signs |
+| Conference shooter | RT fires, X changes the weapon |
+
+3D workspace: left stick or D-pad turn the ring, A confirms, B goes back. Inside a window the D-pad sends the arrow keys, A is
+Enter, X Backspace, Y Tab, Start Esc, and the left stick scrolls; text is still typed on the keyboard. Seats and conference
+windows: the right stick is a mouse pointer, A presses (hold to drag), B stands up or closes.
+
+**If buttons or sticks do the wrong thing** (common over Bluetooth), press **J** on the keyboard: move both sticks and both
+triggers once, let go, then follow the steps. Space skips a step, Esc cancels. The result is kept per controller in
+`gamepad.json` in your configuration folder.
+
 ## Shell in the scene and 3D workspace
 
 > **What they are.** Both give the web page real terminals: whoever operates the map then runs any command

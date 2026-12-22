@@ -299,6 +299,49 @@ async function flush(d) {
   d.sending = false;
 }
 
+/* ------------------------------------------------------------ Gamepad (c3pad.js ruft je Bild)
+   Ohne Schreiben: linker Stick/Steuerkreuz drehen und Reihe wechseln, A bestaetigt, B steigt aus, X setzt den Haken "Verfolgen".
+   Im Fenster: Steuerkreuz = Pfeile, A = Enter, B = zurueck, X = Ruecktaste, Y = Tab, Start = Esc, linker Stick rollt.
+   Immer: rechter Stick ist ein Mauszeiger, A klickt dann dorthin. */
+let dot = null, at = null, seen = 0, last = 0, turnAt = 0, turnDir = '', rollAt = 0;
+function mouse(type, extra) {
+  const t = document.elementFromPoint(at.x, at.y);
+  (t && root.contains(t) ? t : root).dispatchEvent(new (type === 'wheel' ? WheelEvent : MouseEvent)(type, { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, button: 0, ...extra }));
+}
+function press(key, code = key) {
+  const d = desks[row][col];
+  if (d.kind === 'web') { for (const down of [true, false]) web.key(d, new KeyboardEvent(down ? 'keydown' : 'keyup', { key, code, cancelable: true }), down); }
+  else send(d, KEYS[key]);
+}
+export function pad(s) {
+  if (!open) return;
+  const now = performance.now(), dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
+  if (!dot) { dot = el('div'); dot.id = 'wspaddot'; dot.style.cssText = 'position:fixed;width:16px;height:16px;margin:-10px;border:2px solid #fff;border-radius:50%;background:#3b82f6aa;box-shadow:0 0 0 1px #000a;pointer-events:none;z-index:9999'; document.body.appendChild(dot); }
+  if (s.lx || s.ly) {                                          // Zeiger
+    if (!at || now - seen > 6000) at = { x: innerWidth / 2, y: innerHeight / 2 };
+    at.x = Math.max(0, Math.min(innerWidth - 1, at.x + s.lx * dt * 1100)); at.y = Math.max(0, Math.min(innerHeight - 1, at.y + s.ly * dt * 1100)); seen = now;
+    if (!guest && typing && desks[row][col].kind === 'web') mouse('mousemove');
+  }
+  const pointing = at && now - seen < 6000;
+  dot.hidden = !pointing; if (pointing) { dot.style.left = at.x + 'px'; dot.style.top = at.y + 'px'; }
+  const dir = s.now.left ? 'left' : s.now.right ? 'right' : s.now.up ? 'up' : s.now.down ? 'down' : !typing && Math.abs(s.mx) > .5 ? (s.mx < 0 ? 'left' : 'right') : !typing && Math.abs(s.my) > .5 ? (s.my < 0 ? 'up' : 'down') : '';
+  if (dir && (dir !== turnDir || now > turnAt)) {              // gehalten: nach kurzer Pause weiter
+    turnAt = now + (dir !== turnDir ? 450 : 220);
+    if (typing && !guest) press({ left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown' }[dir]);
+    else { if (guest) guest.setFollow(false); go(...{ left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir]); }
+  }
+  turnDir = dir;
+  if (typing && !guest && s.my && now > rollAt) { rollAt = now + 90; const r = desks[row][col].el.getBoundingClientRect(), keep = at; if (!pointing) at = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; mouse('wheel', { deltaY: s.my * 120 }); at = keep; }
+  if (s.hit('a')) {
+    if (pointing) { mouse('mousedown'); mouse('mouseup'); mouse('click'); }
+    else if (typing && !guest) press('Enter'); else if (guest) { guest.setFollow(false); typing = !typing; place(); } else choose(desks[row][col]);
+  }
+  if (s.hit('b')) { at = null; back(); }
+  if (s.hit('x') && !guest) { if (typing) press('Backspace'); else { const q = desks[row][col]; if (q.kind !== 'web') { q.check.checked = !q.check.checked; remember(q); } } }
+  if (s.hit('y') && typing && !guest) press('Tab');
+  if (s.hit('start') && typing && !guest) press('Escape');
+}
+
 /* ------------------------------------------------------------ Ein- und Aussteigen */
 export async function enter(at) {
   if (open) return;
@@ -320,7 +363,7 @@ export async function enter(at) {
 }
 export function leave() {
   if (!open) return;
-  open = false; typing = false; root.classList.remove('in');
+  open = false; typing = false; root.classList.remove('in'); if (dot) dot.hidden = true; at = null;
   setTimeout(() => { if (!open) root.hidden = true; }, 450);
   input.blur(); poll(false);
   if (lastInput && (lastInput.session || lastInput.kind === 'shell')) { trace(lastInput); lastInput = null; }
