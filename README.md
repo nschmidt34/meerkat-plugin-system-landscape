@@ -32,8 +32,10 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
     told that it cannot be seen and draws nothing; after ten minutes it is ended. It ends with the plugin and with
     Meerkat, also when Meerkat is killed.
   - "Eigenes Fenster" gives the page a window of its own on the desktop; "Zurück in den Reiter" takes it back.
-  - On Linux the full screen button of the map fills the whole screen straight from the tab; leaving the full screen
-    (the same button or Esc) puts the page back into the tab. On Windows use "Eigenes Fenster" first.
+  - The full screen button of the map fills the whole screen straight from the tab; leaving the full screen (the same
+    button or Esc) puts the page back into the tab. On Windows the browser refuses the full screen to a window that sits
+    inside another program's; the page then asks the plugin through its window title, and the plugin lays the window
+    over the screen itself. This needs the Laborkarte that comes with this version.
   - Without a usable browser the tab says so and offers to open the page in your usual one.
 - **Header and action search:** whether all is well and how many helpers Claude has, "Eigenes Fenster", a button that
   opens the page in your usual browser, one that loads the page anew, and the settings.
@@ -313,6 +315,12 @@ the plugin ran `install.ps1` through the real PowerShell with the arguments give
 the entry and the browser profile away. The component `nb.laborkarte` showed "up". The exit
 codes 2, 3, 4 and 7 of `install.ps1` and `uninstall.ps1` (also from the installed copy) were tried. Not tried on Windows: the full-screen view with Chrome or Firefox, the button inside Meerkat, the start of the task at a real logon, checking a
 Linux computer over `ssh` from Windows, the `docker` check, and a second user or a computer without Python.
+
+**Full screen from the tab on Windows** was tried on Windows 11 with Edge, on one screen of 1920x1080 scaled to 150 percent,
+with the plugin's own classes for the page and its window in a test program whose window stood in for the tab, not in
+Meerkat: from the tab and back by the button of the page and by Esc, with the demo of the Laborkarte and with a small
+test page, under a panel that stays on top, and for a window of its own also after the browser had refused it. Not
+tried: in Meerkat itself, Chrome, several screens.
 
 **The map in the tab on Linux** was tried with version 2.0.0 in Meerkat 2.9.0 and Google Chrome on a virtual X server
 (Xvfb with openbox, software rendering, not a real desktop) against the demo of the Laborkarte: flat map, 3D city, free

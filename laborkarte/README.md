@@ -363,7 +363,10 @@ network can read the invite code, the guest's cookie and everything shown. Use t
   typing, editing and moving, never as browser shortcuts. Before the first page the service checks that the browser
   really uses the filter, that WebRTC cannot get around it and that such links are caught, and stays closed otherwise.
 * **Windows and macOS** have no way to catch those links from outside the browser, so the shared browser is off there.
-  `"web": true` turns it on; then a page a guest opens can, for example, start your mail program.
+  Chrome and Edge hand `mailto:` to the program registered for it without asking, before any setting in their profile is
+  looked at (Chromium's source, read in December 2026), and on Windows they start that program themselves, so there is no
+  program in the `PATH` to stand in for. A policy in the registry would apply to your whole browser; the service does not
+  touch it. `"web": true` turns the shared browser on anyway; then a page a guest opens can start your mail program.
 * The session is controlled only over `http://127.0.0.1:<port>` by a browser of your own user (on Windows the service
   cannot check the user), like the shells.
 

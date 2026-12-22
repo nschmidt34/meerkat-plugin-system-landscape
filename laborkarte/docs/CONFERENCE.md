@@ -246,7 +246,12 @@ at and shows whether the host is typing there; switching with A/D/W/S or a click
   `"conference"` for further ones.
 * **Links to programs** (`mailto:` and the like): caught under Linux by stand-ins for `xdg-open` and friends first in the
   browser's `PATH`; no switch or preference of Chromium prevents them. On Windows and macOS the conference browser is off
-  unless `"web": true`.
+  unless `"web": true`. Looked at again for Windows (Chromium's source, December 2026): `GetBlockState` in
+  `external_protocol_handler.cc` returns "do not block" for `mailto` before it reads a preference of the profile, and
+  `platform_util_win.cc` starts the handler with `ShellExecute` inside the browser. What is left would be a policy in the
+  registry (all of the user's browser) or containing the whole browser; a `sandbox` header added over DevTools was not
+  taken, as it cannot be shown to cover every way into such a link. That the headless browser does launch such a
+  link is known from Linux, where the self-test relies on it; nothing of this was tried on a Windows computer.
 * **Keys:** only typing, editing and moving (no function keys, no Alt, with Ctrl only a, y, z and cursor keys, no
   clipboard shortcuts); key codes are set by the service. Paste arrives as `text`. A closed or crashed page ends the
   browser; `web.open` is then false and the next `open` starts a new one.

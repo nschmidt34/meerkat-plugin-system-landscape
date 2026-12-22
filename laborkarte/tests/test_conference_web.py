@@ -251,6 +251,19 @@ class ProxyOverSockets(unittest.TestCase):
         self.assertEqual(self.proxy.server.server_address[0], "127.0.0.1")
 
 
+class DefaultOff(unittest.TestCase):
+    """Wo sich Verweise an Programme nicht abfangen lassen, bleibt das Web zu: ohne "web": true startet kein Browser."""
+    def test_off_where_links_to_programs_cannot_be_caught(self):
+        for platform in ("win32", "darwin"):
+            with mock.patch.object(confweb.sys, "platform", platform), mock.patch.object(confweb.canvas, "find_browser", lambda cfg: "browser"), \
+                    mock.patch.object(confweb.canvas, "Browser", side_effect=AssertionError("gestartet")):
+                for section in (None, {}, {"web": False}, {"web": "true"}, {"web": 1}):
+                    web = ConfWeb({"conference": section}, 8790)
+                    self.addCleanup(web.close, True)
+                    with self.assertRaises(canvas.CanvasError, msg=(platform, section)):
+                        web.open("http://seite.test/")
+
+
 class Revive(unittest.TestCase):
     """Es schaut jemand zu und es kommt kein Bild: die Bildfolge wird neu angefordert und ein Einzelbild geholt."""
 
@@ -409,7 +422,8 @@ class RealBrowser(unittest.TestCase):
         self.web = self.make()
 
     def make(self, *switches):
-        web = ConfWeb({"canvas_browser": BROWSER}, 8790, guard=self.net.guard, switches=[self.secure, *switches])
+        # "web": True, weil es unter Windows von selbst aus ist: geprueft wird der Filter, wie ihn ein Gastgeber bekommt, der es einschaltet
+        web = ConfWeb({"canvas_browser": BROWSER, "conference": {"web": True}}, 8790, guard=self.net.guard, switches=[self.secure, *switches])
         self.addCleanup(web.close, True)
         return web
 
