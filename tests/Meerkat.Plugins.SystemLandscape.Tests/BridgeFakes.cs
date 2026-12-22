@@ -259,6 +259,19 @@ internal sealed class FakeXServer : IWindowServer
 
     public bool IsWithdrawn(uint window) => All.TryGetValue(window, out var found) && !found.IsManaged && found.Parent == Root && !found.IsMapped;
 
+    /// <summary>As on Windows, where a picture is only kept in a window of its own out of sight; 0 as on X.</summary>
+    public uint OutOfSight { get; set; }
+
+    public uint Aside(int width, int height)
+    {
+        if (OutOfSight != 0)
+        {
+            MoveResize(OutOfSight, -width - 100, 0, width, height);
+        }
+
+        return OutOfSight;
+    }
+
     public bool Reparent(uint window, uint parent, int x, int y)
     {
         if (!All.TryGetValue(window, out var found) || (parent != Root && !All.ContainsKey(parent)))

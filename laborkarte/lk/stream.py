@@ -1,14 +1,15 @@
-"""Das Bild des laufenden Moonlight-Streams als Flaeche der 3D-Szene (nur Linux mit X11/XWayland).
+"""Das Bild des laufenden Moonlight-Streams als Flaeche der 3D-Szene (Linux mit X11/XWayland und Windows).
 
 Moonlight ist ein eigenes Fenster, das Meerkat ueber die Leinwand des Kinos legt. Schaut die Kamera von der Seite, liegt es unsichtbar unter der
-Seite; hier werden seine Bildpunkte gelesen (XComposite behaelt sie auch verdeckt), vom X-Server verkleinert (XRender) und roh an die Seite gereicht."""
+Seite; hier werden seine Bildpunkte gelesen (XComposite behaelt sie auch verdeckt), vom X-Server verkleinert (XRender) und roh an die Seite gereicht. Unter Windows uebernimmt das lk/stream_win.py."""
 import ctypes as C
 import ctypes.util
 import secrets
 import struct
+import sys
 import threading
 
-from . import canvas
+from . import canvas, stream_win
 
 TITLE_END = " - Moonlight"      # nur das Bildfenster von Moonlight, nie ein anderes
 WIDTH = 768                     # Breite des gelieferten Bilds
@@ -184,7 +185,21 @@ class Grabber:
             return width, height, bytes(rgba)
 
 
-GRABBER = Grabber()
+class WindowsGrabber(stream_win.Grabber):
+    def grab(self, width=WIDTH, end=TITLE_END):
+        return super().grab(width, end)
+
+
+GRABBER = WindowsGrabber() if sys.platform == "win32" else Grabber()
+
+
+def _other_user(h):
+    """Wie canvas.other_user, und unter Windows ueber die Verbindungstabelle: das Streambild bekommt kein anderer Benutzer des Rechners."""
+    if sys.platform != "win32":
+        return canvas.other_user(h)
+    if not getattr(h, "own_stream_user", False):
+        h.own_stream_user = GRABBER.same_user(h.client_address, h.connection.getsockname())
+    return not h.own_stream_user
 
 
 def handle(h, app, headers_out):
@@ -202,7 +217,7 @@ def handle(h, app, headers_out):
         h.wfile.write(body)
 
     canvases = app.canvases
-    if canvases is None or canvas.refuse_reason(h.client_address[0], h.headers, canvases.own_port) or canvas.other_user(h):
+    if canvases is None or canvas.refuse_reason(h.client_address[0], h.headers, canvases.own_port) or _other_user(h):
         h.close_connection = True
         return send(403)
     if not secrets.compare_digest((h.headers.get("X-LK-Canvas") or "").encode("latin-1", "replace"), canvases.token.encode()):

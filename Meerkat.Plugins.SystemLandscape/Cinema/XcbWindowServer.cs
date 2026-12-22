@@ -206,6 +206,9 @@ internal sealed class XcbWindowServer : IWindowServer, IDisposable
         return Property(window, _wmState) is not { Length: >= 4 } state || BitConverter.ToUInt32(state) == 0;
     }
 
+    // X keeps what is in a redirected window also where its parent cuts it off.
+    public uint Aside(int width, int height) => 0;
+
     public bool Reparent(uint window, uint parent, int x, int y) =>
         !Failed(xcb_reparent_window_checked(_connection, window, parent, Short(x), Short(y)));
 

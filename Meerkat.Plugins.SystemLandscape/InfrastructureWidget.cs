@@ -37,7 +37,7 @@ internal sealed record BridgeEnvironment(
         return new BridgeEnvironment(
             new HttpBridgeApi(),
             BridgeKey.Read,
-            new Lazy<IWindowServer?>(XcbWindowServer.TryConnect),
+            new Lazy<IWindowServer?>(() => OperatingSystem.IsWindows() ? Win32WindowServer.TryConnect() : XcbWindowServer.TryConnect()),
             processes,
             new MoonlightProcesses(processes),
             new ProgramStarter());

@@ -62,7 +62,10 @@ The machines are the ones of Meerkat's list; the Laborkarte matches them to its 
 
 **The cinema screen** is the window of Moonlight itself, moved over the page where the page shows its screen, with
 video, mouse and keyboard (keys reach the stream while the pointer is over the picture and Meerkat has the keyboard).
-It is Linux and X11 only; on Windows the picture stays in a window of Moonlight's own and the page says so. With
+It works on Linux (X11 or XWayland) and on Windows. On Windows the window of Moonlight loses its title bar while it is
+in Meerkat and gets it back when it leaves; watched from the side, it sits in a window of Meerkat's left of all screens,
+because Windows keeps nothing of a window that is cut off. Should Meerkat be ended by force on Windows, the window of the
+stream is destroyed with it. With
 another tab chosen, the panel closed (both only while the page is in the tab) or the page silent for six seconds the
 picture is hidden and the stream goes on, with its sound. With "Eigenes Fenster" the screen goes along into that
 window, and into the full screen from the tab; closing that window while a stream is on it takes the picture along, and the computer
@@ -286,8 +289,14 @@ The Laborkarte has tests of its own in `laborkarte/tests`; they were run on Linu
 few that need `bash` or Windows itself are skipped on the other system.
 
 **The buttons on the map** are covered by automated tests with stand-ins for the service, the plugins, the X server
-and every program; on the side of the Laborkarte by tests of its own. They were not tried on Windows, and the bridge of
+and every program; on the side of the Laborkarte by tests of its own. Apart from the cinema screen (below) they were not tried on Windows, and the bridge of
 the Laborkarte in `laborkarte/` has not yet been tried with a real desktop, a real stream or a real machine.
+
+**The cinema screen on Windows** was tried on Windows 11 with the classes of the plugin in a test program, Edge as the
+page and a Direct3D test window standing in for the picture of a stream: laid over the page, keyboard by the pointer,
+watched from the side (30 new pictures a second at most, the page asks for up to 15; also while the test window of
+Meerkat was minimised), own window and back, stop, release. The service read the real Moonlight's start window. Not
+tried: a real stream, Meerkat itself, and screen scaling other than the one of that computer.
 
 **The map in the tab on Windows** was tried with version 2.0.0 in Meerkat 2.7.0 on Windows 11 with the Edge that comes
 with it, against the Laborkarte: flat map, 3D city, free flight with captured mouse and keys, other tab and closed panel

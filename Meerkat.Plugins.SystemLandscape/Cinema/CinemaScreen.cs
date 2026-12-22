@@ -350,12 +350,20 @@ internal sealed class CinemaScreen
             return false;
         }
 
+        var parent = pageHolder;
         if (isAside)
         {
-            (x, y) = (page.Width + 16, 0);
+            if (windows.Aside(width, height) is var aside and not 0)
+            {
+                (parent, x, y) = (aside, 0, 0);
+            }
+            else
+            {
+                (x, y) = (page.Width + 16, 0);
+            }
         }
 
-        if (screen.Parent != pageHolder && !windows.Reparent(_screen, pageHolder, x, y))
+        if (screen.Parent != parent && !windows.Reparent(_screen, parent, x, y))
         {
             return false;
         }
@@ -380,7 +388,7 @@ internal sealed class CinemaScreen
 
         if (isWatched)
         {
-            // Beside the page (see Arrange). A window keeps its contents there only where somebody redirects it,
+            // Out of sight (see Arrange). On X a window keeps its contents there only where somebody redirects it,
             // which is what the reader of them does.
             if (!screen.IsMapped)
             {
