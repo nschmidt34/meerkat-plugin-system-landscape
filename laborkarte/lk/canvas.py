@@ -106,7 +106,7 @@ class Browser:
         self.ua = ""
         args = ["--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
                 "--disable-gpu", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update",
-                "--disable-features=" + ",".join(("Translate", "MediaRouter", "OptimizationHints", *features)), "--password-store=basic", "--mute-audio", "--hide-crash-restore-bubble",
+                "--disable-features=" + ",".join(("Translate", "MediaRouter", "OptimizationHints", "msImplicitSignin", *features)), "--password-store=basic", "--mute-audio", "--hide-crash-restore-bubble",
                 "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", f"--window-size={W},{H}", *extra]
         self.pid = None
         self.proc = None
@@ -634,6 +634,9 @@ SOCKET_TABLES = ("/proc/net/tcp", "/proc/net/tcp6")
 def same_user(client, server, tables=SOCKET_TABLES):
     """Gehoert die Gegenstelle dieser Verbindung (client und server je (ip, port), IPv4) dem Benutzer des Dienstes?
     Loopback allein trennt die Benutzer eines Rechners nicht."""
+    if sys.platform == "win32" and tables is SOCKET_TABLES:
+        from . import winuser
+        return winuser.same_user(client, server)
     def hexed(addr, mapped):
         return ("0000000000000000FFFF0000" if mapped else "") + socket.inet_aton(addr[0])[::-1].hex().upper() + ":%04X" % addr[1]
     for table in tables:

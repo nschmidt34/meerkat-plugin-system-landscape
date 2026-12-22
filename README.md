@@ -88,7 +88,7 @@ only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does.
   first given a file that only your user can read and that passes the key on to the service; it is deleted shortly
   after. The key is never an argument of a program. The service answers the key with a cookie, which stays in that
   profile; after "Schlüssel entfernen" the cookies of the profile are deleted the next time the tab starts its browser.
-- **A shell in the 3D view and the 3D workspace are there on Linux.** The Laborkarte can put real terminals (and Claude
+- **A shell in the 3D view and the 3D workspace are there on Linux and Windows.** The Laborkarte can put real terminals (and Claude
   Code) into its 3D view. They run with all your rights, start only after you confirmed the question of the map, and are
   switched off in the `config.json` of the Laborkarte, not in Meerkat; see
   [its description](laborkarte/README.md#shell-in-the-scene-and-3d-workspace).

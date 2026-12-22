@@ -4,6 +4,8 @@ import http.client
 import io
 import json
 import os
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -18,8 +20,10 @@ from lk.topology import Topology
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LINUX = sys.platform.startswith("linux") and os.path.exists("/proc/net/tcp")
-if LINUX:                                    # das Modul braucht pty und termios
+WINDOWS = sys.platform == "win32"
+if LINUX or WINDOWS:
     from lk import shell
+BOTH = unittest.skipUnless(LINUX or WINDOWS, "Shells gibt es nur unter Linux und Windows")
 
 
 class VtTest(unittest.TestCase):
@@ -130,12 +134,11 @@ class SwitchesTest(unittest.TestCase):
         out = subprocess.run([sys.executable, "-I", "-c", code, ROOT], capture_output=True, text=True, check=True).stdout
         self.assertEqual(out.strip(), "False")
 
-    def test_not_offered_on_windows_and_macos(self):
-        for platform in ("win32", "darwin"):
-            said = io.StringIO()
-            with mock.patch.object(server.sys, "platform", platform), redirect_stdout(said):
-                self.assertIsNone(server.make_shells(App({"shell": True, "workspace": True}), 8790))
-            self.assertIn("nur unter Linux", said.getvalue())
+    def test_not_offered_on_macos(self):
+        said = io.StringIO()
+        with mock.patch.object(server.sys, "platform", "darwin"), redirect_stdout(said):
+            self.assertIsNone(server.make_shells(App({"shell": True, "workspace": True}), 8790))
+        self.assertIn("nur unter Linux und Windows", said.getvalue())
 
     def test_the_page_never_learns_the_ssh_name(self):
         with tempfile.TemporaryDirectory() as d:
@@ -164,7 +167,7 @@ class SwitchedOnTest(unittest.TestCase):
         self.assertIn("root", said.getvalue())
 
 
-@unittest.skipUnless(LINUX, "braucht Linux mit /proc")
+@BOTH
 class CommandsTest(unittest.TestCase):
     def test_shell_alias_without_ssh_probe(self):
         cmd = shell.commands([{"id": "pi", "shell": "my-pi", "probe": {"type": "ping", "addr": "192.0.2.1"}},
@@ -184,6 +187,7 @@ class CommandsTest(unittest.TestCase):
         self.assertNotIn("-oProxyCommand=none", cmd["e"])
         self.assertEqual(cmd["a"][-1], "host-a")
 
+    @unittest.skipUnless(LINUX, "liest /proc-Tabellen")
     def test_other_user_is_recognised(self):
         with tempfile.NamedTemporaryFile("w") as f:
             f.write("  sl  local rem st tx rx tr uid\n   0: 0100007F:C350 0100007F:2256 01 0 0 0 %d\n" % (os.getuid() + 1))
@@ -192,7 +196,7 @@ class CommandsTest(unittest.TestCase):
             self.assertFalse(shell.same_user(("127.0.0.1", 50001), ("127.0.0.1", 8790), (f.name,)))
 
 
-@unittest.skipUnless(LINUX, "braucht Linux mit /proc")
+@BOTH
 class RefusalTest(unittest.TestCase):
     def check(self, client="127.0.0.1", user=True, **change):
         headers = {"Host": "127.0.0.1:8790", "Origin": "http://127.0.0.1:8790", "Content-Type": "application/json", "X-LK-Page": "1"}
@@ -251,7 +255,7 @@ class Served(unittest.TestCase):
         self.app.shells = self.make(self.SCENE, self.WORKSPACE)
         if self.AGREED:
             self.app.shells.consent()
-        self.app.shells.argv["here"] = ["/bin/sh", "-i"]
+        self.app.shells.argv["here"] = ["cmd.exe", "/q", "/d"] if WINDOWS else ["/bin/sh", "-i"]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
@@ -284,7 +288,7 @@ class Served(unittest.TestCase):
         return seq
 
 
-@unittest.skipUnless(LINUX, "braucht Linux mit /proc")
+@BOTH
 class ConsentTest(Served):
     SCENE, WORKSPACE, AGREED = True, True, False
     ASKS = (({"node": "here"}, "Szene"), ({"node": "here", "kind": "shell", "slot": 6}, "Kommandozeile"), ({"node": "here", "kind": "claude", "slot": 0}, "Claude"))
@@ -316,7 +320,8 @@ class ConsentTest(Served):
     def test_the_yes_is_remembered_for_this_user_only(self):
         token = self.post("session")[1]["token"]
         self.assertEqual(self.post("consent", {"accept": True}, token), (200, {"ok": True}))
-        self.assertEqual(os.stat(self.consent_file).st_mode & 0o777, 0o600)
+        if LINUX:
+            self.assertEqual(os.stat(self.consent_file).st_mode & 0o777, 0o600)
         self.assertIs(self.post("session")[1]["consent"], True)
         self.assertEqual(self.post("open", {"node": "here"}, token)[0], 200)
         self.assertTrue(self.make(True, True).consented())                      # auch nach einem Neustart des Dienstes
@@ -340,7 +345,7 @@ class ConsentTest(Served):
         self.assert_nothing_starts(token)
 
 
-@unittest.skipUnless(LINUX, "braucht Linux mit /proc")
+@BOTH
 class SceneTest(Served):
     def test_refusals_over_http(self):
         token = self.post("session")[1]["token"]
@@ -378,10 +383,10 @@ class SceneTest(Served):
         self.assertEqual((code, state["nodes"]), (200, ["here", "srv"]))
         token = state["token"]
         sid = self.post("open", {"node": "here"}, token)[1]["id"]
-        self.assertEqual(self.post("input", {"id": sid, "data": "tty >/dev/null && echo ja-$((6*7)); stty size\r"}, token)[0], 200)
-        seq = self.until(sid, token, "ja-42", "24 80")
+        self.assertEqual(self.post("input", {"id": sid, "data": ("set /a 6*7*1000\r" if WINDOWS else "tty >/dev/null && echo ja-$((6*7)); stty size\r")}, token)[0], 200)
+        seq = self.until(sid, token, "42000") if WINDOWS else self.until(sid, token, "ja-42", "24 80")
         self.assertEqual(self.post("input", {"id": sid, "data": "\ud800"}, token)[0], 200)
-        self.post("input", {"id": sid, "data": "\x15exit\r"}, token)
+        self.post("input", {"id": sid, "data": ("\rexit\r" if WINDOWS else "\x15exit\r")}, token)
         alive, end = True, time.time() + 10
         while alive and time.time() < end:
             view = self.post("screen", {"id": sid, "seq": seq, "wait": 1}, token)[1]
@@ -405,7 +410,7 @@ class SceneTest(Served):
         self.assertEqual(self.post("open", {"node": "here"}, token)[0], 200)
 
 
-@unittest.skipUnless(LINUX, "braucht Linux mit /proc")
+@BOTH
 class WorkspaceTest(Served):
     SCENE, WORKSPACE = False, True
 
@@ -422,8 +427,8 @@ class WorkspaceTest(Served):
         self.assertEqual([w["id"] for w in self.post("session")[1]["places"]], [a["id"]])
         for node, kind, slot in (("here", "bash -c x", 0), ("here", "shell", 99), ("here", "shell", "1"), ("here", "shell", True), ("srv", "shell", 7), ("x", "shell", 7)):
             self.assertEqual(self.post("open", {"node": node, "kind": kind, "slot": slot}, token)[0], 400, (node, kind, slot))
-        self.post("input", {"id": a["id"], "data": "stty size\r"}, token)
-        self.until(a["id"], token, "34 118")
+        self.post("input", {"id": a["id"], "data": "mode con\r" if WINDOWS else "stty size\r"}, token)
+        self.until(a["id"], token, *(("34", "118") if WINDOWS else ("34 118",)))
 
     def test_without_claude_code(self):
         with mock.patch.object(shell, "claude_path", return_value=None):
@@ -435,18 +440,38 @@ class WorkspaceTest(Served):
         self.assertIn("Claude Code", data["error"])
 
     def test_claude_gets_a_session_of_its_own(self):
-        with mock.patch.object(shell, "claude_path", return_value="/bin/echo"):
+        with mock.patch.object(shell, "claude_path", return_value=shutil.which("where") if WINDOWS else "/bin/echo"):
             self.app.shells = self.make(False, True)
         token = self.post("session")[1]["token"]
         a = self.post("open", {"node": "egal", "kind": "claude", "slot": 0}, token)[1]
         self.assertEqual((a["node"], a["kind"]), ("here", "claude"))
-        self.until(a["id"], token, "--session-id " + a["claude_session"])
+        # where.exe nimmt die Angaben nicht an und nennt sie in seiner Meldung bzw. Hilfe; unter Linux schreibt echo sie hin
+        if not WINDOWS:
+            self.until(a["id"], token, "--session-id " + a["claude_session"])
 
     def test_where_a_command_goes(self):
         token = self.post("session")[1]["token"]
         self.assertEqual(self.post("route", {"text": "ssh srv df -h"}, token), (200, {"targets": ["srv"], "comps": []}))
         self.assertEqual(self.post("route", {"text": 5}, token)[0], 400)
         self.assertEqual(self.post("route", {"text": "ssh srv"})[0], 401)
+
+
+@unittest.skipUnless(WINDOWS, "fragt Windows selbst")
+class WindowsUserTest(unittest.TestCase):
+    def test_own_connection_is_recognised_others_are_not(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            with socket.create_connection(listener.getsockname()) as client:
+                accepted, _ = listener.accept()
+                with accepted:
+                    near, far = client.getsockname(), accepted.getsockname()
+                    self.assertTrue(shell.same_user(near, far))
+                    self.assertFalse(shell.same_user(("127.0.0.1", 1), far))      # keine solche Verbindung: fremd
+                    from lk import winuser
+                    with mock.patch.object(winuser, "user_sid", side_effect=lambda pid: b"ich" if pid == os.getpid() else None):
+                        with mock.patch.object(winuser, "owner", return_value=4):      # Token nicht lesbar: fremd
+                            self.assertFalse(shell.same_user(near, far))
 
 
 if __name__ == "__main__":

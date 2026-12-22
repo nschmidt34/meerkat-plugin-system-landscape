@@ -1,4 +1,4 @@
-/* 3D-Arbeitsplatz (unter Linux an; "workspace": false in config.json schaltet ihn ab): ein Rundkreis aus Bildschirmen, in dem man steht. Oben Claude Code, unten die Kommandozeilen der Rechner.
+/* 3D-Arbeitsplatz (ab Werk an; "workspace": false in config.json schaltet ihn ab): ein Rundkreis aus Bildschirmen, in dem man steht. Oben Claude Code, unten die Kommandozeilen der Rechner.
    A/D (oder Pfeile) dreht, W/S wechselt die Reihe, Klick oder Enter bestaetigt. Beim Tippen gehen alle Tasten ins Fenster; Rechtsklick ist "zurueck".
    Dritte Reihe: Browser-Fenster (wsweb.js). Alles laeuft auf diesem Rechner; auf andere geht man in der Szene. Echte Sitzungen (lk/shell.py), nur ueber 127.0.0.1.
    Ohne Claude Code auf diesem Rechner fehlt die obere Reihe. Nach dem Aussteigen zeigt die Karte,

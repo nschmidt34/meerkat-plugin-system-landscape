@@ -277,18 +277,24 @@ class Server(ThreadingHTTPServer):
 
 def make_shells(app, port):
     """Shell in der Szene ("shell") und 3D-Arbeitsplatz ("workspace") gibt es nur, solange die Konfiguration true sagt (ab Werk, lk/main.py).
-    Sonst wird lk/shell.py nicht einmal geladen. Nur unter Linux und nie als root; vor dem ersten Terminal fragt die Karte nach."""
+    Sonst wird lk/shell.py nicht einmal geladen. Nur unter Linux und Windows, nie als root oder Administrator; vor dem ersten Terminal fragt
+    die Karte nach."""
     scene, workspace = app.cfg.get("shell") is True, app.cfg.get("workspace") is True
     if not (scene or workspace):
         return None
     what = " und ".join(name for name, on in (("die Shell in der Szene", scene), ("der 3D-Arbeitsplatz", workspace)) if on)
-    if not sys.platform.startswith("linux") or not os.path.exists("/proc/net/tcp"):
-        print(f"laborkarte: {what}: das gibt es nur unter Linux, es bleibt aus.", flush=True)
+    if sys.platform == "win32":
+        from . import winuser
+        if winuser.privileged():
+            print(f"laborkarte: {what}: das gibt es nicht, wenn der Dienst als Administrator laeuft, es bleibt aus.", flush=True)
+            return None
+    elif not sys.platform.startswith("linux") or not os.path.exists("/proc/net/tcp"):
+        print(f"laborkarte: {what}: das gibt es nur unter Linux und Windows, es bleibt aus.", flush=True)
         return None
-    if os.getuid() == 0:
+    elif os.getuid() == 0:
         print(f"laborkarte: {what}: das gibt es nicht, wenn der Dienst als root laeuft, es bleibt aus.", flush=True)
         return None
-    from . import shell                        # braucht pty und termios, die es nicht ueberall gibt
+    from . import shell                        # laedt die Terminal-Schicht des Systems
     shells = shell.Shells(app.topo, app.cfg, port, scene, workspace)
     print(f"laborkarte: ACHTUNG, {what} {'sind' if scene and workspace else 'ist'} eingeschaltet: Wer die Karte auf diesem Rechner unter deinem "
           f"Benutzer erreicht, kann Befehle mit deinen Rechten ausfuehren. Nur ueber http://127.0.0.1:{port}/, vor dem ersten Terminal fragt die "

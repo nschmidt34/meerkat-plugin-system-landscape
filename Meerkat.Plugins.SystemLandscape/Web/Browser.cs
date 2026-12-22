@@ -92,7 +92,7 @@ internal sealed class SystemBrowser : IBrowser
             "--disable-extensions",
             "--disable-background-mode",
             "--hide-crash-restore-bubble",
-            "--disable-features=Translate",
+            "--disable-features=Translate,msImplicitSignin",      // Edge would sign the new profile in with the Windows account
             "--window-size=1280,800",
         ];
         if (linux)
