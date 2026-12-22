@@ -373,7 +373,7 @@ function stepCamera(dt, mdt = dt) {                        // mdt: echte Zeit fu
     const sp = Math.max(130, goal.dist * 1.6) * (keys.ShiftLeft || keys.ShiftRight ? 2.4 : 1) * cfg.speed;
     let fx = 0, fz = 0;
     if (keys.KeyW || keys.ArrowUp) fz -= 1; if (keys.KeyS || keys.ArrowDown) fz += 1; if (keys.KeyA || keys.ArrowLeft) fx -= 1; if (keys.KeyD || keys.ArrowRight) fx += 1;
-    if (cfg.edge && document.fullscreenElement && mouse.inside && !mouse.dragging && !locked) { const m = 5; if (mouse.x < m) fx -= 1; if (mouse.x > innerWidth - m) fx += 1; if (mouse.y < m + 2) fz -= 1; if (mouse.y > innerHeight - m) fz += 1; }
+    if (cfg.edge && isFs() && mouse.inside && !mouse.dragging && !locked) { const m = 5; if (mouse.x < m) fx -= 1; if (mouse.x > innerWidth - m) fx += 1; if (mouse.y < m + 2) fz -= 1; if (mouse.y > innerHeight - m) fz += 1; }
     if (fx || fz) { const l = Math.hypot(fx, fz), c = Math.cos(goal.yaw), s = Math.sin(goal.yaw); goal.tx += (fx * c + fz * s) / l * sp * mdt; goal.tz += (-fx * s + fz * c) / l * sp * mdt; flight = null; }
     if (keys.KeyQ) goal.yaw -= mdt * 1.8; if (keys.KeyE) goal.yaw += mdt * 1.8;
     if (keys.PageUp) goal.pitch = clamp(goal.pitch + mdt, .25, 1.5); if (keys.PageDown) goal.pitch = clamp(goal.pitch - mdt, .25, 1.5);
@@ -482,10 +482,25 @@ function bindInput() {
   });
   window.addEventListener('keyup', e => { delete keys[e.code]; syncMods(e); });
   window.addEventListener('blur', dropKeys); document.addEventListener('visibilitychange', dropKeys); document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) dropKeys(); });
-  document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('v3d-fs', !!document.fullscreenElement && active); syncHud(); resize(); });
+  document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('v3d-fs', isFs() && active); syncHud(); resize(); });
 }
 function dropKeys() { for (const k in keys) delete keys[k]; }
-function toggleFs() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { }); }
+/* Vollbild. Steckt das Fenster des Browsers in einem fremden (unter Windows im Reiter von Meerkat), lehnt der Browser es ab. Dann kommt eine Marke
+   an den Fenstertitel: an ihr erkennt das Plugin die Bitte und legt das Fenster ueber den Bildschirm (Web/Win32WebWindows.cs, FillMark). */
+const FILL_MARK = ' [Vollbild]';
+const filled = () => document.title.endsWith(FILL_MARK);
+const isFs = () => !!document.fullscreenElement || filled();
+function fill(on) {
+  if (on === filled()) return;
+  document.title = on ? document.title + FILL_MARK : document.title.slice(0, -FILL_MARK.length);
+  document.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
+}
+function toggleFs() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (filled()) fill(false);
+  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { if (navigator.userAgent.includes('Windows')) fill(true); });
+}
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && filled()) { e.preventDefault(); e.stopImmediatePropagation(); fill(false); } }, true);
 
 /* ================================================================== Oberflaeche (HUD) */
 function ensureDom() {
@@ -548,7 +563,7 @@ function syncHud() {
   document.querySelectorAll('#c3scene button').forEach(b => b.classList.toggle('on', b.dataset.s === (cfg.setting === 'station' ? 'station' : 'city')));
   $q('#s-set').value = cfg.setting === 'station' ? 'station' : 'city'; $q('#t-orb').textContent = (cfg.setting === 'station' ? 'Ansicht' : 'Stadt') + ' dreht sich von selbst (Strategie)';
   $q('#c3cross').hidden = !(cfg.cam === 'free' && locked); $q('#c3click').hidden = !(cfg.cam === 'free' && !locked && !$q('#c3set').matches(':hover'));
-  $q('#c3fs').classList.toggle('on', !!document.fullscreenElement); document.body.classList.toggle('c3-free', cfg.cam === 'free'); document.body.classList.toggle('c3-nolbl', !cfg.labels);
+  $q('#c3fs').classList.toggle('on', isFs()); document.body.classList.toggle('c3-free', cfg.cam === 'free'); document.body.classList.toggle('c3-nolbl', !cfg.labels);
   $q('#s-sens').value = cfg.sens; $q('#v-sens').textContent = '×' + (+cfg.sens).toFixed(2); $q('#s-speed').value = cfg.speed; $q('#v-speed').textContent = '×' + (+cfg.speed).toFixed(2);
   $q('#s-fov').value = cfg.fov; $q('#v-fov').textContent = cfg.fov + '°'; $q('#s-inv').checked = cfg.invertY; $q('#s-edge').checked = cfg.edge; $q('#s-lbl').checked = cfg.labels; $q('#s-shd').checked = cfg.shadows; $q('#s-orb').checked = cfg.spin;
   if (camera) { camera.fov = cfg.fov; camera.updateProjectionMatrix(); }
@@ -1072,7 +1087,7 @@ export function enter() {
   if (!ready) { try { init(); } catch (e) { console.error(e); document.body.classList.remove('v3d'); alert('3D-Ansicht nicht möglich: ' + e.message); return false; } }
   wrapGlobals(); active = true; autoFrom = performance.now() + 15000; lastT = performance.now() / 1000; const c = $q('#c3'); c.hidden = false;
   const tk = $q('#ticker'); if (tk && tk.parentElement !== c) { c.appendChild(tk); }
-  document.body.classList.add('v3d'); document.body.classList.toggle('v3d-fs', !!document.fullscreenElement);
+  document.body.classList.add('v3d'); document.body.classList.toggle('v3d-fs', isFs());
   resize(); rebuildIfNeeded(); overviewOnce(); syncHud(); showHint(); if (cfg.cam === 'free') lockMouse(); if (!raf) raf = requestAnimationFrame(frame); return true;
 }
 export function leave() {

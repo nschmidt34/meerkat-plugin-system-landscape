@@ -38,6 +38,15 @@ public class PluginFileTests
     }
 
     [Fact]
+    public void TheMarkThatAsksForTheScreen_IsTheSameInThePageAndInThePlugin()
+    {
+        // Windows: the page writes it at the end of its title, the plugin reads it there.
+        var page = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "laborkarte", "web", "city3d.js"));
+
+        Assert.Contains($"const FILL_MARK = '{Web.Win32WebWindows.FillMark}';", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Contracts_AreTheOldestThatOfferTheFullScreenPage()
     {
         // Meerkat refuses a plugin built against a later minor version than its own; IOverlayWidget.PrefersFullScreen came with 2.7.

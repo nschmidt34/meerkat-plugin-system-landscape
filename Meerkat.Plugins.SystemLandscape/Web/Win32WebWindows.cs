@@ -7,6 +7,11 @@ namespace Meerkat.Plugins.SystemLandscape.Web;
 /// The window of Edge or Chrome as a child of a window of our own, with what Windows brings and as any user may
 /// do it. The browser draws a title bar into its window; its page is a child window of its own, so the window
 /// is placed with that child filling the holder and the title bar outside of it.
+/// <para>
+/// Inside a window of another program the browser refuses the full screen to its page (seen with Edge: the request
+/// fails once the window was hidden or moved into another one by someone else). The page of the Laborkarte then
+/// puts a mark at the end of its title, and the window is laid over the screen from here, its title bar cut off.
+/// </para>
 /// </summary>
 internal sealed class Win32WebWindows : IWebWindows
 {
@@ -27,18 +32,36 @@ internal sealed class Win32WebWindows : IWebWindows
     private const int SwShow = 5;
     private const int SwMinimize = 6;
     private const int SwRestore = 9;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpFrameChanged = 0x0020;
+    private const uint SwpNoSendChanging = 0x0400;
     private const uint SwpAsync = 0x4000;
     private const int SmallestSize = 32;
     private const uint GaRoot = 2;
     private const string BrowserClass = "Chrome_WidgetWin_1";
     private const string PageClass = "Chrome_RenderWidgetHostHWND";
+    private const int GwlExStyle = -20;
+    private const long WsExTopmost = 0x00000008;
+    private const long WsVisible = 0x10000000;
+    private const uint MonitorNearest = 2;
+    private const nint HwndTopmost = -1;
+    private const nint HwndNotTopmost = -2;
+
+    /// <summary>What the page puts at the end of its title to ask for the screen; see city3d.js of the Laborkarte.</summary>
+    internal const string FillMark = " [Vollbild]";
 
     private nint _home;
     private nint _holder;
     private long _ownStyle;
+    private nint _asker;
+    private bool _asks;
+    private bool _covers;
+    private bool _coversFromTab;
+    private long _coveredStyle;
+    private Rect _before;
 
     public string HandleKind => "HWND";
 
@@ -88,6 +111,7 @@ internal sealed class Win32WebWindows : IWebWindows
 
     public void BeginAdopt(nint window)
     {
+        Uncover(window);
         if (IsZoomed(window) || IsIconic(window))
         {
             ShowWindow(window, SwRestore);
@@ -188,10 +212,99 @@ internal sealed class Win32WebWindows : IWebWindows
         }
     }
 
-    // Windows does not tell another process what a page asks for; there "Eigenes Fenster" comes first.
-    public bool? TakeFullScreenRequest(nint window) => null;
+    public bool? TakeFullScreenRequest(nint window)
+    {
+        if (window != _asker)
+        {
+            _asker = window;
+            _asks = false;
+            _covers = false;
+            _coversFromTab = false;
+        }
 
-    public void ShowFullScreen(nint window, nint holder) => Release(window);
+        if (window == 0 || !IsWindow(window))
+        {
+            return null;
+        }
+
+        var title = new char[512];
+        var asks = new string(title, 0, Math.Max(0, GetWindowTextW(window, title, title.Length))).EndsWith(FillMark, StringComparison.Ordinal);
+        if (asks == _asks)
+        {
+            return null;
+        }
+
+        _asks = asks;
+        if (_coversFromTab || (_holder != 0 && GetParent(window) == _holder))
+        {
+            return asks;
+        }
+
+        // A window of its own has no tab to return to: it takes the screen and gives it back where it is.
+        if (asks && !_covers && GetWindowRect(window, out _before))
+        {
+            Cover(window, MonitorFromWindow(window, MonitorNearest), topmost: false);
+        }
+        else if (!asks && _covers)
+        {
+            Uncover(window);
+            SetWindowPos(window, 0, _before.Left, _before.Top, _before.Right - _before.Left, _before.Bottom - _before.Top, SwpNoZOrder | SwpFrameChanged);
+        }
+
+        return null;
+    }
+
+    public void ShowFullScreen(nint window, nint holder)
+    {
+        var monitor = MonitorFromWindow(holder, MonitorNearest);
+        var panel = GetAncestor(holder, GaRoot);
+        var topmost = panel != 0 && ((long)GetWindowLongPtrW(panel, GwlExStyle) & WsExTopmost) != 0;
+        ShowWindow(window, SwHide);
+        SetParent(window, 0);
+        SetWindowLongPtrW(window, GwlStyle, (nint)(_ownStyle & ~WsVisible));
+        ShowWindow(window, SwShow);
+        Cover(window, monitor, topmost);
+        _coversFromTab = true;
+        SetForegroundWindow(window);
+    }
+
+    // The page over the whole monitor. What the browser draws around it lies outside, and is cut off so that it
+    // does not show on a neighbouring one.
+    private void Cover(nint window, nint monitor, bool topmost)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfoW(monitor, ref info))
+        {
+            return;
+        }
+
+        // Without the frame of a window, so that the taskbar gives way.
+        _coveredStyle = (long)GetWindowLongPtrW(window, GwlStyle);
+        SetWindowLongPtrW(window, GwlStyle, (nint)(_coveredStyle & ~(WsCaption | WsThickFrame)));
+        SetWindowPos(window, 0, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
+        var (left, top, right, bottom) = GetWindowRect(window, out var outer) ? Insets(window, outer) : default;
+        var screen = info.Monitor;
+        int width = screen.Right - screen.Left, height = screen.Bottom - screen.Top;
+        // Larger than the screen, and without asking the window: it would cut itself to the size of the screen.
+        SetWindowPos(window, topmost ? HwndTopmost : 0, screen.Left - left, screen.Top - top, width + left + right, height + top + bottom, SwpFrameChanged | SwpNoSendChanging);
+        SetWindowRgn(window, CreateRectRgn(left, top, left + width, top + height), true);
+        _covers = true;
+    }
+
+    private void Uncover(nint window)
+    {
+        if (!_covers)
+        {
+            return;
+        }
+
+        _covers = false;
+        _coversFromTab = false;
+        SetWindowRgn(window, 0, true);
+        var shown = (long)GetWindowLongPtrW(window, GwlStyle) & WsVisible;
+        SetWindowLongPtrW(window, GwlStyle, (nint)((_coveredStyle & ~WsVisible) | shown));
+        SetWindowPos(window, HwndNotTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpFrameChanged);
+    }
 
     public void Release(nint window)
     {
@@ -202,7 +315,7 @@ internal sealed class Win32WebWindows : IWebWindows
 
         ShowWindow(window, SwHide);
         SetParent(window, 0);
-        SetWindowLongPtrW(window, GwlStyle, (nint)(_ownStyle & ~0x10000000L));
+        SetWindowLongPtrW(window, GwlStyle, (nint)(_ownStyle & ~WsVisible));
         SetWindowPos(window, 0, 80, 80, 1280, 800, SwpNoZOrder | SwpFrameChanged);
         ShowWindow(window, SwShow);
     }
@@ -214,17 +327,7 @@ internal sealed class Win32WebWindows : IWebWindows
             return;
         }
 
-        // How far the page is inset in the window of the browser: title bar above, borders around.
-        int left = 0, top = 0, right = 0, bottom = 0;
-        var page = PageOf(window);
-        if (page != 0 && GetWindowRect(page, out var inner) && inner.Right - inner.Left >= SmallestSize && inner.Bottom - inner.Top >= SmallestSize)
-        {
-            left = Math.Clamp(inner.Left - outer.Left, 0, 64);
-            top = Math.Clamp(inner.Top - outer.Top, 0, 160);
-            right = Math.Clamp(outer.Right - inner.Right, 0, 64);
-            bottom = Math.Clamp(outer.Bottom - inner.Bottom, 0, 64);
-        }
-
+        var (left, top, right, bottom) = Insets(window, outer);
         var origin = default(NativePoint);
         ClientToScreen(holder, ref origin);
         int x = -left, y = -top, width = area.Right + left + right, height = area.Bottom + top + bottom;
@@ -234,6 +337,22 @@ internal sealed class Win32WebWindows : IWebWindows
         }
 
         SetWindowPos(window, 0, x, y, width, height, SwpNoZOrder | SwpNoActivate | SwpAsync | extra);
+    }
+
+    // How far the page is inset in the window of the browser: title bar above, borders around.
+    private static (int Left, int Top, int Right, int Bottom) Insets(nint window, Rect outer)
+    {
+        var page = PageOf(window);
+        if (page == 0 || !GetWindowRect(page, out var inner) || inner.Right - inner.Left < SmallestSize || inner.Bottom - inner.Top < SmallestSize)
+        {
+            return default;
+        }
+
+        return (
+            Math.Clamp(inner.Left - outer.Left, 0, 64),
+            Math.Clamp(inner.Top - outer.Top, 0, 160),
+            Math.Clamp(outer.Right - inner.Right, 0, 64),
+            Math.Clamp(outer.Bottom - inner.Bottom, 0, 64));
     }
 
     private static nint PageOf(nint window)
@@ -278,6 +397,15 @@ internal sealed class Win32WebWindows : IWebWindows
         public int Y;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public Rect Monitor;
+        public Rect Work;
+        public uint Flags;
+    }
+
     private delegate bool EnumProc(nint window, nint data);
 
     [DllImport(User32, CharSet = CharSet.Unicode)]
@@ -293,6 +421,26 @@ internal sealed class Win32WebWindows : IWebWindows
 
     [DllImport(User32, CharSet = CharSet.Unicode)]
     private static extern int GetClassNameW(nint window, char[] name, int max);
+
+    [DllImport(User32, CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(nint window, char[] text, int max);
+
+    [DllImport(User32)]
+    private static extern nint MonitorFromWindow(nint window, uint flags);
+
+    [DllImport(User32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+
+    [DllImport(User32)]
+    private static extern int SetWindowRgn(nint window, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport(User32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint window);
 
     [DllImport(User32)]
     private static extern uint GetWindowThreadProcessId(nint window, out uint processId);

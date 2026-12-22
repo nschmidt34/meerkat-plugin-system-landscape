@@ -50,7 +50,8 @@ public interface IWebWindows
 
     /// <summary>
     /// What the page in this window has asked for since the last call: true to fill the screen, false to stop
-    /// filling it, null if it has asked for nothing. Always null where the desktop does not tell.
+    /// filling it, null if it has asked for nothing. On X11 the browser asks the window manager, which is overheard; on
+    /// Windows the page says so in the title of its window.
     /// </summary>
     bool? TakeFullScreenRequest(nint window);
 

@@ -422,7 +422,8 @@ class RealBrowser(unittest.TestCase):
         self.web = self.make()
 
     def make(self, *switches):
-        web = ConfWeb({"canvas_browser": BROWSER}, 8790, guard=self.net.guard, switches=[self.secure, *switches])
+        # "web": True, weil es unter Windows von selbst aus ist: geprueft wird der Filter, wie ihn ein Gastgeber bekommt, der es einschaltet
+        web = ConfWeb({"canvas_browser": BROWSER, "conference": {"web": True}}, 8790, guard=self.net.guard, switches=[self.secure, *switches])
         self.addCleanup(web.close, True)
         return web
 
