@@ -106,7 +106,7 @@ class Browser:
         self.ua = ""
         args = ["--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
                 "--disable-gpu", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update",
-                "--disable-features=" + ",".join(("Translate", "MediaRouter", "OptimizationHints", *features)), "--password-store=basic", "--mute-audio", "--hide-crash-restore-bubble",
+                "--disable-features=" + ",".join(("Translate", "MediaRouter", "OptimizationHints", "msImplicitSignin", *features)), "--password-store=basic", "--mute-audio", "--hide-crash-restore-bubble",
                 "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", f"--window-size={W},{H}", *extra]
         self.pid = None
         self.proc = None
