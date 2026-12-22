@@ -14,6 +14,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 
 from . import __version__
 from . import bridge
+from . import pad
 from . import canvas
 from . import stream
 from .paths import bridge_key
@@ -207,6 +208,8 @@ def make_handler(app):
                     return app.conf.handle(self, path, SECURITY_HEADERS)
                 if app.bridge is not None and path.startswith("/api/bridge/"):
                     return bridge.handle(self, app.bridge, path, SECURITY_HEADERS)
+                if path == "/api/pad" and app.bridge is not None:      # Einmessung des Gamepads (lk/pad.py)
+                    return pad.handle(self, app.bridge.own_port, SECURITY_HEADERS)
                 if path == "/api/canvas/stream":
                     return stream.handle(self, app, SECURITY_HEADERS)
                 if app.canvases is None or not path.startswith("/api/canvas/"):

@@ -18,6 +18,7 @@ import * as conf from './conf.js';
 import { createBatcher, createCuller } from './c3batch.js';
 import { createWusel } from './c3wusel.js';
 import { createStation, createSpace } from './c3st.js';
+import { createPad } from './c3pad.js';
 let holo = null, st = null, space = null, kino = null, konf = null;    // st: nur im Setting "Raumstation" gesetzt; alles Stationsspezifische steht in c3st*.js, c3kino.js und c3konf.js
 const SC = 1 / 6;                                   // 2D-Punkte -> Welteinheiten
 const LS = 'lk.3d';
@@ -361,6 +362,7 @@ function placeCamera(dt) {
   } else { camera.position.set(free.x, free.y, free.z); camera.rotation.set(free.pitch, free.yaw, 0, 'YXZ'); }
 }
 function stepCamera(dt, mdt = dt) {                        // mdt: echte Zeit fuers Bewegen, damit das Tempo nicht von der Bildrate abhaengt
+  stepPad(dt ? mdt_(mdt) : 0);                                // zuerst: auch auf den Sesseln und vor grossen Leinwaenden gefragt
   if (holo && holo.focusing()) { placeCamera(dt); return; }              // eine Leinwand ist gross: die Kamera gehoert ihr
   if (kino && kino.seated()) { lastInput = performance.now(); placeCamera(dt); kino.camera(dt); return; }      // Kinoplatz: die Kamera steht fest
   if (konf && konf.seated()) { lastInput = performance.now(); placeCamera(dt); konf.camera(dt); return; }      // Konferenzplatz ebenso
@@ -390,6 +392,52 @@ function stepCamera(dt, mdt = dt) {                        // mdt: echte Zeit fu
   placeCamera(dt);
   if (kino) kino.camera(dt);                                  // Rueckflug vom Kinoplatz
   if (konf) konf.camera(dt);
+}
+/* Gamepad (c3pad.js): linker Stick bewegt, rechter lenkt den Blick wie die Maus, Schultertasten hoch/runter, Trigger vor/zurueck */
+let pad = null;
+const mdt_ = dt => Math.min(dt, .1);
+function stepPad(dt) {
+  pad ||= createPad({
+    ws: workspace,
+    active: () => active,
+    buttons: () => {                                        // sonst: die Inhaltsseite
+      const o = padOverlay(); return o ? o.el ? [...o.el.querySelectorAll('button, input')].filter(b => !b.disabled && b.getClientRects().length) : [] : null;
+    },
+    shooter: { armed: () => !!konf && konf.pad.armed(), trigger: () => konf.pad.trigger(), release: () => konf && konf.pad.release(), swap: () => konf.pad.swap() },
+    overlay: padOverlay,
+    select: () => { const p = pickAt(0, 0, true); if (p) { doSelect(p); if (p.type === 'node') setTimeout(focusSelection, 0); } },
+    back: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); select(null); },
+    toggleCam: () => setCam(cfg.cam === 'rts' ? 'free' : 'rts'), overview: () => overview(),
+    map: () => $q('#c3map').classList.toggle('hidden'), labels: () => { cfg.labels = !cfg.labels; saveCfg(); syncHud(); },
+  });
+  if (!active) return pad.off();
+  const s = pad.poll(); if (!s) return;
+  if (s.moving) { lastInput = performance.now(); kick(); }
+  if (s.overlay || workspace.isOpen() || (holo && holo.focusing())) return;
+  if (!dt || !(s.mx || s.my || s.lx || s.ly || s.lt > .05 || s.rt > .05 || s.lb || s.rb)) return;
+  const inv = cfg.invertY ? -1 : 1, up = (s.rb ? 1 : 0) - (s.lb ? 1 : 0);
+  if (cfg.cam === 'rts' && (s.lx || s.ly)) setCam('free');          // rechter Stick ist die Maus: er lenkt den Blick, auch aus der Stadtansicht
+  if (cfg.cam === 'rts') {
+    const sp = Math.max(130, goal.dist * 1.6) * cfg.speed, c = Math.cos(goal.yaw), n = Math.sin(goal.yaw);
+    goal.tx += (s.mx * c + s.my * n) * sp * dt; goal.tz += (-s.mx * n + s.my * c) * sp * dt;
+    goal.dist = clamp(goal.dist * Math.exp((s.lt - s.rt - up) * dt * 1.5), 14, st ? 2600 : 520);
+    const [x0, z0, x1, z1] = city ? city.bounds : [0, 0, 400, 240]; goal.tx = clamp(goal.tx, x0 - 40, x1 + 40); goal.tz = clamp(goal.tz, z0 - 40, z1 + 40); flight = null;
+  } else {
+    free.yaw -= s.lx * dt * 2.4 * cfg.sens; free.pitch = clamp(free.pitch - s.ly * inv * dt * 1.8 * cfg.sens, -1.55, 1.55);
+    const sp = 75 * cfg.speed * free.speedMul * dt, cp = Math.cos(free.pitch), r = s.mx, f = -s.my + 3 * (s.rt * s.rt - s.lt * s.lt);     // RT vor, LT zurueck: leicht gezogen sanft, voll schnell
+    free.x += (-Math.sin(free.yaw) * cp * f + Math.cos(free.yaw) * r) * sp; free.z += (-Math.cos(free.yaw) * cp * f - Math.sin(free.yaw) * r) * sp;
+    free.y += (Math.sin(free.pitch) * f + up) * sp;
+    free.y = st ? clamp(free.y, -420, 1900) : clamp(free.y, 1.2, 420);
+    const [x0, z0, x1, z1] = city ? city.bounds : [0, 0, 400, 240], mg = st ? 500 : 200; free.x = clamp(free.x, x0 - mg, x1 + mg); free.z = clamp(free.z, z0 - mg, z1 + (st ? 1700 : 200)); flight = null;
+  }
+}
+/* Konferenzfenster, Bedienfeld, Kinoauswahl und die Sessel (Konferenz, Kino): dort gilt der Zeiger statt der Kamera */
+function padOverlay() {
+  const el = document.querySelector('#consent, #konf-menu:not([hidden]), #konf-panel:not([hidden]), #c3kino-pick:not([hidden])');
+  const sitting = !!(konf && konf.seated()), cinema = !!(kino && kino.seated());
+  if (!el && !sitting && !cinema) return null;
+  const escape = () => (el && el.contains(document.activeElement) ? document.activeElement : el || window).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  return { el, back: () => { if (!el && sitting) conf.stand(); else escape(); } };
 }
 function setCam(mode) {
   if (mode === cfg.cam) return;
@@ -437,6 +485,7 @@ function bindInput() {
     mouse.dragging = { sx: e.clientX, sy: e.clientY, btn: e.button, sel: pickAt(e.clientX, e.clientY) }; cv.setPointerCapture(e.pointerId);
   });
   cv.addEventListener('pointermove', e => {
+    if (pad && (e.movementX || e.movementY)) pad.mouseTookOver();
     mouse.inside = true; if (mouse.dragging && e.buttons === 0) mouse.dragging = null;      // verpasstes Loslassen darf die Drehung nicht blockieren
     if (locked) { const dx = clamp(e.movementX, -250, 250), dy = clamp(e.movementY, -250, 250), s = .0022 * cfg.sens * (cfg.invertY ? -1 : 1); free.yaw -= dx * .0022 * cfg.sens; free.pitch = clamp(free.pitch - dy * s, -1.55, 1.55); flight = null; return; }
     const dr = mouse.dragging, dx = e.clientX - mouse.x, dy = e.clientY - mouse.y; mouse.x = e.clientX; mouse.y = e.clientY;
@@ -1014,9 +1063,9 @@ function frame(ts, xr) {
   if (!xr) kino.update(ts);
   holo.update(ts);
   if (holo.over() || kino.seated() || konf.seated()) setHover(null);
-  else if (cfg.cam === 'free' && locked) { if (!mouse.hoverAt || ts - mouse.hoverAt > 90) { mouse.hoverAt = ts; setHover(pickAt(0, 0, true)); } }
+  else if ((cfg.cam === 'free' && locked) || (pad && pad.active())) { if (!mouse.hoverAt || ts - mouse.hoverAt > 90) { mouse.hoverAt = ts; setHover(pickAt(0, 0, true)); } }
   else if (mouse.inside && !mouse.dragging && (!mouse.hoverAt || ts - mouse.hoverAt > 70)) { mouse.hoverAt = ts; setHover(pickAt(mouse.x, mouse.y)); }
-  if (hover) { const tip = $q('#c3tip'); if (locked) { tip.style.left = innerWidth / 2 + 28 + 'px'; tip.style.top = innerHeight / 2 + 18 + 'px'; } else { tip.style.left = Math.min(innerWidth - 400, mouse.x + 22) + 'px'; tip.style.top = Math.min(innerHeight - 200, mouse.y + 18) + 'px'; } }
+  if (hover) { const tip = $q('#c3tip'); if (locked || (pad && pad.active())) { tip.style.left = innerWidth / 2 + 28 + 'px'; tip.style.top = innerHeight / 2 + 18 + 'px'; } else { tip.style.left = Math.min(innerWidth - 400, mouse.x + 22) + 'px'; tip.style.top = Math.min(innerHeight - 200, mouse.y + 18) + 'px'; } }
   if (!drawn) return;
   const t1 = PF ? performance.now() : 0; fx.update(adt, clock, cfg.cam === 'free'); PF && T('d_fxupd', t1); const t2 = PF ? performance.now() : 0; if (!holo.calm()) fx.render(dt); PF && T('e_render', t2); if (kino.seated() || konf.seated()) return; const t3 = PF ? performance.now() : 0; updateLabels(); PF && T('f_labels', t3);
   const t4 = PF ? performance.now() : 0; if (still || !frame.m || ts - frame.m > 120) { frame.m = ts; drawMap(); } PF && T('g_map', t4); if (PF) PF.n = (PF.n || 0) + 1;

@@ -66,14 +66,15 @@ export function createShooter(api) {
     hud.hidden = !armed();
     layer.hidden = !looking();
     hud.classList.toggle('frei', document.pointerLockElement !== cv);
-    if (!aiming()) release();
+    if (!may()) release();
   }
 
   /* ---------------------------------------------------------------- Schiessen */
+  const may = () => aiming() || (held === 2 && armed() && !typing());      // 2: Gamepad, braucht keine gefangene Maus
   function release() { held = 0; clearInterval(timer); timer = 0; }
-  function trigger() {
-    release(); held = 1; fire();
-    timer = setInterval(() => { if (held && aiming()) fire(); else release(); }, WEAPONS[gun].every / 2);
+  function trigger(src = 1) {
+    release(); held = src; fire();
+    timer = setInterval(() => { if (held && may()) fire(); else release(); }, WEAPONS[gun].every / 2);
   }
   function fire() {
     const now = performance.now();
@@ -280,5 +281,6 @@ export function createShooter(api) {
   window.addEventListener('blur', release);
   document.addEventListener('pointerlockchange', () => { release(); if (on) place(); });
 
-  return { update, busy: () => parts.length > 0 || hurt.size > 0 };
+  const pad = { armed: () => armed() && !typing(), trigger: () => trigger(2), release, swap: () => swap(gun === 'mg' ? 'rail' : 'mg') };
+  return { update, pad, busy: () => parts.length > 0 || hurt.size > 0 };
 }
