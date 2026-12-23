@@ -6,7 +6,7 @@ const MAX = 4;
 const KEYS = { Enter: '\r', Backspace: '\x7f', Tab: '\t', Escape: '\x1b', ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', ArrowRight: '\x1b[C', ArrowLeft: '\x1b[D', Home: '\x1b[H', End: '\x1b[F', Delete: '\x1b[3~', PageUp: '\x1b[5~', PageDown: '\x1b[6~', Insert: '\x1b[2~' };
 const HEAD = { 'Content-Type': 'application/json', 'X-LK-Page': '1' };
 const wins = [];
-let info = null, top = 1;
+let info = null, top = 80;       // ueber Kopfleiste (50) und Inhaltsseite (45)
 
 async function session() {
   try {
