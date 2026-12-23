@@ -1,13 +1,9 @@
-The flat map of the Laborkarte can now do what the 3D view does when you click on something.
+Two fixes for 2.6.0.
 
-New in the Laborkarte (1.30.0):
-- **Component pages:** a click on a component opens its page in the flat map too.
-- **Shell:** "Shell öffnen" opens a movable terminal window over the flat map.
-- **Mouse:** the wheel zooms freely, also in a narrow window, and dragging with the right button moves the map.
-
-New in the plugin, with the buttons of the map switched on:
-- A link clicked in the tab opens in your own browser.
-- "Server-Reiter öffnen" shows the Server widget for a machine it watches.
+Fixed in the Laborkarte (1.30.1):
+- A link clicked in the Meerkat tab opened twice.
+- The shell window of the flat map opened behind the page at the side; in a window up to 1080 px wide it could not be seen at all.
+- A test of the CPU measurement failed now and then on Windows (the plugin itself was not affected).
 
 **A Laborkarte you have already set up is not updated by the plugin.** Run `laborkarte/deploy/install.sh` (Windows: `install.ps1`) from the folder of the plugin again. Your own files in `.config/laborkarte` (Windows: `%APPDATA%\\laborkarte`) are kept.
 
@@ -15,5 +11,3 @@ Needs:
 - Meerkat 2.12.0 or later on Linux (X11 or XWayland, Chrome or Chromium, not the snap) or Windows (Edge or Chrome).
 - Python 3.9 or newer for the Laborkarte.
 
-Good to know:
-- Tried on Linux, in a browser and by the author inside the Meerkat tab. The new functions were not tried on Windows or macOS beyond the automated tests.

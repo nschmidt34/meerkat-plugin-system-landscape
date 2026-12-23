@@ -156,7 +156,6 @@
       else simple(node, 'terminal', {}, 'Shell öffnen');
     }
     else if (what === 'server') simple(node, 'server', {}, 'Server-Reiter öffnen');
-    else if (what === 'server') simple(node, 'server', {}, 'Server-Reiter öffnen');
     else if (what === 'stop') simple(node, 'stream-stop', {}, 'Stream beenden');
     else if (what === 'menu') {
       const i = +b.dataset.i, title = b.dataset.title;
@@ -164,16 +163,6 @@
       else simple(node, 'menu', { i }, title);
     }
   });
-  /* Im Reiter von Meerkat (Adresse mit #meerkat) wuerde ein Link nur im eigenen, leeren Browserprofil der Karte aufgehen:
-     das Plugin oeffnet ihn stattdessen im gewohnten Browser. */
-  if (location.hash === '#meerkat') sessionStorage.setItem('lk.host', 'meerkat');
-  document.addEventListener('click', e => {
-    if (sessionStorage.getItem('lk.host') !== 'meerkat' || !st || !flat()) return;
-    const a = e.target.closest && e.target.closest('a[href]');
-    if (!a || !/^https?:$/.test(a.protocol) || a.origin === location.origin) return;
-    e.preventDefault(); e.stopPropagation();
-    L.call('open', { url: a.href }).then(r => { if (!r.ok) window.open(a.href, '_blank', 'noopener,noreferrer'); }, () => window.open(a.href, '_blank', 'noopener,noreferrer'));
-  }, true);
   /* Im Reiter von Meerkat (Adresse mit #meerkat) wuerde ein Link nur im eigenen, leeren Browserprofil der Karte aufgehen:
      das Plugin oeffnet ihn stattdessen im gewohnten Browser. */
   if (location.hash === '#meerkat') sessionStorage.setItem('lk.host', 'meerkat');

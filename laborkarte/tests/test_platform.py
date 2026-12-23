@@ -7,6 +7,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 import tempfile
 import unittest
 from unittest import mock
@@ -190,7 +191,9 @@ class WindowsMeasurementTests(unittest.TestCase):
         comps = [{"id": "nb.py", "check": {"type": "process", "name": "python"}}, {"id": "nb.no", "check": {"type": "process", "name": "kein-solches-programm"}}]
         m = HostMonitor("nb", {"probe": {"type": "local"}, "components": comps}, mock.Mock(), {})
         m.parse(card.collect())
-        metrics, checks = m.parse(card.collect(comps))[0], m.parse(card.collect(comps))[1]
+        # GetSystemTimes zaehlt nur etwa alle 16 ms weiter: ohne Abstand gaebe es keinen CPU-Wert (im Betrieb liegen Sekunden dazwischen).
+        time.sleep(0.5)
+        metrics, checks = m.parse(card.collect(comps))[:2]
         self.assertGreater(metrics["ram_total"], 0)
         self.assertTrue(0 <= metrics["cpu"] <= 100)
         self.assertGreater(metrics["uptime"], 0)
