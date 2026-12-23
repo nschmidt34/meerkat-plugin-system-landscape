@@ -4,6 +4,7 @@ import math
 import os
 
 from .bridge import page_refusal
+from .canvas import discard_body
 from .paths import config_dir
 
 NAMES = {"mx", "my", "lx", "ly", "lt", "rt", "lb", "rb", "a", "b", "x", "y", "up", "down", "left", "right", "start", "back"}
@@ -63,7 +64,7 @@ def handle(h, own_port, headers_out, file=None):
         h.wfile.write(data)
 
     if page_refusal(h.client_address, h.connection.getsockname(), h.headers, own_port):
-        h.close_connection = True
+        discard_body(h)
         return send(403, {"error": "nur von der Karte auf diesem Rechner"})
     try:
         n = int(h.headers.get("Content-Length") or 0)

@@ -22,7 +22,7 @@ STUBS = {
                   "export function showTrail(h, input) { on = true; window.flown.push(input.text); }\n"
                   "export function hideTrail() { on = false; }\n",
     "confboard.js": "export const createBoard = () => ({ pointer: () => null });\n",
-    "confhud.js": "export const createHud = () => ({ isOpen: () => false });\n",
+    "confhud.js": "export const createHud = () => ({ isOpen: () => false, close() {}, render() {} });\n",
 }
 
 PAGE = """<!doctype html><meta charset="utf-8"><meta name="lk-guest"><body class="v3d"><script type="module">
@@ -44,7 +44,7 @@ const conf = await import('./conf.js');
 let open = false;
 const ws = { isOpen: () => open, enter: () => { open = true; }, leave: () => { open = false; }, state: () => null, guestSync() {},
   guestDesk: () => ({}), fetchScreen: async () => {} };
-conf.attach({ ws, trace: {}, cam() {}, label: id => id, holoTyping: () => false });
+conf.attach({ ws, trace: {}, cam() {}, pose: () => [0, 0, 0, 0, 0], label: id => id, holoTyping: () => false });
 </script>"""
 
 

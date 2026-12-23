@@ -242,6 +242,19 @@ class HttpTest(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.load(e)
 
+    def test_a_refusal_waits_for_the_body(self):
+        """Sonst schliesst der Dienst mit Ungelesenem, und unter Windows kommt statt der Meldung ein Verbindungsabbruch an."""
+        port = int(self.base.rsplit(":", 1)[1])
+        for path, want in (("bridge/state", b" 403 "), ("nirgends", b" 404 ")):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+                s.sendall(f"POST /api/{path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 2\r\n\r\n".encode())
+                s.settimeout(.3)
+                with self.assertRaises(socket.timeout, msg=path):          # noch keine Antwort: der Rumpf fehlt
+                    s.recv(1)
+                s.settimeout(5)
+                s.sendall(b"{}")
+                self.assertIn(want, s.recv(200))
+
     def test_rules(self):
         page = {"Origin": self.base, "X-LK-Page": "1"}
         plugin = {"X-LK-Bridge": self.b.key}

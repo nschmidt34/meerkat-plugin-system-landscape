@@ -599,6 +599,18 @@ def cdp_input(e):
 
 
 # ---------------------------------------------------------------------------------------------- HTTP
+def discard_body(h, limit=65536):
+    """Abgelehnt, ohne den Rumpf zu brauchen: erst wegwerfen. Wird mit Ungelesenem geschlossen, reisst die Verbindung
+    ab (unter Windows: WinError 10053), bevor die Meldung angekommen ist."""
+    h.close_connection = True
+    n = h.headers.get("Content-Length") or ""
+    if n.isascii() and n.isdigit() and len(n) <= 9 and int(n) <= limit and h.headers.get("Transfer-Encoding") is None:
+        try:
+            h.rfile.read(int(n))
+        except OSError:
+            pass
+
+
 def refuse_reason(client_ip, headers, own_port):
     """None, wenn die Anfrage von der Karte selbst auf diesem Rechner kommen kann; sonst der Grund."""
     try:
@@ -680,13 +692,13 @@ def handle(h, canvases, path, headers_out):
         h.wfile.write(body)
 
     if refuse_reason(h.client_address[0], h.headers, canvases.own_port) or other_user(h):
-        h.close_connection = True                  # der Rumpf wird nicht gelesen
+        discard_body(h)
         return send(403, {"error": "nur von der Karte auf diesem Rechner"})
     op = path[len("/api/canvas/"):]
     if op != "session":
         given = (h.headers.get("X-LK-Canvas") or "").encode("latin-1", "replace")
         if not secrets.compare_digest(given, canvases.token.encode()):
-            h.close_connection = True
+            discard_body(h)
             return send(401, {"error": "Sitzung abgelaufen"})
     try:
         n = int(h.headers.get("Content-Length") or 0)
