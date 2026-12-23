@@ -218,10 +218,10 @@ def handle(h, app, headers_out):
 
     canvases = app.canvases
     if canvases is None or canvas.refuse_reason(h.client_address[0], h.headers, canvases.own_port) or _other_user(h):
-        h.close_connection = True
+        canvas.discard_body(h)
         return send(403)
     if not secrets.compare_digest((h.headers.get("X-LK-Canvas") or "").encode("latin-1", "replace"), canvases.token.encode()):
-        h.close_connection = True
+        canvas.discard_body(h)
         return send(401)
     n = h.headers.get("Content-Length") or "0"
     if not n.isdigit() or int(n) > 1024:

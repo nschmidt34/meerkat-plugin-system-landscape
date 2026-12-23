@@ -269,7 +269,7 @@ def handle(h, bridge, path, headers_out):
         h.wfile.write(data)
 
     def refuse(code, message):
-        h.close_connection = True                  # der Rumpf wird nicht gelesen
+        canvas.discard_body(h)
         return send(code, {"error": message})
 
     op = path[len("/api/bridge/"):]

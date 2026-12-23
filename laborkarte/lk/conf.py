@@ -88,6 +88,12 @@ def lan_address(bind):
     return bind if bind not in ("0.0.0.0", "", "::") else own_address()
 
 
+def workspace_note(ws):
+    """Arbeitsplatz und Verfolgung des Gastgebers in Worten, fuers Protokoll: nie, was getippt wurde."""
+    trace = ws and ws.get("trace")
+    return ("im Arbeitsplatz" if ws and ws.get("open") else "nicht im Arbeitsplatz") + (f", Verfolgung {trace['n']} ({trace['kind']})" if trace else ", keine Verfolgung")
+
+
 def clean_workspace(v):
     """Was der Gastgeber in "poll" ueber Arbeitsplatz und Verfolgung sagt, nur mit den bekannten Feldern."""
     if v is None:
@@ -328,7 +334,11 @@ class Session:
             raise bad()
         self.room.require_member_or_paused(person)
         ws = clean_workspace(d.get("ws")) if person.host else None
+        before = workspace_note(self.room.host_ws)
         self.room.present_yourself(person, d.get("pos"), d.get("pointer"), d.get("at"), ws, d.get("page"), d.get("front"))
+        after = workspace_note(self.room.host_ws)
+        if person.host and after != before:          # nur Wechsel, ohne Eingaben: fuers Nachsehen, wenn Gaeste eine Verfolgung nicht sehen
+            print(f"laborkarte: Konferenz: Gastgeber {after} (Seite {str(d.get('page') or '?')[:10]!r})", flush=True)
         self.room.wait(person, rev, max(0.0, min(2.0, float(wait))) if wait == wait else 0)
         if not person.host:
             self._take_turn(person)                         # je Gast nur eine Antwort gleichzeitig: ein voller Stand ist gross

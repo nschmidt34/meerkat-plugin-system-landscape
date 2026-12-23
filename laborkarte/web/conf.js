@@ -231,6 +231,7 @@ function follow() {
     if (prefs.follow && st.seat == null) flyAlong(t); else offer(t);
   }
   if (!t) {
+    traceSeen = null;                     // kommt dieselbe Verfolgung wieder (Pause, zweite Seite des Gastgebers), fliegt der Gast wieder mit
     dropOffer();
     if (flying) {
       const back = flying.back || (h && h.open), shown = running();

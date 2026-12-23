@@ -333,6 +333,7 @@ class _Handler(socketserver.BaseRequestHandler):
 
 
 class _Server(socketserver.ThreadingTCPServer):
+    request_queue_size = 128            # eine Seite oeffnet viele Verbindungen zugleich; mit 5 gehen unter Windows Anfragen verloren
     daemon_threads = True
     block_on_close = False
 

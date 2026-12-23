@@ -213,7 +213,7 @@ def make_handler(app):
                 if path == "/api/canvas/stream":
                     return stream.handle(self, app, SECURITY_HEADERS)
                 if app.canvases is None or not path.startswith("/api/canvas/"):
-                    self.close_connection = True
+                    canvas.discard_body(self)
                     return self._send(404, "nicht gefunden", "text/plain; charset=utf-8", {"Connection": "close"})
                 return canvas.handle(self, app.canvases, path, SECURITY_HEADERS)
             except (BrokenPipeError, ConnectionResetError):

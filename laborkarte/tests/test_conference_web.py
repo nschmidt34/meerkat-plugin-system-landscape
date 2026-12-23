@@ -153,8 +153,12 @@ class Site(BaseHTTPRequestHandler):
         self.reply(200, b"ok")
 
 
+class SiteServer(ThreadingHTTPServer):
+    request_queue_size = 128            # die Angriffsseite oeffnet viele Verbindungen zugleich; mit 5 gingen Meldungen verloren
+
+
 def serve_site():
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    srv = SiteServer(("127.0.0.1", 0), Site)
     srv.daemon_threads = True
     srv.handle_error = lambda *a: None
     threading.Thread(target=srv.serve_forever, args=(.05,), daemon=True).start()
