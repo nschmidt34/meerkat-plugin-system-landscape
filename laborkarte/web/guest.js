@@ -24,7 +24,7 @@
   function state(s) {
     if (s === 'admitted') return enter();
     if (s === 'waiting') { waited = true; show('wait'); timer = setTimeout(poll, 1500); return; }
-    if (s === 'denied') return message('Kein Zutritt', 'Der Gastgeber hat dich nicht zugelassen oder wieder aus der Sitzung genommen. Mit einem neuen Einladungslink von ihm kannst du es noch einmal versuchen.', 'Noch einmal anklopfen', form);
+    if (s === 'denied') return message('Kein Zutritt', 'Der Gastgeber hat dich nicht zugelassen oder wieder ausgeloggt. Mit einem neuen Einladungslink von ihm kannst du es noch einmal versuchen.', 'Noch einmal anklopfen', form);
     /* "beendet" beim ersten Oeffnen heisst meist nur: ein altes Cookie, aber ein neuer Link - dann einfach anklopfen lassen */
     if (s === 'ended' && (waited || !code)) return message('Die Sitzung ist beendet', 'Frag den Gastgeber nach einem neuen Einladungslink.');
     form();

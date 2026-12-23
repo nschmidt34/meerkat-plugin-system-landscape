@@ -1,9 +1,8 @@
-Two fixes for 2.6.0.
+Fixes for the conference mode.
 
-Fixed in the Laborkarte (1.30.1):
-- A link clicked in the Meerkat tab opened twice.
-- The shell window of the flat map opened behind the page at the side; in a window up to 1080 px wide it could not be seen at all.
-- A test of the CPU measurement failed now and then on Windows (the plugin itself was not affected).
+Fixed in the Laborkarte (1.30.2):
+- With the card open twice on the host (Meerkat tab and browser), the host's figure blinked for guests and the state of the 3D workspace jumped. Only one of the pages reports now.
+- A guest who is removed now reads that they were logged out ("ausgeloggt").
 
 **A Laborkarte you have already set up is not updated by the plugin.** Run `laborkarte/deploy/install.sh` (Windows: `install.ps1`) from the folder of the plugin again. Your own files in `.config/laborkarte` (Windows: `%APPDATA%\\laborkarte`) are kept.
 

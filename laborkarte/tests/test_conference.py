@@ -889,5 +889,24 @@ class Relay(unittest.TestCase):
         self.assertIn("port forwarding failed", r.status()["error"])
 
 
+class HostPagesTest(unittest.TestCase):
+    """Die Karte zweimal offen beim Gastgeber: die Position darf nicht hin- und herspringen."""
+
+    def test_one_page_speaks(self):
+        now = [100.0]
+        r = room.Room("Gastgeber", clock=lambda: now[0])
+        say = lambda pos, page, front=False: r.present_yourself(r.host, pos, None, "map", None, page, front)
+        say([1, 2, 3, 0, 0], "a")
+        say(None, "b")
+        self.assertEqual(r.host.pos, [1, 2, 3, 0, 0])
+        say(None, "b", True)                     # die Seite mit dem Fokus uebernimmt
+        self.assertIsNone(r.host.pos)
+        say([1, 2, 3, 0, 0], "a")
+        self.assertIsNone(r.host.pos)
+        now[0] += 6                              # "b" schweigt: "a" spricht wieder
+        say([4, 5, 6, 0, 0], "a")
+        self.assertEqual(r.host.pos, [4, 5, 6, 0, 0])
+
+
 if __name__ == "__main__":
     unittest.main()

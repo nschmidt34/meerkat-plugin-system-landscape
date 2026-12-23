@@ -12,6 +12,7 @@ import time
 import unicodedata
 from collections import deque
 
+HOST_PAGE_GONE = 5.0          # so lange darf die sprechende Seite des Gastgebers schweigen, bis eine andere uebernimmt
 MAX_GUESTS = 16             # wartend und zugelassen zusammen
 MAX_KNOWN = 200             # auch abgelehnte: aeltere werden vergessen
 SEATS = 10
@@ -309,6 +310,7 @@ class Room:
         self.ids = 0
         self.item_ids = 0
         self.tokens = {}                       # Pruefsumme des Cookies -> Person-Kennung
+        self.host_page, self.host_heard = None, 0.0
         self.host = Person(self._pid(), host_name, COLORS[0], host=True, state="admitted")
         self.people = {self.host.id: self.host}
 
@@ -355,7 +357,7 @@ class Room:
             if self.closed:
                 raise RoomError("Sitzung beendet", 410)
             if source in self.banned_sources or cookie and len(cookie) <= 200 and digest(cookie) in self.banned_tokens:
-                raise RoomError("Der Gastgeber hat dich (oder jemanden von deinem Anschluss) aus dieser Sitzung entfernt. "
+                raise RoomError("Der Gastgeber hat dich (oder jemanden von deinem Anschluss) aus dieser Sitzung ausgeloggt. "
                                 "Ein neuer Einladungslink von ihm hebt das auf.", 403)
             self.tidy()
             here = self._guests("waiting", "admitted")
@@ -718,7 +720,7 @@ class Room:
             return found
 
     # ------------------------------------------------------------ Abholen
-    def present_yourself(self, p, pos, pointer, at, ws):
+    def present_yourself(self, p, pos, pointer, at, ws, page=None, front=False):
         """Was ein Teilnehmer beim Abholen ueber sich sagt. ws (Arbeitsplatz des Gastgebers) ist schon geprueft und gilt nur von ihm."""
         def vector(v, n):
             if v is None:
@@ -731,6 +733,13 @@ class Room:
         at = at if at in ("room", "map", "workspace") else None
         with self.cond:
             self.touch(p)
+            # Die Karte kann beim Gastgeber mehrfach offen sein (Reiter in Meerkat und Browser): es spricht nur eine Seite, sonst
+            # blinkt die Figur und der Arbeitsplatz-Stand springt. Die Seite mit dem Fokus uebernimmt, eine verstummte gibt frei.
+            if p.host and isinstance(page, str):
+                now = self.clock()
+                if page != self.host_page and front is not True and self.host_page is not None and now - self.host_heard < HOST_PAGE_GONE:
+                    return
+                self.host_page, self.host_heard = page[:40], now
             if (p.pos, p.pointer, p.at) != (pos, pointer, at):
                 p.pos, p.pointer, p.at = pos, pointer, at
                 self.presence += 1
