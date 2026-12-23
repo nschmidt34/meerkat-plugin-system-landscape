@@ -125,16 +125,22 @@ class Flood(Base):
     def test_parallel_requests_of_one_guest(self):
         g = self.member(seat=0)
         with mock.patch.object(guest, "MAX_PARALLEL", 2):
-            socks = []
-            for _ in range(2):
+            def hang():
                 s = self.connect()
                 s.sendall(self.head(g, 100, "/api/room/poll"))     # Rumpf kommt nie
-                socks.append(s)
-            # zaehlt auch fuer GET, schon vor dem Rumpf. Wann der Dienst die zwei haengenden Anfragen gezaehlt hat, ist von
-            # aussen nicht zu sehen; unter Last dauert das laenger als eine feste Pause. Also nachfragen (Frist < BODY_S).
+
+            hang()
+            hang()
+            # zaehlt auch fuer GET, schon vor dem Rumpf. Unter Last kann der Dienst beim Eintreffen der zwei noch den Platz
+            # der vorigen Anfrage ("seat") belegt haben: dann wird eine abgewiesen und nur eine haengt. Und wann er sie
+            # gezaehlt hat, ist von aussen nicht zu sehen. Also nachfragen und nachlegen (Frist < BODY_S).
             end = time.monotonic() + 10
-            while (status := g.get("/api/state")[0]) != 429 and time.monotonic() < end:
-                time.sleep(.1)
+            while True:
+                time.sleep(.2)
+                status = g.get("/api/state")[0]
+                if status == 429 or time.monotonic() > end:
+                    break
+                hang()
             self.assertEqual(status, 429)
 
 
