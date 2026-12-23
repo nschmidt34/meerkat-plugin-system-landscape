@@ -130,8 +130,11 @@ class Flood(Base):
                 s = self.connect()
                 s.sendall(self.head(g, 100, "/api/room/poll"))     # Rumpf kommt nie
                 socks.append(s)
-            time.sleep(.5)
-            status, _ = g.get("/api/state")                        # zaehlt auch fuer GET, schon vor dem Rumpf
+            # zaehlt auch fuer GET, schon vor dem Rumpf. Wann der Dienst die zwei haengenden Anfragen gezaehlt hat, ist von
+            # aussen nicht zu sehen; unter Last dauert das laenger als eine feste Pause. Also nachfragen (Frist < BODY_S).
+            end = time.monotonic() + 10
+            while (status := g.get("/api/state")[0]) != 429 and time.monotonic() < end:
+                time.sleep(.1)
             self.assertEqual(status, 429)
 
 
