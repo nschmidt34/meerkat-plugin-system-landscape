@@ -28,3 +28,20 @@ jobs:
       - name: Test
         shell: bash
         run: dotnet test *.slnx --configuration Release
+
+  # The Laborkarte goes into the zip of a release; its tests run here as well. Some of them drive a real Chrome or Edge.
+  laborkarte:
+    name: Laborkarte tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test
+        shell: bash
+        working-directory: laborkarte
+        run: python -m unittest discover -s tests -v
