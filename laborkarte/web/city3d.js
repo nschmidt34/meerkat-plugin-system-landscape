@@ -1116,12 +1116,7 @@ function wrapGlobals() {
   const _onTick = onTick; onTick = t => { _onTick(t); if (active) { rebuildIfNeeded(); applyState(); syncLanes(); syncFigures(); syncSelection(); } };
   const _emit = emit; emit = (ids, h, o) => { _emit(ids, h, o); if (active) emit3d(ids, h, o); };
   const _onEvent = onEvent; onEvent = e => { _onEvent(e); if (e && e.type !== 'ping') kicks = Math.max(kicks, 3); if (active && st && e && e.type === 'evt') claudeTraffic(e); if (active && e && e.type === 'evt' && (e.kind === 'tool' || e.kind === 'spawn' || e.kind === 'msg') && !(e.targets || []).filter(t => S.N[t]).length) pulse3d(S.home, jcol(S.jobs[e.job] || {}) || '#8ab4ff'); };
-  const _np = nodePanel; nodePanel = id => { const c = S.sel && S.sel.type === 'node' && S.sel.id === id && S.sel.comp && S.comp[S.sel.comp]; return (c ? compCard(c) : '') + _np(id); };
   const _applyMode = applyMode; applyMode = function () { _applyMode.apply(this, arguments); if (active) { rebuildIfNeeded(); } };
-}
-function compCard(c) {
-  const n = S.N[c.node], s = S.nodes[c.node] || { state: 'unknown', comp: {}, compinfo: {} }, f = figuresAt(c.node).comps[c.id] || [];
-  return `<div class="compcard" style="--cc:${n.color}"><h3>Bauteil</h3><div class="comps">${compRows({ components: [Object.assign({}, c, { group: null })] }, s).replace('compact', '')}</div>${c.link ? `<div class="lnks"><a class="lnk" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="${esc(c.link)}">${icon('open', 13)}Web-Zugang öffnen</a></div>` : ''}${f.length ? `<div class="figs" style="margin:8px 0">${f.map(e => figure(e.j, e.via)).join('')}</div>` : ''}<div class="sub" style="margin:6px 0 0">Gehört zu <b>${esc(nlabel(c.node))}</b> – darunter alles zum Gerät.</div></div>`;
 }
 function rebuildIfNeeded() {
   if (!S.topo || !ready) return;

@@ -114,6 +114,7 @@ public sealed class InfrastructureWidget : IOverlayWidget
             new ServerMenu(settingsStore, source),
             bridge.Programs,
             _cinema,
+            overlayCommands,
             environment.TimeProvider);
         _controller.Changed += (_, _) =>
         {

@@ -23,7 +23,7 @@ CALL_S = 60.0        # so lange wartet die Seite auf ein Ergebnis (das Plugin me
 MAX_BODY = 262144
 MAX_MACHINES = 64
 MAX_QUEUE = 32
-OPS = {"choices", "confirm", "run", "terminal", "menu", "screen", "stream-stop"}
+OPS = {"choices", "confirm", "run", "terminal", "menu", "screen", "stream-stop", "open", "server"}
 NO_RESULT = {"screen"}
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 CLIENTS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
@@ -61,7 +61,7 @@ def _machine(m):
     if not isinstance(m, dict) or not isinstance(m.get("id"), str):
         raise BridgeError("Anfrage ungueltig", 400)
     actions, menu = m.get("actions"), m.get("menu")
-    return {"id": m["id"], "name": str(m.get("name") or ""), "address": str(m.get("address") or ""), "terminal": bool(m.get("terminal")),
+    return {"id": m["id"], "name": str(m.get("name") or ""), "address": str(m.get("address") or ""), "terminal": bool(m.get("terminal")), "server": bool(m.get("server")),
             "actions": [a for a in actions if isinstance(a, dict) and isinstance(a.get("key"), str)] if isinstance(actions, list) else [],
             "menu": [e for e in menu if isinstance(e, dict) and isinstance(e.get("i"), int)] if isinstance(menu, list) else []}
 
@@ -145,7 +145,7 @@ class Bridge:
             by_node, screen = self._by_node(), dict(self.screen)
         online = self.online()
         return {"available": True, "token": self.token, "screen": screen, "nodes": {
-            nid: {"machine": m["id"], "online": bool(online.get(nid)), "actions": m["actions"], "terminal": m["terminal"], "menu": m["menu"]}
+            nid: {"machine": m["id"], "online": bool(online.get(nid)), "actions": m["actions"], "terminal": m["terminal"], "server": m["server"], "menu": m["menu"]}
             for nid, m in by_node.items()}}
 
     def _command(self, op, body):
@@ -159,6 +159,12 @@ class Bridge:
             command["watch"] = bool(body.get("watch"))
             return command
         if op == "stream-stop":
+            return command
+        if op == "open":            # nur Webadressen; geoeffnet wird im Browser des Benutzers
+            url = body.get("url")
+            if not isinstance(url, str) or len(url) > 2000 or not url.lower().startswith(("http://", "https://")) or not url.isprintable():
+                raise BridgeError("Anfrage ungueltig", 400)
+            command["url"] = url
             return command
         node = body.get("node")
         machine = self._by_node().get(node) if isinstance(node, str) else None

@@ -36,6 +36,10 @@ internal sealed class FakeOverlay : IOverlayState, IOverlayCommands
     public void OpenSettings() => SettingsOpened++;
 
     public void OpenUrl(Uri url) => Opened.Add(url);
+
+    public List<string> Shown { get; } = [];
+
+    public void ShowWidget(string widgetId) => Shown.Add(widgetId);
 }
 
 /// <summary>Keeps settings as text, as Meerkat does, so that only what survives that comes back.</summary>

@@ -109,14 +109,17 @@
   const btn = (node, what, label, ico, extra = '') => `<button class="lkb-b" data-lkb="${what}" data-node="${esc(node)}" ${extra}><i>${ico}</i>${esc(label)}</button>`;
   /* die Shell als Leinwand in der 3D-Stadt (c3holo.js): nur eingeschaltet und in der 3D-Ansicht */
   const sceneShell = node => { const holo = window.lk3d && window.lk3d.holo; return holo && holo.hasShell(node) ? holo : null; };
+  const flat = () => !document.body.classList.contains('v3d');
+  const ownShell = node => flat() && !!(window.LKSH && window.LKSH.has(node));      // Fenster ueber der flachen Karte (shell2d.js)
   function section(node) {
-    const n = st && st.nodes[node], scene = sceneShell(node);
+    const n = st && st.nodes[node], scene = sceneShell(node) || ownShell(node);
     if (!n) return scene ? `<h3>Steuern</h3><div class="lkb-row">${btn(node, 'term', 'Shell öffnen', '⌨')}</div>` : '';
     const by = k => n.actions.find(a => kind(a.key) === k);
     const shown = ORDER.filter(k => by(k) && !(k === 'wake' && n.online) && !(k === 'stream' && by('stream-window'))).map(by)
       .concat(n.actions.filter(a => !KIND[kind(a.key)]));
     let h = shown.map(a => { const [label, ico] = KIND[kind(a.key)] || [a.title, '•']; return btn(node, 'act', label, ico, `data-key="${esc(a.key)}" data-title="${esc(label)}"`); }).join('');
     if (scene || (n.terminal && n.online)) h += btn(node, 'term', 'Shell öffnen', '⌨');
+    if (flat() && n.server) h += btn(node, 'server', 'Server-Reiter öffnen', '▤');
     h += n.menu.map(m => btn(node, 'menu', m.title, '★', `data-i="${esc(m.i)}" data-title="${esc(m.title)}" data-ask="${m.ask ? 1 : ''}"`)).join('');
     if (st.screen.state !== 'none' && (by('stream') || by('stream-window'))) h += btn(node, 'stop', 'Stream beenden', '■');
     const f = flows[node];
@@ -148,9 +151,12 @@
     else if (what === 'cancel') set(node, null);
     else if (what === 'term') {                                  // in der 3D-Stadt steht die Shell als Leinwand in der Szene, sonst oeffnet Meerkat ein Terminal
       const holo = sceneShell(node);
-      if (holo) holo.openShell(node, nlabel(node));              // derselbe Name wie auf der Inhaltsseite
+      if (ownShell(node)) window.LKSH.open(node, nlabel(node));
+      else if (holo) holo.openShell(node, nlabel(node));              // derselbe Name wie auf der Inhaltsseite
       else simple(node, 'terminal', {}, 'Shell öffnen');
     }
+    else if (what === 'server') simple(node, 'server', {}, 'Server-Reiter öffnen');
+    else if (what === 'server') simple(node, 'server', {}, 'Server-Reiter öffnen');
     else if (what === 'stop') simple(node, 'stream-stop', {}, 'Stream beenden');
     else if (what === 'menu') {
       const i = +b.dataset.i, title = b.dataset.title;
@@ -158,6 +164,26 @@
       else simple(node, 'menu', { i }, title);
     }
   });
+  /* Im Reiter von Meerkat (Adresse mit #meerkat) wuerde ein Link nur im eigenen, leeren Browserprofil der Karte aufgehen:
+     das Plugin oeffnet ihn stattdessen im gewohnten Browser. */
+  if (location.hash === '#meerkat') sessionStorage.setItem('lk.host', 'meerkat');
+  document.addEventListener('click', e => {
+    if (sessionStorage.getItem('lk.host') !== 'meerkat' || !st || !flat()) return;
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || !/^https?:$/.test(a.protocol) || a.origin === location.origin) return;
+    e.preventDefault(); e.stopPropagation();
+    L.call('open', { url: a.href }).then(r => { if (!r.ok) window.open(a.href, '_blank', 'noopener,noreferrer'); }, () => window.open(a.href, '_blank', 'noopener,noreferrer'));
+  }, true);
+  /* Im Reiter von Meerkat (Adresse mit #meerkat) wuerde ein Link nur im eigenen, leeren Browserprofil der Karte aufgehen:
+     das Plugin oeffnet ihn stattdessen im gewohnten Browser. */
+  if (location.hash === '#meerkat') sessionStorage.setItem('lk.host', 'meerkat');
+  document.addEventListener('click', e => {
+    if (sessionStorage.getItem('lk.host') !== 'meerkat' || !st || !flat()) return;
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || !/^https?:$/.test(a.protocol) || a.origin === location.origin) return;
+    e.preventDefault(); e.stopPropagation();
+    L.call('open', { url: a.href }).then(r => { if (!r.ok) window.open(a.href, '_blank', 'noopener,noreferrer'); }, () => window.open(a.href, '_blank', 'noopener,noreferrer'));
+  }, true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   refresh();
 })();

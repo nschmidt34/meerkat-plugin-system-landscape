@@ -215,8 +215,9 @@ A larger example with two sites, a printer and a cloud server is in `config/topo
 
 ## Using the page
 
-`F` fit, `K` screen mode, `T` activity list, `Esc` clear selection. The mouse wheel zooms, dragging pans, card headers
-can be moved (remembered in the browser). An open page reloads by itself after an update of the map.
+`F` fit, `K` screen mode, `T` activity list, `Esc` clear selection. The mouse wheel zooms, dragging with the left or the right
+button pans, card headers can be moved (remembered in the browser). A click on a component opens its page; "Shell
+öffnen" opens a terminal window over the map (on this computer, see below). An open page reloads by itself after an update of the map.
 
 ## 3D view
 

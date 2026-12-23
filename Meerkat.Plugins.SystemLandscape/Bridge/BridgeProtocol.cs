@@ -10,7 +10,7 @@ internal sealed record BridgeAction(string Key, string Title, bool Chooser);
 internal sealed record BridgeMenuEntry(int I, string Title, bool Ask);
 
 internal sealed record BridgeMachine(
-    string Id, string Name, string Address, IReadOnlyList<BridgeAction> Actions, bool Terminal, IReadOnlyList<BridgeMenuEntry> Menu);
+    string Id, string Name, string Address, IReadOnlyList<BridgeAction> Actions, bool Terminal, IReadOnlyList<BridgeMenuEntry> Menu, bool Server = false);
 
 internal sealed record BridgeChoice(string Id, string Title, string? Hint = null);
 
@@ -37,6 +37,7 @@ internal sealed record BridgeCommand(
     int? I = null,
     BridgeRect? Rect = null,
     bool Visible = false,
-    bool Watch = false);
+    bool Watch = false,
+    string? Url = null);
 
 internal sealed record BridgeReply(IReadOnlyList<BridgeCommand>? Commands, IReadOnlyDictionary<string, bool>? Online);

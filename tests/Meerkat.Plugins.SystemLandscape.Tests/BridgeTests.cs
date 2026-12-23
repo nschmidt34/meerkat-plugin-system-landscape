@@ -59,6 +59,7 @@ public class BridgeTests
                 new ServerMenu(Setup.Store, Setup.Source),
                 Setup.Programs,
                 cinema,
+                Commands,
                 Setup.Time)
             {
                 ProgramWatch = TimeSpan.FromMilliseconds(50),
@@ -67,6 +68,8 @@ public class BridgeTests
         }
 
         public Setup Setup { get; } = new();
+
+        public FakeOverlay Commands { get; } = new();
 
         public MachineBridge Bridge { get; }
 
@@ -86,6 +89,39 @@ public class BridgeTests
 
     private static BridgeCommand Op(string op, string? action = null, BridgeChoice? choice = null, int? i = null) =>
         new(0, op, "m1", action, choice, i);
+
+    [Theory]
+    [InlineData("https://example.org/a", true)]
+    [InlineData("http://192.168.1.5:8080/", true)]
+    [InlineData("file:///etc/passwd", false)]
+    [InlineData("mailto:a@example.org", false)]
+    [InlineData("calc", false)]
+    [InlineData("https://name:secret@example.org/", false)]
+    [InlineData(null, false)]
+    public async Task OnlyWebAddressesAreOpened(string? url, bool opened)
+    {
+        var rig = new Rig();
+
+        var result = await rig.DoAsync(new BridgeCommand(0, "open", Url: url));
+
+        Assert.Equal(opened, result!.Ok);
+        Assert.Equal(opened ? 1 : 0, rig.Commands.Opened.Count);
+    }
+
+    [Fact]
+    public async Task TheServerTab_IsShownOnlyForAMachineTheServerWidgetWatches()
+    {
+        var rig = new Rig();
+
+        var refused = await rig.DoAsync(Op("server"));
+        rig.Setup.Store.Save("server", new ServerMenu.ServerSection { Machines = [new ServerMenu.ServerMachine { MachineId = "m1" }] });
+        var shown = await rig.DoAsync(Op("server"));
+
+        Assert.False(refused!.Ok);
+        Assert.True(shown!.Ok);
+        Assert.Equal(["server"], rig.Commands.Shown);
+        Assert.True(Assert.Single(rig.Bridge.Machines(), machine => machine.Id == "m1").Server);
+    }
 
     [Fact]
     public async Task Off_UnlessTheUserAllowsIt()
@@ -451,7 +487,7 @@ public class BridgeTests
             """{"commands":[{"id":7,"op":"screen","rect":{"x":1,"y":2.5,"w":3,"h":4,"vw":5,"vh":6},"visible":true}],"online":{"m1":true}}""",
             HttpBridgeApi.Json)!;
 
-        Assert.Contains("""{"v":1,"machines":[{"id":"m1","name":"tower","address":"192.0.2.10","actions":[{"key":"wol/wake","title":"Wake","chooser":false}],"terminal":true,"menu":[{"i":0,"title":"sichern","ask":true}]}]""", json);
+        Assert.Contains("""{"v":1,"machines":[{"id":"m1","name":"tower","address":"192.0.2.10","actions":[{"key":"wol/wake","title":"Wake","chooser":false}],"terminal":true,"menu":[{"i":0,"title":"sichern","ask":true}],"server":false}]""", json);
         Assert.Contains("\"screen\":{\"state\":\"none\",\"title\":\"\",\"text\":\"\"}", json);
         Assert.Contains("\"results\":[{\"id\":7,\"ok\":true,\"message\":\"ok\"", json);
         var command = Assert.Single(reply.Commands!);

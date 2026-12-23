@@ -43,7 +43,7 @@ const figs = (list, node) => {
   const cut = node && list.length > MAX_FIGS ? MAX_FIGS - 1 : list.length;
   return `<div class="figs">${list.slice(0, cut).map(e => figure(e.j, e.via)).join('')}${cut < list.length ? `<span class="fig more" data-nid="${esc(node)}">+ ${list.length - cut} weitere</span>` : ''}</div>`;
 };
-const station = (c, list, node) => `<div class="stn"><div class="stn-h">${esc(compName(c))}</div>${figs(list, node)}</div>`;
+const station = (c, list, node) => `<div class="stn" data-comp="${esc(c.id)}"><div class="stn-h">${esc(compName(c))}</div>${figs(list, node)}</div>`;
 function stationsHtml(id, comps) {           // erst je Bauteil, dann alle, die am Rechner selbst arbeiten
   const f = figuresAt(id), list = comps || (S.N[id].components || []);
   return list.filter(c => f.comps[c.id]).map(c => station(c, f.comps[c.id], id)).join('');

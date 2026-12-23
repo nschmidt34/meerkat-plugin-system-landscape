@@ -34,6 +34,7 @@ internal sealed class MachineBridge
     private readonly ServerMenu _menu;
     private readonly IProgramStarter _programs;
     private readonly CinemaScreen _cinema;
+    private readonly IOverlayCommands _commands;
     private readonly TimeProvider _time;
 
     private readonly List<BridgeResult> _results = [];
@@ -61,6 +62,7 @@ internal sealed class MachineBridge
         ServerMenu menu,
         IProgramStarter programs,
         CinemaScreen cinema,
+        IOverlayCommands commands,
         TimeProvider time)
     {
         _source = source;
@@ -72,6 +74,7 @@ internal sealed class MachineBridge
         _menu = menu;
         _programs = programs;
         _cinema = cinema;
+        _commands = commands;
         _time = time;
     }
 
@@ -198,6 +201,7 @@ internal sealed class MachineBridge
     internal IReadOnlyList<BridgeMachine> Machines()
     {
         var menus = _menu.Read();
+        var watched = _menu.Watched();
         return
         [
             .. _machines.Machines.Take(MostMachines).Select(machine => new BridgeMachine(
@@ -208,7 +212,8 @@ internal sealed class MachineBridge
                 !string.IsNullOrWhiteSpace(machine.Address),
                 menus.TryGetValue(machine.Id, out var entries)
                     ? [.. entries.Select((entry, index) => new BridgeMenuEntry(index, entry.DisplayName, entry.AskFirst))]
-                    : [])),
+                    : [],
+                watched.Contains(machine.Id))),
         ];
     }
 
@@ -247,6 +252,8 @@ internal sealed class MachineBridge
                 "run" => RunAsync(command),
                 "terminal" => Task.FromResult<BridgeResult?>(Terminal(command)),
                 "menu" => MenuAsync(command),
+                "open" => Task.FromResult<BridgeResult?>(Open(command)),
+                "server" => Task.FromResult<BridgeResult?>(Server(command)),
                 _ => Task.FromResult<BridgeResult?>(Failure(command, "Diesen Befehl kennt das Plugin nicht.")),
             };
 
@@ -441,6 +448,29 @@ internal sealed class MachineBridge
         {
             return Failure(command, "Das Terminal ließ sich nicht öffnen.", exception.Message);
         }
+    }
+
+    // A link of the page: in the tab it would open in the browser of the map, which knows nothing of the user.
+    private BridgeResult Open(BridgeCommand command)
+    {
+        if (!Uri.TryCreate(command.Url, UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps) || url.UserInfo.Length > 0)
+        {
+            return Failure(command, "Das ist keine Webadresse.");
+        }
+
+        _commands.OpenUrl(url);
+        return new BridgeResult(command.Id, true, "Im Browser geöffnet.");
+    }
+
+    private BridgeResult Server(BridgeCommand command)
+    {
+        if (command.Machine is not { } id || _machines.Find(id) is null || !_menu.Watched().Contains(id))
+        {
+            return Failure(command, "Das Server-Widget führt diese Maschine nicht.");
+        }
+
+        _commands.ShowWidget("server");
+        return new BridgeResult(command.Id, true, "Server-Reiter geöffnet.");
     }
 
     // Whether an entry asks first is told to the page, which asks before it sends this.
