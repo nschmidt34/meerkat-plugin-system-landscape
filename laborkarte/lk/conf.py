@@ -328,7 +328,7 @@ class Session:
             raise bad()
         self.room.require_member_or_paused(person)
         ws = clean_workspace(d.get("ws")) if person.host else None
-        self.room.present_yourself(person, d.get("pos"), d.get("pointer"), d.get("at"), ws)
+        self.room.present_yourself(person, d.get("pos"), d.get("pointer"), d.get("at"), ws, d.get("page"), d.get("front"))
         self.room.wait(person, rev, max(0.0, min(2.0, float(wait))) if wait == wait else 0)
         if not person.host:
             self._take_turn(person)                         # je Gast nur eine Antwort gleichzeitig: ein voller Stand ist gross

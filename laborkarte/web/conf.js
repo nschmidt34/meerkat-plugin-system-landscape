@@ -77,6 +77,7 @@ export async function frames(want, wait = .4) {
 
 /* ------------------------------------------------------------ Holen: eine Schleife, solange eine Sitzung laeuft */
 let gen = 0, abort = null, again = false;
+const PAGE = Math.random().toString(36).slice(2, 12);      // welche von mehreren offenen Seiten hier spricht
 export function poke() { if (abort) { again = true; abort.abort(); } }      // etwas hat sich hier getan: die wartende Anfrage neu stellen
 function hostWsState() {
   const s = scene && scene.ws.state();
@@ -88,7 +89,7 @@ async function loop(no) {
     const hot = board.pointer() || others().some(p => p.pointer);             // Laserzeiger: fluessig statt wartend
     const wait = st.rev < 0 || hot ? 0 : st.people.length > 1 ? .4 : 1.5;
     const at = where();
-    const body = { rev: st.rev, wait, pos: view3d() ? scene.pose() : null, pointer: board.pointer(), at, ws: GUEST ? (at === 'workspace' ? { open: true } : null) : hostWsState() };
+    const body = { rev: st.rev, wait, page: PAGE, front: document.hasFocus(), pos: view3d() ? scene.pose() : null, pointer: board.pointer(), at, ws: GUEST ? (at === 'workspace' ? { open: true } : null) : hostWsState() };
     again = false;
     try {
       abort = new AbortController();
@@ -398,7 +399,7 @@ function fill(parts) {
       if (!sure) { renewing = performance.now() + 4000; emit(); setTimeout(emit, 4100); return; }
       renewing = 0; host('newlink', {}, true).then(session).then(emit).catch(e => toast(e.message, 'err'));
     }, 'klein'));
-    box.appendChild(el('p', 'leer', 'Ein neuer Link hebt auch auf, dass Entfernte und Abgelehnte draußen bleiben. Wer schon drin ist, bleibt.'));
+    box.appendChild(el('p', 'leer', 'Ein neuer Link hebt auch auf, dass Ausgeloggte und Abgelehnte draußen bleiben. Wer schon drin ist, bleibt.'));
   });
   part(parts.lobby, 'w|' + st.lobby.map(q => q.id + q.name).join(';'), box => {
     if (!st.lobby.length) return;
@@ -540,8 +541,8 @@ function end(why) {                                        // nur Gaeste: die Si
   if (scene && scene.ws.isOpen()) scene.ws.leave();
   if (typeof es !== 'undefined' && es) es.close();
   const box = el('div'); box.id = 'konf-ende'; const card = el('div', 'card');
-  card.append(el('h2', null, why === 'denied' ? 'Du wurdest entfernt' : why === 'lost' ? 'Die Verbindung ist weg' : 'Die Sitzung ist beendet'),
-    el('p', null, why === 'denied' ? 'Der Gastgeber hat dich aus der Sitzung genommen.' : why === 'lost' ? 'Der Gastgeber ist gerade nicht erreichbar.' : 'Der Gastgeber hat die Konferenz beendet.'),
+  card.append(el('h2', null, why === 'denied' ? 'Du wurdest ausgeloggt' : why === 'lost' ? 'Die Verbindung ist weg' : 'Die Sitzung ist beendet'),
+    el('p', null, why === 'denied' ? 'Der Gastgeber hat dich aus der Sitzung ausgeloggt. Bis bald!' : why === 'lost' ? 'Der Gastgeber ist gerade nicht erreichbar.' : 'Der Gastgeber hat die Konferenz beendet.'),
     btn(why === 'lost' ? 'Neu versuchen' : 'Zurück zur Anmeldung', () => location.reload(), 'haupt'));
   box.appendChild(card); document.body.appendChild(box);
 }
