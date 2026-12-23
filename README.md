@@ -58,7 +58,9 @@ The machines are the ones of Meerkat's list; the Laborkarte matches them to its 
 | On the map | What happens | Needs |
 |---|---|---|
 | Wake, shut down, restart into … | the action of the plugin for that machine; what it asks about, the page asks about first | such as the Wake-on-LAN and EFI boot manager plugins |
-| Shell | Meerkat opens your terminal program with `ssh` to the machine | |
+| Shell | in the flat map a terminal window over the map, where the Laborkarte offers one for that machine; else Meerkat opens your terminal program with `ssh` to the machine | |
+| Server-Reiter öffnen | Meerkat shows the page of the Server widget (flat map) | a machine the Server widget watches |
+| A link of the map, in the tab | it opens in your own browser, not in the browser of the tab (flat map; http and https without user name or password) | |
 | Menu entries | the program of the entry, started without a shell, with your rights | entries of your own, written into the settings file: `WidgetSettings.server.Machines[].MenuEntries` once, from where the plugin copies them into `WidgetSettings.system-landscape.MapMenu` and keeps them, as the Server widget may drop them when it saves |
 | Stream on the cinema screen | a stream in a window, which is laid over the screen in the map | the Moonlight plugin with the action `stream-window` |
 

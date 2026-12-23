@@ -50,6 +50,8 @@ internal sealed class SystemBrowser : IBrowser
     {
         var program = _program.Value ?? throw new BrowserException("Auf diesem Computer wurde kein passender Browser gefunden.");
         string? startFile = null;
+        // Tells the page that it runs in the tab: its links are then handed to the user's browser (web/bridge.js).
+        address = new UriBuilder(address) { Fragment = "meerkat" }.Uri;
         try
         {
             var profile = ProfileFolder();

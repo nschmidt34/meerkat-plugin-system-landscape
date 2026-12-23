@@ -179,7 +179,7 @@ class BridgeTest(unittest.TestCase):
             with self.assertRaises(bridge.BridgeError, msg=str(machines)[:60]):
                 self.poll(machines)
         self.poll([{"id": "m1", "name": "gpubox", "actions": "x", "menu": [1, {"title": "no number"}]}])
-        self.assertEqual(self.b.state()["nodes"]["gpu"], {"machine": "m1", "online": True, "actions": [], "terminal": False, "menu": []})
+        self.assertEqual(self.b.state()["nodes"]["gpu"], {"machine": "m1", "online": True, "actions": [], "terminal": False, "server": False, "menu": []})
 
 
 class AccessTest(unittest.TestCase):

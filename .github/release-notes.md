@@ -1,8 +1,13 @@
-The 3D view of the Laborkarte can now be steered with a gamepad.
+The flat map of the Laborkarte can now do what the 3D view does when you click on something.
 
-New in the Laborkarte (1.29.0):
-- **Gamepad:** city, free flight, the information panel with its buttons (for example Wake), the 3D workspace, the seats and the conference windows. An Xbox controller over USB or Bluetooth, or another pad the browser knows.
-- **Calibration** with the J key for pads the browser numbers differently, stored per controller in `gamepad.json` next to your configuration.
+New in the Laborkarte (1.30.0):
+- **Component pages:** a click on a component opens its page in the flat map too.
+- **Shell:** "Shell öffnen" opens a movable terminal window over the flat map.
+- **Mouse:** the wheel zooms freely, also in a narrow window, and dragging with the right button moves the map.
+
+New in the plugin, with the buttons of the map switched on:
+- A link clicked in the tab opens in your own browser.
+- "Server-Reiter öffnen" shows the Server widget for a machine it watches.
 
 **A Laborkarte you have already set up is not updated by the plugin.** Run `laborkarte/deploy/install.sh` (Windows: `install.ps1`) from the folder of the plugin again. Your own files in `.config/laborkarte` (Windows: `%APPDATA%\\laborkarte`) are kept.
 
@@ -11,5 +16,4 @@ Needs:
 - Python 3.9 or newer for the Laborkarte.
 
 Good to know:
-- The steps of the calibration are in German, like the map itself.
-- Tried with a real Xbox Wireless Controller over Bluetooth in Firefox on Linux (city view and calibration), everything else with a simulated pad. Not tried on Windows or macOS, and not inside the Meerkat tab.
+- Tried on Linux, in a browser and by the author inside the Meerkat tab. The new functions were not tried on Windows or macOS beyond the automated tests.

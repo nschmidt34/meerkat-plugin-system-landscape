@@ -57,6 +57,10 @@ internal sealed class ServerMenu(IWidgetSettingsStore store, InfrastructureSetti
         return menus;
     }
 
+    /// <summary>The ids of the machines the Server widget watches.</summary>
+    public IReadOnlySet<string> Watched() =>
+        (store.Load<ServerSection>(Section).Machines ?? []).Select(machine => machine?.MachineId).OfType<string>().Where(id => id.Length > 0).ToHashSet();
+
     // As the Server widget did: an entry that names no program is left out.
     private static List<ServerMenuEntry> Usable(List<ServerMenuEntry?>? entries) =>
         [.. (entries ?? []).Where(entry => !string.IsNullOrWhiteSpace(entry?.Program)).Select(entry => entry!)];

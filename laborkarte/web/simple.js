@@ -85,7 +85,7 @@ function compPlainRows(n, s) {
     if (i && i.next !== undefined) info = `${i.res && i.res !== 'success' && i.res !== 'unknown' ? '<span style="color:var(--down)">letzter Lauf fehlgeschlagen</span> · ' : i.last ? `zuletzt ${ago(Date.now() / 1000 - i.last)} · ` : ''}${i.next ? 'nächster Lauf ' + fmtWhen(i.next) : ''}`;
     else if (i && i.status) info = /^Up/.test(i.status) ? 'läuft' : 'läuft nicht';
     else if (cls === 'up') info = 'läuft'; else if (cls === 'down') info = c.optional ? 'aus' : 'läuft nicht';
-    return `<div class="comp ${cls}"><i class="cd"></i><div class="cb"><b>${esc(c.pl || c.label)}${c.link ? ` <a class="lnk mini" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="Im Browser öffnen">${icon('open', 12)}</a>` : ''}</b>${info ? `<span class="ci">${info}</span>` : ''}</div></div>`;
+    return `<div class="comp ${cls}" data-comp="${esc(c.id)}"><i class="cd"></i><div class="cb"><b>${esc(c.pl || c.label)}${c.link ? ` <a class="lnk mini" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="Im Browser öffnen">${icon('open', 12)}</a>` : ''}</b>${info ? `<span class="ci">${info}</span>` : ''}</div></div>`;
   }).join('')}</div>`).join('');
 }
 function simpleNodePanel(id, techFn) {
@@ -159,3 +159,11 @@ document.addEventListener('click', e => { const b = e.target.closest('#mode butt
 document.body.classList.toggle('simple', S.simple);
 
 document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.tech')) S.techOpen = e.target.open; }, true);
+
+/* ------------------------------------------------------------------ Seite eines Bauteils (flache Karte und Stadt) */
+function compCard(c) {
+  const n = S.N[c.node], s = S.nodes[c.node] || { state: 'unknown', comp: {}, compinfo: {} }, f = figuresAt(c.node).comps[c.id] || [];
+  return `<div class="compcard" style="--cc:${n.color}"><h3>Bauteil</h3><div class="comps">${compRows({ components: [Object.assign({}, c, { group: null })] }, s).replace('compact', '')}</div>${c.link ? `<div class="lnks"><a class="lnk" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="${esc(c.link)}">${icon('open', 13)}Web-Zugang öffnen</a></div>` : ''}${f.length ? `<div class="figs" style="margin:8px 0">${f.map(e => figure(e.j, e.via)).join('')}</div>` : ''}<div class="sub" style="margin:6px 0 0">Gehört zu <b>${esc(nlabel(c.node))}</b> – darunter alles zum Gerät.</div></div>`;
+}
+const _compPanel = nodePanel;
+nodePanel = id => { const c = S.sel && S.sel.type === 'node' && S.sel.id === id && S.sel.comp && S.comp[S.sel.comp]; return (c ? compCard(c) : '') + _compPanel(id); };

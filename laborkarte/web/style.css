@@ -342,3 +342,17 @@ body:not(.narrow) .node.wide>.n-more{grid-column:1/-1}
 
 /* was ein Helfer genau tut (Inhaltsseite, einfache Ansicht) */
 .s-now{display:block;color:#e4ecff;margin-top:2px}
+
+/* Bauteile anklicken, Shell-Fenster der flachen Karte (shell2d.js) */
+.stn[data-comp],.comp[data-comp]{cursor:pointer}
+.stn[data-comp]:hover,.comp[data-comp]:hover{background:#ffffff12}
+.sh2{position:fixed;z-index:80;max-width:calc(100vw - 16px);border:1.5px solid var(--line);border-radius:12px;background:#0a101c;box-shadow:0 20px 70px #000d;overflow:hidden}
+.sh2:focus-within{border-color:#4f7cff}
+.sh2-bar{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 14px;background:#131d33;cursor:move;user-select:none}
+.sh2-bar b{flex:1;font-size:14px}
+.sh2-bar button{border:0;border-radius:8px;background:#ffffff10;color:inherit;padding:3px 10px;cursor:pointer}
+.sh2-scr{padding:8px 12px;outline:0;overflow:auto;max-height:calc(100vh - 140px)}
+.sh2-pre{position:relative;font-family:"DejaVu Sans Mono",Hack,ui-monospace,monospace;line-height:1.25;white-space:pre;color:#d5deee}
+.sh2-pre>div{height:1.25em}
+.sh2-cur{position:absolute;width:1ch;height:1.25em;background:#6ee7a8;opacity:.6}
+body.v3d .sh2{display:none}

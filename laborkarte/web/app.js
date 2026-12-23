@@ -181,7 +181,7 @@ function compRows(n, s) {
   comps.forEach(c => {
     if (c.group && c.group !== grp) { grp = c.group; h += `<div class="sec" style="margin-top:6px">${esc(grp)}</div>`; }
     const st = (s.comp || {})[c.id], cls = s.state === 'off' || (c.optional && st === 'down') ? 'idle' : st || '';
-    h += `<div class="comp ${cls} ${compact ? 'compact' : ''}" title="${esc(c.note || '')}"><i class="cd"></i><div class="cb"><b>${esc(c.label)}${c.link ? ` <a class="lnk mini" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="${esc(c.link)}">${icon('open', 12)}</a>` : ''}</b>${compInfo(c, s) ? `<span class="ci">${compInfo(c, s)}</span>` : ''}${compact ? '' : `<small>${esc(c.note || '')}</small>`}</div></div>`;
+    h += `<div class="comp ${cls} ${compact ? 'compact' : ''}" data-comp="${esc(c.id)}" title="${esc(c.note || '')}"><i class="cd"></i><div class="cb"><b>${esc(c.label)}${c.link ? ` <a class="lnk mini" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="${esc(c.link)}">${icon('open', 12)}</a>` : ''}</b>${compInfo(c, s) ? `<span class="ci">${compInfo(c, s)}</span>` : ''}${compact ? '' : `<small>${esc(c.note || '')}</small>`}</div></div>`;
   });
   return h;
 }
@@ -458,18 +458,24 @@ function fit() {
   applyView(); drawAssign();
 }
 view.addEventListener('wheel', e => {
-  if (e.target.closest('#tkList,.jobs,.n-more')) return; e.preventDefault(); S.userView = true;
-  if (isNarrow() && !e.ctrlKey) { S.v.y = Math.min(6, Math.max(view.clientHeight - S.size[1] * S.v.k - 6, S.v.y - e.deltaY)); return applyView(); }
-  const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, k0 = S.v.k, k1 = Math.max(.15, Math.min(2.5, k0 * Math.exp(-e.deltaY * .0013)));
+  const sc = e.target.closest('#tkList,.jobs,.n-more');        // eine Liste mit mehr Inhalt, als sie zeigt, rollt selbst
+  if (sc && !e.ctrlKey && sc.scrollHeight > sc.clientHeight + 2) return;
+  if (!S.size) return; e.preventDefault(); S.userView = true;
+  const dy = e.deltaY * (e.deltaMode === 1 ? 40 : 1);
+  const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, k0 = S.v.k, k1 = Math.max(.15, Math.min(2.5, k0 * Math.exp(-dy * .0013)));
   S.v.x = mx - (mx - S.v.x) * k1 / k0; S.v.y = my - (my - S.v.y) * k1 / k0; S.v.k = k1; applyView();
 }, { passive: false });
 let drag = null;
+view.addEventListener('contextmenu', e => e.preventDefault());       // die rechte Taste gehoert dem Verschieben
+view.addEventListener('pointercancel', () => { drag = null; view.classList.remove('drag'); });
 view.addEventListener('pointerdown', e => {
+  if (e.button === 2) { e.preventDefault(); drag = { pan: true, right: true, sx: e.clientX, sy: e.clientY, x0: S.v.x, y0: S.v.y, moved: false }; return; }
   if (e.button !== 0 || e.target.closest('a,button,.jobs,.fig,.jrow,.tog,#ticker,.n-more')) return;
   const head = e.target.closest('.node .n-head');
   drag = head ? { node: head.closest('.node').dataset.id, sx: e.clientX, sy: e.clientY, p0: anchor(head.closest('.node').dataset.id).slice(), moved: false } : { pan: true, sx: e.clientX, sy: e.clientY, x0: S.v.x, y0: S.v.y, moved: false };
 });
 view.addEventListener('pointermove', e => {
+  if (drag && !(e.buttons & (drag.right ? 2 : 1))) { drag = null; view.classList.remove('drag'); }      // Loslassen verpasst
   if (!drag) return; const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (!drag.moved) return;
   if (!view.hasPointerCapture(e.pointerId)) view.setPointerCapture(e.pointerId);     // erst beim Ziehen: sonst landet der Klick auf der Flaeche statt auf der Karte
   if (drag.node && isNarrow()) return;
@@ -479,7 +485,7 @@ view.addEventListener('pointermove', e => {
 view.addEventListener('pointerup', e => {
   if (!drag) return; const d = drag; drag = null; view.classList.remove('drag');
   if (d.moved) { if (d.node) localStorage.setItem('lk.pos', JSON.stringify(S.pos)); return; }
-  if (d.pan) select(null);
+  if (d.pan && !d.right) select(null);
 });
 view.addEventListener('dblclick', e => { if (!e.target.closest('.node')) fit(); });
 document.addEventListener('click', e => {
@@ -488,6 +494,8 @@ document.addEventListener('click', e => {
   const det = t.closest('[data-detail]'); if (det) return select({ type: 'node', id: det.dataset.detail });
   const chev = t.closest('.chev'); if (chev) { const el = chev.closest('.node'), id = el.dataset.id; el.classList.toggle('open'); el.classList.contains('open') ? S.open.add(id) : S.open.delete(id); localStorage.setItem('lk.open', JSON.stringify([...S.open])); if (el.classList.contains('open')) { loadHist(id); updNode(id); } layout(); requestAnimationFrame(drawAssign); return; }
   const tog = t.closest('.tog'); if (tog) { const id = tog.dataset.sid, isOpen = tog.textContent.trim().startsWith('▾'); S.expSess.delete(id); S.expSess.delete('!' + id); isOpen ? S.expSess.add('!' + id) : S.expSess.add(id); S.lastSig = ''; renderClaude(); layout(); return; }
+  const cp = !t.closest('[data-jid]') && t.closest('[data-comp]'), comp = cp && S.comp[cp.dataset.comp];
+  if (comp) { select({ type: 'node', id: comp.node, comp: cp.dataset.comp }); $('#panel').scrollTop = 0; return; }
   const nid = t.closest('[data-nid]'); if (nid) return select({ type: 'node', id: nid.dataset.nid });
   const ev = t.closest('[data-ev]'); if (ev) { const id = ev.dataset.ev; S.evOpen.has(id) ? S.evOpen.delete(id) : S.evOpen.add(id); return renderPanel(); }
   const jid = t.closest('[data-jid]'); if (jid && jid.dataset.jid) return select({ type: 'job', id: jid.dataset.jid });

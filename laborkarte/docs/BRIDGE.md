@@ -72,6 +72,8 @@ Reply, held for up to one second while there is nothing to do:
 | `terminal` | `machine` | `ok`, `message` |
 | `menu` | `machine`, `i` | `ok`, `message` |
 | `screen` | `rect: {x, y, w, h, vw, vh}` (CSS pixels of the page), `visible`, `watch` | none |
+| `open` | `url` (only http and https): a link clicked in the tab, to be opened in the user's browser | `ok`, `message` |
+| `server` | `machine`: show the page of the Server widget; a machine the widget watches is sent with `"server": true` | `ok`, `message` |
 | `stream-stop` | | `ok`, `message` |
 
 The service passes on only actions and menu entries that the plugin offers at that moment. A command the plugin has not
