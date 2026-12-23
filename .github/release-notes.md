@@ -1,8 +1,9 @@
-Fixes for the conference mode.
+Fixes for the conference mode, and for Windows.
 
-Fixed in the Laborkarte (1.30.2):
-- With the card open twice on the host (Meerkat tab and browser), the host's figure blinked for guests and the state of the 3D workspace jumped. Only one of the pages reports now.
-- A guest who is removed now reads that they were logged out ("ausgeloggt").
+Fixed in the Laborkarte (1.30.3):
+- A guest flying along the trace of the host stayed out for good when the trace was gone for a moment and came back.
+- Under Windows, the browser of the conference could lose requests of a page that opens many connections at once.
+- A refused request could end in an aborted connection instead of the message (seen under Windows).
 
 **A Laborkarte you have already set up is not updated by the plugin.** Run `laborkarte/deploy/install.sh` (Windows: `install.ps1`) from the folder of the plugin again. Your own files in `.config/laborkarte` (Windows: `%APPDATA%\\laborkarte`) are kept.
 

@@ -443,8 +443,7 @@ class RealBrowser(unittest.TestCase):
 
     def test_a_page_cannot_reach_this_computer(self):
         self.web.open("http://seite.test/angriff.html")
-        # Vorverbindungen der Seite belegen die Verbindungen zum Proxy, bis er sie nach HEAD_TIMEOUT aufgibt: so lange kann eine Meldung warten
-        self.assertTrue(self.wait(lambda: "lief=1" in self.reports() and "ws=1" in self.reports(), 3 * proxy.HEAD_TIMEOUT), [p for _, p, _ in Site.seen])
+        self.assertTrue(self.wait(lambda: "lief=1" in self.reports() and "ws=1" in self.reports()), [p for _, p, _ in Site.seen])
         time.sleep(8)
         self.assertIn("rahmen=undefined", self.reports())                 # auch im fremden Rahmen gibt es kein WebRTC
         self.assertEqual(self.canary.hits, [])
