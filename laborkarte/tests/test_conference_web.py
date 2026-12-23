@@ -5,6 +5,7 @@ mit --no-sandbox fuer Container). Ins Netz geht nichts: die "oeffentliche" Seite
 import base64
 import hashlib
 import os
+import shutil
 import socket
 import sys
 import tempfile
@@ -471,23 +472,25 @@ class RealBrowser(unittest.TestCase):
 
     def test_control_without_the_filter_the_page_gets_through(self):
         """Gegenprobe: dieselbe Seite in einem Browser ohne Filter trifft. Sonst wuerde der Test oben nichts beweisen."""
-        with tempfile.TemporaryDirectory() as tmp:
-            port = self.site.server_address[1]
-            br = canvas.Browser(BROWSER, os.path.join(tmp, "p"), lambda *a: None, lambda *a: None,
-                                extra=[self.secure, f"--host-resolver-rules=MAP seite.test 127.0.0.1:{port}, MAP zwei.test 127.0.0.1:{port}"])
-            try:
-                br.call("Browser.getVersion", timeout=30)
-                tid = br.call("Target.createTarget", {"url": "about:blank"})["targetId"]
-                sid = br.call("Target.attachToTarget", {"targetId": tid, "flatten": True})["sessionId"]
-                br.post("Page.navigate", {"url": "http://seite.test/angriff.html"}, sid)
-                self.assertTrue(self.wait(lambda: self.canary.hits))
-                if self.canary.lan != "127.0.0.1" and os.name != "nt":
-                    self.assertTrue(self.wait(lambda: self.canary.udp), "WebRTC/WebTransport erreicht auch ohne Filter nichts")
-            finally:
-                br.post("Browser.close")
-                self.wait(lambda: br.dead, 10)
-                br.close_pipe()
-                time.sleep(.5)
+        # nicht TemporaryDirectory: unter Windows haelt Edge Dateien noch kurz offen, das Aufraeumen darf den Test nicht reissen
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        port = self.site.server_address[1]
+        br = canvas.Browser(BROWSER, os.path.join(tmp, "p"), lambda *a: None, lambda *a: None,
+                            extra=[self.secure, f"--host-resolver-rules=MAP seite.test 127.0.0.1:{port}, MAP zwei.test 127.0.0.1:{port}"])
+        try:
+            br.call("Browser.getVersion", timeout=30)
+            tid = br.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            sid = br.call("Target.attachToTarget", {"targetId": tid, "flatten": True})["sessionId"]
+            br.post("Page.navigate", {"url": "http://seite.test/angriff.html"}, sid)
+            self.assertTrue(self.wait(lambda: self.canary.hits))
+            if self.canary.lan != "127.0.0.1" and os.name != "nt":
+                self.assertTrue(self.wait(lambda: self.canary.udp), "WebRTC/WebTransport erreicht auch ohne Filter nichts")
+        finally:
+            br.post("Browser.close")
+            self.wait(lambda: br.dead, 10)
+            br.close_pipe()
+            time.sleep(.5)
 
     def test_refuses_to_start_if_the_browser_ignores_the_filter(self):
         for switch in ("--no-proxy-server", "--proxy-bypass-list=127.0.0.1"):
@@ -554,9 +557,10 @@ class RealBrowser(unittest.TestCase):
         self.assertIn("WebRTC", str(e.exception))
         self.assertIsNone(self.web.tmp)
 
+    # ohne background_page/service_worker: die gehoeren den eingebauten Erweiterungen von Edge und kommen und gehen von selbst
     def pages(self):
         return sorted(t["targetId"] + t["type"] for t in self.web.br.call("Target.getTargets", {"filter": [{}]})["targetInfos"]
-                      if t["type"] not in ("browser", "tab"))
+                      if t["type"] not in ("browser", "tab", "background_page", "service_worker"))
 
     def test_keys_never_mean_the_browser(self):
         Site.pages["/tippen"] = "<title>leer</title><input autofocus oninput='document.title=this.value'>"
