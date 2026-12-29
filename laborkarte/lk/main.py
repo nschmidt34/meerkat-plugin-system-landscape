@@ -117,6 +117,8 @@ def main():
     except (OSError, ValueError, KeyError) as e:
         sys.exit(f"laborkarte: Topologie kann nicht geladen werden: {type(e).__name__}: {e}")
     cfg["_consent"] = consent_path(a.config)
+    cfg["_termine"] = os.path.join(os.path.dirname(cfg["_consent"]), "termine.json")     # Termine der Konferenz samt Einladungscode
+    cfg["_kalender"] = os.path.join(os.path.dirname(cfg["_consent"]), "kalender.json")   # Link zum Kalender des Gastgebers (geheim)
     bus = Bus()
     state = State(topo, bus)
     claude = ClaudeWatcher(topo, bus, cfg)

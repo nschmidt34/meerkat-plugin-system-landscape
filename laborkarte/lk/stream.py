@@ -1,13 +1,21 @@
 """Das Bild des laufenden Moonlight-Streams als Flaeche der 3D-Szene (Linux mit X11/XWayland und Windows).
 
 Moonlight ist ein eigenes Fenster, das Meerkat ueber die Leinwand des Kinos legt. Schaut die Kamera von der Seite, liegt es unsichtbar unter der
-Seite; hier werden seine Bildpunkte gelesen (XComposite behaelt sie auch verdeckt), vom X-Server verkleinert (XRender) und roh an die Seite gereicht. Unter Windows uebernimmt das lk/stream_win.py."""
+Seite; hier werden seine Bildpunkte gelesen (XComposite behaelt sie auch verdeckt), vom X-Server verkleinert (XRender) und roh an die Seite gereicht. Unter Windows uebernimmt das lk/stream_win.py.
+
+Ausserhalb von Meerkat (Karte in einem gewoehnlichen Browser) legt niemand das Fenster von Moonlight auf die Leinwand: es stuende vor der Karte.
+Zeichnet die Seite das Bild schon selbst und bleibt das Fenster ein eigenes, holt `Vortritt` die Karte einmal nach vorn (nur KDE)."""
 import ctypes as C
 import ctypes.util
+import os
 import secrets
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import threading
+import time
 
 from . import canvas, stream_win
 
@@ -37,6 +45,85 @@ class _Transform(C.Structure):
 
 _ERROR_HANDLER = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)
 
+# Nur wenn das Bildfenster von Moonlight gerade vorn ist und ein Browserfenster mit der Karte darunter verdeckt.
+FRONT_JS = """(function () {
+  const top = workspace.activeWindow;
+  if (!top || !/moonlight/i.test(top.resourceClass) || !top.caption.endsWith(' - Moonlight')) return;
+  const a = top.frameGeometry, list = workspace.stackingOrder;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const w = list[i], b = w.frameGeometry;
+    if (!w.normalWindow || w.minimized || !/firefox|chrom|edge|brave|vivaldi|opera|falkon|epiphany/i.test(w.resourceClass)) continue;
+    if (!/^Laborkarte($|[^_A-Za-z0-9])/.test(w.caption)) continue;
+    if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) { workspace.activeWindow = w; return; }
+  }
+})();
+"""
+
+
+def kwin_front(script=FRONT_JS, run=subprocess.run, pause=0.5):
+    """Fuehrt das Skript einmal in KWin aus; auf anderen Desktops geschieht nichts."""
+    tool = shutil.which("qdbus6") or shutil.which("qdbus")
+    if not tool:
+        return
+    call, name, path = [tool, "org.kde.KWin", "/Scripting"], "laborkarte-front", None
+    opts = {"stdin": subprocess.DEVNULL, "capture_output": True, "timeout": 5}
+    try:
+        with tempfile.NamedTemporaryFile("w", prefix="laborkarte-front-", suffix=".js", dir=os.environ.get("XDG_RUNTIME_DIR"), delete=False) as f:
+            f.write(script)
+            path = f.name
+        run(call + ["org.kde.kwin.Scripting.unloadScript", name], **opts)
+        run(call + ["org.kde.kwin.Scripting.loadScript", path, name], **opts)
+        run(call + ["org.kde.kwin.Scripting.start"], **opts)
+        time.sleep(pause)
+        run(call + ["org.kde.kwin.Scripting.unloadScript", name], **opts)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+class Vortritt:
+    """Entscheidet, wann die Karte vor das Fenster von Moonlight geholt wird: je Fenster einmal, und erst wenn die Seite dessen Bild seit
+    AFTER_S zeichnet und es so lange ein eigenes Fenster geblieben ist (das Plugin haette es sonst laengst in die Karte gesetzt).
+    Wer Moonlight danach selbst wieder nach vorn holt, um es zu bedienen, behaelt es dort."""
+    AFTER_S, GAP_S = 3.0, 2.0
+
+    def __init__(self, front=None, now=time.monotonic):
+        self.front = front or (lambda: threading.Thread(target=kwin_front, daemon=True).start())
+        self.now, self.done = now, set()
+        self.window = self.since = self.last = None
+
+    def note(self, window, toplevel):
+        if not toplevel or window in self.done:
+            self.window = None
+            return
+        t = self.now()
+        if window != self.window or t - self.last > self.GAP_S:
+            self.window, self.since = window, t
+        self.last = t
+        if t - self.since >= self.AFTER_S:
+            self.done.add(window)
+            self.front()
+
+
+def session_env(run=subprocess.run):
+    """Der Dienst startet beim Anmelden oft vor der grafischen Sitzung und kennt dann deren Bildschirm nicht: beim systemd des Benutzers
+    nachfragen."""
+    if os.environ.get("DISPLAY"):
+        return
+    try:
+        out = run(["systemctl", "--user", "show-environment"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return
+    for line in out.splitlines():
+        name, _, value = line.partition("=")
+        if name in ("DISPLAY", "XAUTHORITY") and value:
+            os.environ[name] = value
+
 
 class Grabber:
     """Eine Verbindung zum X-Server; alle Aufrufe unter einer Sperre."""
@@ -44,14 +131,17 @@ class Grabber:
     def __init__(self):
         self.lock = threading.Lock()
         self.dpy = None
-        self.broken = False
+        self.broken = False                     # die Bibliotheken fehlen: daran aendert sich nichts mehr
+        self.retry_at = 0.0                     # kein Bildschirm: kann noch kommen
         self.failed = False
+        self.vortritt = Vortritt()
 
     def _open(self):
         if self.dpy:
             return True
-        if self.broken:
+        if self.broken or time.monotonic() < self.retry_at:
             return False
+        session_env()
         try:
             x = self.x = C.CDLL("libX11.so.6")
             comp = self.comp = C.CDLL("libXcomposite.so.1")
@@ -89,7 +179,7 @@ class Grabber:
         sig(r, "XRenderComposite", None, P, C.c_int, XID, XID, XID, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_uint, C.c_uint)
         self.dpy = x.XOpenDisplay(None)
         if not self.dpy:
-            self.broken = True
+            self.retry_at = time.monotonic() + 5
             return False
 
         def on_error(_d, _e):                   # ein Fenster kann jederzeit verschwinden: kein Grund, den Dienst zu beenden (Xlib taete das)
@@ -99,6 +189,7 @@ class Grabber:
         self._handler = _ERROR_HANDLER(on_error)
         x.XSetErrorHandler(self._handler)
         self.names = (x.XInternAtom(self.dpy, b"_NET_WM_NAME", 0), 39)          # 39 = WM_NAME
+        self.client_list = x.XInternAtom(self.dpy, b"_NET_CLIENT_LIST", 0)
         self.redirected = set()
         return True
 
@@ -113,6 +204,18 @@ class Grabber:
             if name:
                 return name
         return ""
+
+    def _toplevel(self, w):
+        """Ob der Fenstermanager das Fenster als eigenes fuehrt; ein vom Plugin in die Karte gesetztes steht nicht in seiner Liste."""
+        kind, fmt, n, rest, p = XID(), C.c_int(), C.c_ulong(), C.c_ulong(), C.c_void_p()
+        root = self.x.XDefaultRootWindow(self.dpy)
+        if self.x.XGetWindowProperty(self.dpy, root, self.client_list, 0, 4096, 0, 0, C.byref(kind), C.byref(fmt), C.byref(n), C.byref(rest),
+                                     C.byref(p)) != 0 or not p:
+            return False
+        ids = C.cast(p, C.POINTER(C.c_ulong))                    # Format 32 liefert Xlib als long
+        out = fmt.value == 32 and w in [ids[i] for i in range(n.value)]
+        self.x.XFree(p)
+        return out
 
     def _children(self, w):
         root, parent, kids, n = XID(), XID(), C.POINTER(XID)(), C.c_uint()
@@ -179,6 +282,7 @@ class Grabber:
             if self.failed or data is None:
                 self.redirected.discard(w)
                 return None
+            self.vortritt.note(w, self._toplevel(w))
             rgba = bytearray(data)                                   # BGRX -> RGBA
             rgba[0::4], rgba[2::4] = data[2::4], data[0::4]
             rgba[3::4] = b"\xff" * (width * height)

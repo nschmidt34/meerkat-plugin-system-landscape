@@ -116,7 +116,9 @@ def build(topology=None):
         watcher.link_parents()
     events = [{"type": "evt", **e} for j in watcher.jobs.values() for e in j.events if e["kind"] == "tool"]
     bus.recent.extend(sorted(events, key=lambda e: e["t"]))
-    return App(topo, state, bus, watcher, {"bridge": False})          # die Demo steuert nichts und legt keine Schluesseldatei an
+    app = App(topo, state, bus, watcher, {"bridge": False})          # die Demo steuert nichts und legt keine Schluesseldatei an
+    app.components.ask_machines = False                             # und fragt auch fuer die Seite eines Bauteils keinen Rechner
+    return app
 
 
 def run(port=8799, topology=None):

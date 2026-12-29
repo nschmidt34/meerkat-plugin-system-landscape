@@ -9,6 +9,7 @@ import ipaddress
 import itertools
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -19,6 +20,8 @@ import sys
 import threading
 import time
 from urllib.parse import urlparse
+
+from . import canvasui
 
 MAX_CANVAS = 4
 STOP_CAST_AFTER = 2.5      # ohne Abruf: Screencast anhalten
@@ -65,6 +68,13 @@ def profile_dir(cfg):
     return os.path.join(base, "laborkarte", "leinwand-profil")
 
 
+def trust_args(cfg):
+    """Selbst ausgestellte Zertifikate eigener Geraete: "canvas_trust_spki" nennt die SHA-256-Werte ihrer oeffentlichen Schluessel
+    (base64). Nur fuer genau diese Schluessel zeigt der Browser der Leinwaende keine Warnung; alles andere bleibt geprueft."""
+    pins = [p for p in cfg.get("canvas_trust_spki") or [] if isinstance(p, str) and re.fullmatch(r"[A-Za-z0-9+/]{43}=", p)]
+    return ["--ignore-certificate-errors-spki-list=" + ",".join(pins)] if pins else []
+
+
 def check_url(url, own_port=None):
     """Gibt die Adresse zurueck, wenn sie auf eine Leinwand darf, sonst CanvasError."""
     if not isinstance(url, str) or not url or len(url) > 4096 or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url) or "\\" in url:
@@ -92,6 +102,46 @@ def check_url(url, own_port=None):
     return url
 
 
+# ---------------------------------------------------------------------------------------------- Anmeldungen behalten
+# Dauerhafte Cookies behaelt Chrome selbst im Profil. Sitzungs-Cookies (ohne Ablauf) waeren nach jedem Ende des Browsers
+# weg, und er endet schon nach QUIT_AFTER ohne Leinwand: die legt die Karte selbst ab und setzt sie beim Start wieder.
+KEEP_EVERY = 10              # so oft wird nachgesehen (der Dienst kann auch hart beendet werden)
+KEEP_FIELDS = ("name", "value", "domain", "path", "secure", "httpOnly", "sameSite", "priority", "sourceScheme", "sourcePort", "partitionKey")
+
+
+def keep_file(cfg):
+    return os.path.join(profile_dir(cfg), "sitzungs-cookies.json")
+
+
+def save_logins(br, path, last=None):
+    """Sitzungs-Cookies nach `path` (nur fuer den Benutzer lesbar). Gibt den Stand zurueck; unveraendert wird nichts geschrieben."""
+    cookies = br.call("Storage.getCookies", timeout=5).get("cookies", [])
+    keep = [{k: c[k] for k in KEEP_FIELDS if k in c} for c in cookies if c.get("session")]
+    data = json.dumps(sorted(keep, key=lambda c: (c.get("domain", ""), c.get("path", ""), c.get("name", ""))), sort_keys=True)
+    if data != last:
+        tmp = path + ".neu"
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    return data
+
+
+def restore_logins(br, path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            cookies = json.load(f)
+    except (OSError, ValueError):
+        return 0
+    done = 0
+    for c in cookies if isinstance(cookies, list) else []:        # einzeln: ein unbrauchbares reisst die anderen nicht mit
+        try:
+            br.call("Storage.setCookies", {"cookies": [c]}, timeout=5)
+            done += 1
+        except CanvasError:
+            pass
+    return done
+
+
 # ---------------------------------------------------------------------------------------------- Browser an der Pipe
 class Browser:
     def __init__(self, exe, profile, on_event, on_exit, extra=(), features=(), env=None):
@@ -103,6 +153,7 @@ class Browser:
         self.waiting = {}
         self.wlock = threading.Lock()
         self.dead = False
+        self.blocked = set()           # Sitzungen mit offener Rueckfrage: sie antworten erst danach
         self.ua = ""
         args = ["--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
                 "--disable-gpu", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update",
@@ -246,12 +297,14 @@ class Browser:
 
     def call(self, method, params=None, session=None, timeout=15):
         i = next(self.ids)
-        slot = [threading.Event(), None]
+        slot = [threading.Event(), None, session]
         self.waiting[i] = slot
         m = {"id": i, "method": method, "params": params or {}}
         if session:
             m["sessionId"] = session
         try:
+            if session and session in self.blocked:
+                raise CanvasError("die Seite wartet auf eine Antwort")
             self._write(m)
             if not slot[0].wait(timeout) or slot[1] is None:
                 raise CanvasError(f"Browser antwortet nicht ({method})")
@@ -260,6 +313,16 @@ class Browser:
         if "error" in slot[1]:
             raise CanvasError(f"{method}: {slot[1]['error'].get('message')}")
         return slot[1].get("result", {})
+
+    def block(self, session):
+        """Die Seite haengt in einer Rueckfrage: wer auf sie wartet, wartet nicht laenger."""
+        self.blocked.add(session)
+        for slot in list(self.waiting.values()):
+            if slot[2] == session:
+                slot[0].set()
+
+    def unblock(self, session):
+        self.blocked.discard(session)
 
 
 # ---------------------------------------------------------------------------------------------- Leinwaende
@@ -271,6 +334,16 @@ class Canvas:
         self.jpeg = None
         self.casting = False
         self.polled = self.alive = time.monotonic()
+        self.ask = None                  # offene Rueckfrage der Seite (canvasui.Ask)
+        self.children = set()            # Sitzungen fremder Rahmen in der Seite
+
+    @property
+    def view(self):
+        """Wessen Bild die Leinwand zeigt und wer Maus und Tasten bekommt: die Seite oder ihre Frageseite."""
+        return self.ask.session if self.ask and self.ask.session else self.session
+
+    def owns(self, sid):
+        return sid == self.session or sid in self.children
 
 
 class Canvases:
@@ -295,11 +368,40 @@ class Canvases:
             data = base64.b64decode(p["data"])
             with self.cond:
                 for c in self.items.values():
-                    if c.session == sid:
+                    if c.view == sid:
                         c.jpeg, c.seq = data, c.seq + 1
                         self.cond.notify_all()
         elif m == "Page.javascriptDialogOpening":
-            br.post("Page.handleJavaScriptDialog", {"accept": p.get("type") == "beforeunload"}, sid)
+            with self.cond:
+                c = next((c for c in self.items.values() if c.owns(sid)), None)
+            if c and not c.ask and p.get("type") in canvasui.ASKED:
+                self._ask(br, c, sid, p)
+            else:
+                br.post("Page.handleJavaScriptDialog", {"accept": p.get("type") == "beforeunload"}, sid)
+        elif m == "Page.javascriptDialogClosed":
+            with self.cond:
+                c = next((c for c in self.items.values() if c.ask and c.ask.page == sid), None)
+            if c:
+                c.ask.gone()
+                self._restore(br, c, c.ask)
+        elif m == "Runtime.bindingCalled" and p.get("name") == canvasui.BINDING:
+            with self.cond:
+                c = next((c for c in self.items.values() if c.ask and c.ask.session == sid), None)
+            if c:
+                ask = c.ask
+                ask.answer(p.get("payload"))
+                self._restore(br, c, ask)
+        elif m == "Target.attachedToTarget":
+            child = p.get("sessionId")
+            if child and (p.get("targetInfo") or {}).get("type") == "iframe":
+                with self.cond:
+                    c = next((c for c in self.items.values() if c.owns(sid)), None)
+                    if c:
+                        c.children.add(child)
+                if c:
+                    br.post("Page.enable", {}, child)
+                    br.post("Page.addScriptToEvaluateOnNewDocument", canvasui.script(), child)
+                    br.post("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True}, child)
         elif m in ("Target.targetInfoChanged", "Target.targetCreated"):
             info = p.get("targetInfo") or {}
             if info.get("type") != "page":
@@ -341,8 +443,54 @@ class Canvases:
                 self.popups.pop(tid, None)
                 for cid, c in list(self.items.items()):
                     if c.target == tid:
+                        if c.ask:
+                            c.ask.gone()
                         del self.items[cid]
+                lost = next((c for c in self.items.values() if c.ask and c.ask.target == tid), None)
                 self.cond.notify_all()
+            if lost:                                  # die Frageseite ist weg: das gilt als Abbrechen
+                ask = lost.ask
+                ask.finish(False)
+                self._restore(br, lost, ask)
+
+    # -- Rueckfragen der Seite (alert, confirm, prompt)
+    def _ask(self, br, c, sid, params):
+        ask = canvasui.Ask(br, sid, params, c.jpeg)
+        c.ask = ask
+        br.post("Page.stopScreencast", {}, c.session)
+        threading.Thread(target=self._show_ask, args=(br, c, ask), name="leinwand-frage", daemon=True).start()
+
+    def _show_ask(self, br, c, ask):
+        try:
+            ask.show(W, H)
+            with self.cond:
+                if c.ask is ask and not ask.done:
+                    self._cast(br, c)
+        except Exception:                             # keine Frageseite: abbrechen wie frueher, die Seite laeuft weiter
+            ask.finish(False)
+            self._restore(br, c, ask)
+
+    def _restore(self, br, c, ask):
+        """Die Frage ist erledigt: wieder die Seite zeigen."""
+        with self.cond:
+            if c.ask is not ask:
+                return
+            c.ask = None
+            if ask.picture:
+                c.jpeg, c.seq = ask.picture, c.seq + 1
+            self.cond.notify_all()
+        try:
+            br.post("Page.stopScreencast", {}, c.session)
+            self._cast(br, c)
+        except CanvasError:
+            pass
+
+    def _dismiss(self, br, c):
+        """Vor Neuladen, Zurueck oder neuer Adresse: eine offene Frage gilt als abgebrochen."""
+        ask = c.ask
+        if ask:
+            ask.finish(False)
+            self._restore(br, c, ask)
 
     def _gone(self, br):
         with self.cond:
@@ -358,7 +506,7 @@ class Canvases:
         if not self.exe:
             raise CanvasError("kein Chrome oder Edge gefunden")
         try:
-            br = Browser(self.exe, profile_dir(self.cfg), self._event, self._gone)
+            br = Browser(self.exe, profile_dir(self.cfg), self._event, self._gone, extra=trust_args(self.cfg))
         except OSError:
             raise CanvasError("Chrome/Edge liess sich nicht starten")
         try:
@@ -370,6 +518,9 @@ class Canvases:
             br.close_pipe()
             raise CanvasError("Chrome/Edge liess sich nicht starten")
         self.br = br
+        self.kept, self.keep_due = None, time.monotonic() + KEEP_EVERY
+        if self.cfg.get("canvas_keep_logins", True):
+            restore_logins(br, keep_file(self.cfg))
         if not self.housekeeper or not self.housekeeper.is_alive():
             self.housekeeper = threading.Thread(target=self._housekeeping, name="leinwand-pflege", daemon=True)
             self.housekeeper.start()
@@ -384,13 +535,16 @@ class Canvases:
                 items = list(self.items.values())
             if not br:
                 return
+            if now >= self.keep_due:
+                self.keep_due = now + KEEP_EVERY
+                self._keep(br)
             for c in items:
                 try:
                     if now - c.alive > CLOSE_AFTER:
                         self.close(c.id)
                     elif c.casting and now - c.polled > STOP_CAST_AFTER:
                         c.casting = False
-                        br.post("Page.stopScreencast", {}, c.session)
+                        br.post("Page.stopScreencast", {}, c.view)
                 except CanvasError:
                     pass
             with self.oplock:
@@ -419,6 +573,8 @@ class Canvases:
             if br.ua:
                 br.call("Emulation.setUserAgentOverride", {"userAgent": br.ua}, sid)
             br.call("Page.setInterceptFileChooserDialog", {"enabled": True}, sid)       # keine Dateien vom Rechner hochladen
+            br.call("Page.addScriptToEvaluateOnNewDocument", canvasui.script(), sid)    # Auswahllisten und dergleichen ins Bild
+            br.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True}, sid)  # auch fremde Rahmen
             with self.cond:
                 self.items[c.id] = c
             self._cast(br, c)
@@ -427,7 +583,7 @@ class Canvases:
 
     def _cast(self, br, c):
         c.casting = True
-        br.post("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": W, "maxHeight": H, "everyNthFrame": 1}, c.session)
+        br.post("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": W, "maxHeight": H, "everyNthFrame": 1}, c.view)
 
     def _get(self, cid):
         with self.cond:
@@ -491,18 +647,27 @@ class Canvases:
         if not isinstance(events, list) or len(events) > 128:
             raise CanvasError("Eingabe ungueltig")
         cmds = [cdp_input(e) for e in events]
+        if c.ask and not c.ask.session:             # die Frageseite entsteht gerade: nichts darf sich bei der Seite anstauen
+            return {}
+        view = c.view
         released = False
         for method, params in cmds:
-            br.post(method, params, c.session)
+            br.post(method, params, view)
             released |= method == "Input.dispatchMouseEvent" and params["type"] == "mouseReleased"
         if not released:
             return {}
-        r = br.call("Runtime.evaluate", {"returnByValue": True, "timeout": 1500, "expression": EDITABLE_JS}, c.session, timeout=4)
+        try:
+            r = br.call("Runtime.evaluate", {"returnByValue": True, "timeout": 1500, "expression": EDITABLE_JS}, view, timeout=4)
+        except CanvasError:                         # der Klick hat eine Rueckfrage geoeffnet oder beantwortet
+            return {}
         return {"editable": bool((r.get("result") or {}).get("value"))}
 
     def nav(self, cid, action):
         br, c = self._get(cid)
         c.alive = time.monotonic()
+        if action not in ("reload", "back"):
+            raise CanvasError("unbekannte Aktion")
+        self._dismiss(br, c)
         if action == "reload":
             br.call("Page.reload", session=c.session)
         elif action == "back":
@@ -510,8 +675,6 @@ class Canvases:
             i = h["currentIndex"] - 1
             if i >= 0 and h["entries"][i]["url"].startswith(("http://", "https://")):
                 br.call("Page.navigateToHistoryEntry", {"entryId": h["entries"][i]["id"]}, c.session)
-        else:
-            raise CanvasError("unbekannte Aktion")
         return {}
 
     def close(self, cid):
@@ -520,13 +683,25 @@ class Canvases:
             br = self.br
             self.cond.notify_all()
         if c and br:
+            if c.ask:
+                c.ask.finish(False)
             try:
                 br.post("Target.closeTarget", {"targetId": c.target})
             except CanvasError:
                 pass
         return {}
 
+    def _keep(self, br):
+        if br.dead or not self.cfg.get("canvas_keep_logins", True):
+            return
+        try:
+            self.kept = save_logins(br, keep_file(self.cfg), self.kept)
+        except (CanvasError, OSError):
+            pass
+
     def shutdown(self):
+        if self.br:
+            self._keep(self.br)
         with self.cond:
             br, self.br = self.br, None
             self.items.clear()

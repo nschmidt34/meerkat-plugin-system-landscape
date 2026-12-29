@@ -48,6 +48,38 @@ class Headers:
 GOOD = [("Host", "127.0.0.1:8790"), ("Origin", "http://127.0.0.1:8790"), ("Content-Type", "application/json")]
 
 
+class KeepLoginTests(unittest.TestCase):
+    class Fake:
+        def __init__(self, cookies=()):
+            self.cookies, self.set = list(cookies), []
+
+        def call(self, method, params=None, session=None, timeout=15):
+            if method == "Storage.getCookies":
+                return {"cookies": self.cookies}
+            if params["cookies"][0]["name"] == "kaputt":
+                raise canvas.CanvasError("nein")
+            self.set += params["cookies"]
+            return {}
+
+    def test_only_session_cookies_are_kept_and_set_again(self):
+        jar = [{"name": "sitzung", "value": "a", "domain": "x.example", "path": "/", "session": True, "expires": -1, "size": 9},
+               {"name": "kaputt", "value": "b", "domain": "x.example", "path": "/", "session": True},
+               {"name": "dauer", "value": "c", "domain": "x.example", "path": "/", "session": False, "expires": 2e9}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "k.json")
+            first = canvas.save_logins(self.Fake(jar), path)
+            if os.name == "posix":
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            later = self.Fake()
+            self.assertEqual(canvas.restore_logins(later, path), 1)
+            self.assertEqual([c["name"] for c in later.set], ["sitzung"])
+            self.assertNotIn("expires", later.set[0])
+            os.remove(path)
+            self.assertEqual(canvas.save_logins(self.Fake(jar), path, first), first)
+            self.assertFalse(os.path.exists(path))
+            self.assertEqual(canvas.restore_logins(later, path), 0)
+
+
 class GateTests(unittest.TestCase):
     def reason(self, ip="127.0.0.1", drop=None, **change):
         change = {k.replace("_", "-"): v for k, v in change.items()}

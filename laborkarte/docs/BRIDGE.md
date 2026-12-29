@@ -107,3 +107,17 @@ space station setting of the 3D view a stream has a screen of its own: a ship do
 stays at the node with `"cinema": true`), and the window of Moonlight is laid over its screen (Linux with X11, and
 Windows). Seen from the side, the screen shows the picture of
 the stream as part of the scene (Linux with X11 or XWayland, and Windows).
+
+## Starting a stream: waiting for the machine
+
+A machine that has just booted often answers before it can deliver a picture (Sunshine on Windows while the login is still
+running), and a stream started then fails. `config.json` can name a check per node, `"stream_ready": {"gpubox":
+["/path/to/check", "argument"]}`. The service runs it before a stream action of that node and waits as long as it ends with
+exit code 3, at most 60 seconds. Every other exit code and every error starts the stream at once. If a stream that the page
+started ends within 40 seconds without anybody having stopped it, the page starts it once more.
+
+## Outside Meerkat
+
+Only the tab of the plugin puts the window of Moonlight onto the screen. In an ordinary browser the page draws the picture
+itself, also from the seat. On KDE, if the window of Moonlight stays a window of its own and lies over the browser window of
+the card for a few seconds while the page draws that picture, the service raises the browser window once (`lk/stream.py`).

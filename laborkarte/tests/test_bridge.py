@@ -12,7 +12,7 @@ from email.message import Message
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lk import bridge, demo, paths, server
+from lk import bridge, demo, paths, server, stream
 
 NODES = {
     "desk": {"label": "Desk", "probe": {"type": "local"}},
@@ -43,6 +43,58 @@ class MatchTest(unittest.TestCase):
         nodes = {"a": {"label": "a", "probe": {"addr": "192.0.2.1"}}, "b": {"label": "b", "meerkat": "192.0.2.1"}}
         self.assertEqual(bridge.match_node({"name": "z", "address": "192.0.2.1"}, nodes), "b")
         self.assertIsNone(bridge.match_node({"name": "b", "address": "x"}, nodes))
+
+
+class ReadyTest(unittest.TestCase):
+    def codes(self, *codes, step=1.0):
+        left, clock, pauses = list(codes), [0.0], []
+
+        def run(argv, **kw):
+            clock[0] += step
+            return mock.Mock(returncode=left.pop(0) if len(left) > 1 else left[0])
+
+        bridge.wait_ready(["x"], run=run, sleep=pauses.append, now=lambda: clock[0])
+        return len(pauses)
+
+    def test_waits_only_while_told_not_yet(self):
+        self.assertEqual(self.codes(0), 0)
+        self.assertEqual(self.codes(255), 0)                     # nicht erreichbar haelt nichts auf
+        self.assertEqual(self.codes(3, 3, 0), 2)
+
+    def test_gives_up_after_the_limit(self):
+        self.assertLess(self.codes(3, step=10.0), 8)
+
+    def test_a_missing_program_does_not_block(self):
+        bridge.wait_ready(["/nicht/da"])
+
+
+class VortrittTest(unittest.TestCase):
+    def setUp(self):
+        self.t, self.calls = 0.0, []
+        self.v = stream.Vortritt(front=lambda: self.calls.append(self.t), now=lambda: self.t)
+
+    def watch(self, seconds, window=7, toplevel=True, step=0.5):
+        for _ in range(int(seconds / step)):
+            self.t += step
+            self.v.note(window, toplevel)
+
+    def test_once_per_window_after_a_while(self):
+        self.watch(2.5)
+        self.assertEqual(self.calls, [])
+        self.watch(5)
+        self.assertEqual(len(self.calls), 1)
+        self.watch(5, window=8)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_an_embedded_window_is_left_alone(self):
+        self.watch(10, toplevel=False)
+        self.assertEqual(self.calls, [])
+
+    def test_a_pause_in_watching_starts_over(self):
+        self.watch(2)
+        self.t += 30
+        self.watch(2)
+        self.assertEqual(self.calls, [])
 
 
 class KeyTest(unittest.TestCase):

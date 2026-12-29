@@ -115,7 +115,7 @@ function frame(t) {
   const dt = Math.min(0.05, (t - lastFrame) / 1000 || 0.016); lastFrame = t;
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i]; p.d += p.speed * dt; const L = p.cum[p.cum.length - 1];
-    if (p.d >= L) { p.el.remove(); parts.splice(i, 1); pulse(p.dest, p.h); continue; }
+    if (p.d >= L) { p.el.remove(); parts.splice(i, 1); continue; }
     let k = 1; while (p.cum[k] < p.d) k++;
     const f = (p.d - p.cum[k - 1]) / (p.cum[k] - p.cum[k - 1] || 1);
     p.el.setAttribute('cx', p.pts[k - 1][0] + (p.pts[k][0] - p.pts[k - 1][0]) * f); p.el.setAttribute('cy', p.pts[k - 1][1] + (p.pts[k][1] - p.pts[k - 1][1]) * f);
@@ -126,7 +126,6 @@ function frame(t) {
   });
   requestAnimationFrame(frame);
 }
-function pulse(id, h) { const el = $('#n-' + id); if (!el) return; el.style.setProperty('--pc', h); el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
 
 /* ------------------------------------------------------------------ Zuweisungskanten (Auftrag -> Rechner) */
 function boundary(rect, toward) {
@@ -413,10 +412,20 @@ function renderBar() {
 }
 setInterval(() => { const d = new Date(); $('#clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; tickAges(); }, 1000);
 
+/* ------------------------------------------------------------------ Zwei Ansichten zugleich (Meerkat-Reiter und Browser)
+   Meerkat startet fuer seinen Reiter einen eigenen Browser mit derselben Seite. Solange die dort zu sehen ist, ruht eine andere Seite ohne Fokus:
+   sie laege sonst unbemerkt dahinter und zeichnete weiter. Ihre Daten behaelt sie, mit dem Fokus laeuft sie sofort weiter. */
+const inMeerkat = location.hash === '#meerkat' || sessionStorage.getItem('lk.host') === 'meerkat';
+if (inMeerkat) {
+  const say = () => fetch('/api/viewer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-LK-Page': '1' }, body: JSON.stringify({ visible: !document.hidden }) }).catch(() => { });
+  say(); setInterval(() => { if (!document.hidden) say(); }, 3000); document.addEventListener('visibilitychange', say);
+}
+window.lkResting = () => !!S.meerkat && !inMeerkat && !document.hasFocus() && !S.kiosk;
+
 /* ------------------------------------------------------------------ Datenstrom */
 let es, lastMsg = 0;
 function onTick(t) {
-  S.tickAt = Date.now(); S.nodes = t.nodes; S.alerts = t.alerts; S.jobs = {}; t.jobs.forEach(j => S.jobs[j.id] = j);
+  S.meerkat = !!t.meerkat; S.tickAt = Date.now(); S.nodes = t.nodes; S.alerts = t.alerts; S.jobs = {}; t.jobs.forEach(j => S.jobs[j.id] = j);
   Object.keys(S.N).forEach(updNode); renderClaude(); layout(); renderBar();
   Object.keys(S.nodes).forEach(id => { if (S.open.has(id) && !S.hist[id + '_t'] || (Date.now() - (S.hist[id + '_t'] || 0) > 6000 && S.open.has(id))) loadHist(id); });
   if (S.sel) { if (S.sel.type === 'job') refreshPanel(); else { if (Date.now() - (S.hist[S.sel.id + '_t'] || 0) > 5000) loadHist(S.sel.id).then(renderPanel); else renderPanel(); } }
@@ -428,7 +437,7 @@ function onEvent(e) {
   const j = S.jobs[e.job], h = j ? jcol(j) : '#8ab4ff';
   if (e.kind === 'tool' || e.kind === 'spawn' || e.kind === 'msg') {
     const tg = (e.targets || []).filter(t => S.N[t]);
-    if (tg.length) emit(pathFor(tg), h, { r: 7.5 }); else pulse(S.home, h);
+    if (tg.length) emit(pathFor(tg), h, { r: 7.5 });
   } else if (e.kind === 'api') {
     const now = performance.now(); S.apiAt = S.apiAt || {}; if (now - (S.apiAt[e.job] || 0) > 1400) { S.apiAt[e.job] = now; if (S.N.claude && S.N.anthropic) { emit(['claude', 'anthropic'], h, { r: 6, speed: 260 }); setTimeout(() => emit(['anthropic', 'claude'], '#d97757', { r: 6, speed: 260 }), 600); } }
   }
@@ -442,7 +451,7 @@ function connect() {
       if (S.version && S.version !== d.version) return location.reload();
       S.version = d.version; if (!S.topo) { S.home = d.topology.home || 'nb'; S.topo = claudeColumn(d.topology); world.appendChild($('#ticker')); build(); applyKiosk(); }
       onTick(d.state); S.events = []; S.evIdx = {}; d.recent.forEach(e => { if (e.type === 'evt' || e.type === 'node' || e.type === 'result') addTicker(e); }); renderTicker();
-    } else if (d.type === 'tick') onTick(d); else onEvent(d);
+    } else if (d.type === 'tick') onTick(d); else if (d.type === 'viewer') S.meerkat = d.meerkat; else onEvent(d);
     $('#conn').className = 'conn ok'; $('#conn span').textContent = 'live'; $('#banner').hidden = true;
   };
   es.onerror = () => { $('#conn').className = 'conn bad'; $('#conn span').textContent = 'getrennt'; };

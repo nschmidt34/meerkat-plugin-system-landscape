@@ -159,7 +159,7 @@ export function createHolo(api) {
       for (const h of webs) {
         if (!h.id || h.term) continue;                       // Shells holen ihr Raster selbst
         const hot = h === over || h === typing || (focus && focus.h === h) || h.seq === 0;
-        if (live() && !document.hidden && (h.shown || h.seq === 0) && (hot || now - h.last > 450)) { want[h.id] = h.got || 0; h.last = now; }
+        if (live() && !document.hidden && !(window.lkResting && window.lkResting()) && (h.shown || h.seq === 0) && (hot || now - h.last > 450)) { want[h.id] = h.got || 0; h.last = now; }
         else keep.push(h.id);
       }
       const idle = !Object.keys(want).length;
@@ -559,7 +559,8 @@ export function createHolo(api) {
   session();
   shellSession();
   return {
-    update, sync, onSelect, again, openWeb, openShell, hasShell, untype: () => { typing = null; drag = null; right = null; }, calm,
+    update, sync, onSelect, again, openWeb, openShell, hasShell, calm,
+    untype: () => { typing = null; drag = null; right = null; },
     any: () => all().length > 0,
     over: () => !!over || !!drag || !!focus,
     on: live,

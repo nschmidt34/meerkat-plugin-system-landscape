@@ -225,7 +225,7 @@ export function createKonf(api) {
     }
     return box.innerHTML;                              // aus textContent entstanden: Namen bleiben Text
   }
-  const onSeat = e => seat && api.active() && e.target === cv;
+  const onSeat = e => (seat || !!conf.tourGuide()) && api.active() && e.target === cv;      // auch beim Folgen lenkt die eigene Maus nichts
   window.addEventListener('pointerdown', e => { if (!onSeat(e)) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.button === 2) conf.stand(); }, true);
   window.addEventListener('pointerup', e => { if (onSeat(e)) e.stopImmediatePropagation(); }, true);
   window.addEventListener('contextmenu', e => { if (onSeat(e)) e.preventDefault(); }, true);
@@ -257,6 +257,30 @@ export function createKonf(api) {
     cam.updateMatrixWorld();
     if (seat) { conf.board.place(r); conf.board.settled(k > .96); }
   }
+
+  /* ---------------------------------------------------------------- Fuehrung: schraeg hinter der Person her, mit ihrem Blick (conftour.js) */
+  let lead = null, leadFor = null;
+  function follow(dt) {
+    const who = conf.tourGuide();
+    if (!who) { lead = leadFor = null; return null; }
+    if (who.id !== leadFor) { leadFor = who.id; lead = null; }
+    if (who.pos && who.seat == null && who.at !== 'workspace') {
+      const [x, y, z, yaw = 0, pitch = 0] = who.pos, back = 14, c = Math.cos(pitch);      // zurueck entlang des Blicks: die Bildmitte bleibt dieselbe
+      const to = { x: x + Math.sin(yaw) * c * back, y: y - Math.sin(pitch) * back + 3, z: z + Math.cos(yaw) * c * back, yaw, pitch };
+      if (!lead) { const cam = api.camera(), e = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ'); lead = { x: cam.position.x, y: cam.position.y, z: cam.position.z, yaw: e.y, pitch: e.x }; }
+      const q = 1 - Math.exp(-dt * 4.5);
+      for (const k of ['x', 'y', 'z', 'pitch']) lead[k] += (to[k] - lead[k]) * q;
+      lead.yaw += Math.atan2(Math.sin(to.yaw - lead.yaw), Math.cos(to.yaw - lead.yaw)) * q;
+    }
+    return lead;                                        // gerade keine Lage (2D-Karte, Arbeitsplatz): stehen bleiben
+  }
+
+  /* ---------------------------------------------------------------- Termin: Aufstellung zum Warm-up und zum Stehen, wenn alle Plaetze voll sind */
+  function spotFor(i) {                                 // zwei Reihen, die sich ueber das Deck hinweg ansehen
+    const left = i % 2 === 0, row = [0, -13, 13, -26, 26][Math.floor(i / 2) % 5];
+    return { x: cx + (left ? -42 : 42), y: DY + 12 + Math.floor(i / 10) * 8, z: cz + DECK_Z + 4 + row, yaw: left ? -Math.PI / 2 : Math.PI / 2, pitch: -.02 };
+  }
+  conf.setStage({ ready: () => !!scene && shown && api.active(), spot: spotFor, arm: v => shooter.arm(v), armed: () => shooter.armed() });
 
   /* ---------------------------------------------------------------- pro Bild */
   function update(ts) {
@@ -295,9 +319,9 @@ export function createKonf(api) {
   }
 
   return {
-    build, unbuild, update, camera, click, tip, leaveView, drawMap, box, station, pad: shooter.pad,
+    build, unbuild, update, camera, click, tip, leaveView, drawMap, box, station, follow, pad: shooter.pad,
     hover: n => { hoverSeat = n; },
     active: () => shown, seated: () => seat, returning: () => !seat && k > 0,
-    busy: () => !!scene && (seat ? k < 1 : k > 0) || shooter.busy(),
+    busy: () => !!scene && (seat ? k < 1 : k > 0) || !!conf.tourGuide() || shooter.busy(),
   };
 }

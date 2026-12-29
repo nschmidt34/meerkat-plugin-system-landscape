@@ -134,15 +134,10 @@ export const BUILD_C = {
     const beam = new THREE.Group(); beam.position.y = ly + 1.35; ctx.g.add(beam);
     for (const s of [1, -1]) { const L = 26, cone = new THREE.Mesh(new THREE.ConeGeometry(5.0, L, 28, 1, true), bm); cone.rotation.z = s * Math.PI / 2; cone.position.x = s * L / 2; beam.add(cone); const core = new THREE.Mesh(new THREE.ConeGeometry(1.5, L * .85, 18, 1, true), bm2); core.rotation.z = s * Math.PI / 2; core.position.x = s * L * .425; beam.add(core); }
     const flare = points(ctx, 2, { cy: ly + 1.35, rad: 8 }); flare.set(0, 0, ly + 1.35, 0, 9, 0xfff5d0, .8); flare.set(1, 0, ly + 1.35, 0, 5, c, .7); flare.touch();
-    // Herzschlag-Ring am Boden
-    const hm = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
-    const hr = new THREE.Mesh(new THREE.RingGeometry(1, 1.07, 64), hm); hr.rotation.x = -Math.PI / 2; hr.position.y = .15; ctx.g.add(hr);
     halos(ctx, hal, .9);
     ctx.anims.push((t, dt, rt) => {
       const on = rt.level > .3; beam.rotation.y += dt * (on ? 1.1 : .25); beam.visible = on; const lv = Math.min(1, rt.level), fl = (.3 + .7 * SKY.lamp);
       bm.opacity = .27 * fl; bm2.opacity = .38 * fl; flare.mat.uniforms.uOp.value = lv * (.2 + .8 * SKY.lamp);
-      const ph = (t % 2.4) / 2.4, pulse = ph < .12 ? ph / .12 : ph < .22 ? 1 - (ph - .12) / .1 * .5 : ph < .32 ? .5 + (ph - .22) / .1 * .5 : Math.max(0, 1 - (ph - .32) / .5);
-      const k = (t % 2.4) / 2.4; hr.scale.setScalar(4.8 + k * 9); hm.opacity = (1 - k) ** 1.6 * .5 * lv * (on ? 1 : .2);
     });
     ctx.w = 7; ctx.d = 7; ctx.h = 24;
   },

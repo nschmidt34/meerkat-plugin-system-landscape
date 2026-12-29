@@ -2,6 +2,7 @@
    jeder Helfer eine Figur. Gesteuert wie ein Strategiespiel (Karte) oder im freien Flug wie der Zuschauermodus in Counter-Strike.
    Laeuft offline (three.js liegt in vendor/). Alle Daten und Klick-Optionen kommen aus der 2D-Oberflaeche (app.js/agents.js/simple.js). */
 import * as THREE from './vendor/three.module.min.js';
+import * as sprung from './c3sprung.js';
 import { clamp, lerp, V3, Col, WARM, hash, rng, mixHex, std, canvasTex, glowTex, textTex } from './c3kit.js';
 import { BUILD, ICON_BUILD, newCtx, compBuild, updateComp } from './c3build.js';
 import { createFx, QUALITY, isWeakGpu } from './c3fx.js';
@@ -15,10 +16,12 @@ import * as consent from './consent.js';
 import { createKino } from './c3kino.js';
 import { createKonf } from './c3konf.js';
 import * as conf from './conf.js';
-import { createBatcher, createCuller } from './c3batch.js';
+import { createBatcher, createCuller, singlePass } from './c3batch.js';
 import { createWusel } from './c3wusel.js';
 import { createStation, createSpace } from './c3st.js';
 import { createPad } from './c3pad.js';
+import { nextFrame, atMost, cover, uncover, compile, drawAll, upload } from './c3warm.js';
+import { logosReady } from './c3logo.js';
 let holo = null, st = null, space = null, kino = null, konf = null;    // st: nur im Setting "Raumstation" gesetzt; alles Stationsspezifische steht in c3st*.js, c3kino.js und c3konf.js
 const SC = 1 / 6;                                   // 2D-Punkte -> Welteinheiten
 const LS = 'lk.3d';
@@ -66,7 +69,7 @@ function buildCity() {
   st = cfg.setting === 'station' ? createStation() : null;
   const T = dropNodes(S.topo, n => n.kind === 'claude' || isModelApi(n));          // Stadt und Station zeigen Claude auf ihre eigene Art
   if (st) st.layout(T, S.simple);
-  city = { g, nodes: {}, comps: {}, figs: {}, roads: [], zones: [], pick: [], labels: [], bounds: [1e9, 1e9, -1e9, -1e9], figG: new THREE.Group(), fx: [], parts: [] };
+  city = { g, nodes: {}, comps: {}, figs: {}, roads: [], zones: [], pick: [], labels: [], bounds: [1e9, 1e9, -1e9, -1e9], figG: new THREE.Group(), parts: [] };
   g.add(city.figG);
   built = buildKey();
 
@@ -105,13 +108,15 @@ function buildCity() {
       comps.forEach((c, i) => {
         const r = Math.floor(i / cols), k = i % cols, inRow = Math.min(cols, comps.length - r * cols), cx = at ? at[i][0] : x + (k - (inRow - 1) / 2) * pitch, cz = at ? at[i][1] : z0 + r * pitch;
         const gc = new Col(GROUP_COLS[hash(c.group || c.sg || 'x') % GROUP_COLS.length]);
-        const b = st ? st.compBuild(c, gc, o) : compBuild(c, gc); b.g.position.set(cx, .5, cz); g.add(b.g);
+        const b = st ? st.compBuild(c, gc, o) : compBuild(c, gc); b.g.position.set(cx, .5, cz); if (at && at[i].length > 2) b.g.rotation.y = at[i][2]; g.add(b.g);
         const pr = new THREE.Mesh(new THREE.BoxGeometry(b.flat ? 10 : 4.6, b.top, b.flat ? 6.2 : 4.6), new THREE.MeshBasicMaterial({ visible: false })); pr.position.set(0, b.top / 2, 0); b.g.add(pr);
         pr.userData.pick = { type: 'comp', id: c.id, node: n.id }; city.pick.push(pr);
         const co = { id: c.id, c, node: n.id, g: b.g, x: cx, z: cz, top: b.top, lamp: b.lamp, edge: b.edge, flash: 0, lbl: null, state: 'unknown' };
         co.lbl = makeLabel('comp', c.id, co); city.comps[c.id] = co; o.comps.push(co);
         co.lbl.el.title = 'Inhalt zeigen';                              // auch das Schild selbst oeffnet die Inhaltsseite
         co.lbl.el.addEventListener('pointerdown', e => e.stopPropagation());
+        co.lbl.el.addEventListener('pointerenter', () => { if (!locked) setHover({ type: 'comp', id: c.id, node: n.id }); });
+        co.lbl.el.addEventListener('pointerleave', e => { if (e.relatedTarget !== renderer.domElement) setHover(null); });   // zurueck auf das Bild: dort entscheidet der Zeiger
         co.lbl.el.addEventListener('wheel', e => { e.preventDefault(); renderer.domElement.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });    // das Mausrad zoomt auch ueber dem Schild
         if (comps.length > 10) co.lbl.el.classList.add('c3wrap');       // lange Namen in zwei Zeilen
         if (b.flat) co.lbl.el.classList.add('c3flat');                   // auf den Kacheln der Station dagegen immer in einer
@@ -134,15 +139,18 @@ function buildCity() {
       const txt = S.simple ? (e.plain || '') : (e.label || ''); if (txt) { rd.label = makeLabel('edge', key, { anchor: curve.getPoint(.5), text: txt }); }
       city.roads.push(rd); return;
     }
-    const pts = roadPts(e.a, e.b), segs = st ? st.buildRoad(e.a, e.b, key, e.drop ? 'drop' : (e.type || 'link') === 'link' ? 'link' : 'service') : buildRoad(g, pts, { placed });
+    const pts = roadPts(e.a, e.b), segs = st ? st.buildRoad(e.a, e.b, key, e.drop ? 'drop' : e.medium === 'coax' ? 'coax' : (e.type || 'link') === 'link' ? 'link' : 'service') : buildRoad(g, pts, { placed });
     city.roads.push({ e, key, svc: false, mats: segs, pts, drop: !!e.drop });
     if (e.label && !done.has(key)) { done.add(key); const a = pts[Math.floor(pts.length / 2) - 1] || pts[0], b = pts[Math.floor(pts.length / 2)] || pts[0]; city.roads[city.roads.length - 1].label = makeLabel('edge', key, { anchor: new V3((a[0] + b[0]) / 2, 2.2, (a[1] + b[1]) / 2), text: S.simple ? (e.plain || '') : e.label }); }
   });
 
   city.world.push(st ? st.buildExtras(g, city) : buildExtras(g, city));
-  if (st) st.buildLinks(city);
+  if (st) { st.buildLinks(city); }
   if (st) { kino.build(g, city, st); konf.build(g, city, st); st.stations.forEach(s => stationLabel(s)); stationLabel(kino.station); stationLabel(konf.station); } else { kino.unbuild(); konf.unbuild(); }
-  if (st) { city.batch = { ready: () => true, update() { scene.matrixWorldAutoUpdate = true; }, setLite() { } }; city.cull = { update() { }, setLite() { } }; }         // die Station ist schon beim Bauen zusammengefasst
+  if (st) {                                    // die Station ist schon beim Bauen zusammengefasst; nur das doppelte Zeichnen des Leuchtens faellt noch weg
+    const flatOrGlow = o => o.material.blending === THREE.AdditiveBlending || /^(Ring|Circle|Plane|Shape)Geometry$/.test(o.geometry.type);   // Glaskaesten bleiben: dort zaehlt die Reihenfolge
+    let n = 0; city.batch = { ready: () => true, update() { if (n++ % 90 === 1) singlePass(g, flatOrGlow); scene.matrixWorldAutoUpdate = true; }, setLite() { } }; city.cull = { update() { }, setLite() { } };
+  }
   else {
     city.batch = createBatcher(g, o => o === city.figG || o === city.laneG, () => fx.shadowDirty(), renderer, camera);
     city.cull = createCuller(g, renderer, camera);
@@ -156,6 +164,57 @@ function buildCity() {
   city.selBeam = new THREE.Mesh(new THREE.CylinderGeometry(.25, .25, 60, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x8ab4ff, transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); city.selBeam.visible = false; g.add(city.selBeam);
   applyState(); if (st) syncLanes(); syncFigures(true); syncSelection(); addPortal();
 }
+/* ================================================================== Vorwaermen: nach dem Aufbau alles einmal laden, uebersetzen und zeichnen (c3warm.js) */
+let warming = false, warmGen = 0, warmed = null;
+/* Figuren, Shuttles, Schiffe und Funken entstehen erst, wenn etwas passiert: je eins liegt unsichtbar bereit und haelt seinen Shader uebersetzt */
+function addSpares() {
+  if (city.spares) return;
+  const g = city.spares = new THREE.Group(), hex = '#8ab4ff'; g.visible = false; g.name = 'vorrat';
+  g.add(makeShuttle(hex), ...[false, true].map(boss => (st ? st.makeFig(new Col(hex), boss) : boss ? makeCrystal(new Col(hex)) : makeWorker(new Col(hex))).g), ...(st ? [] : [makeCar(hex)]),
+    new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: hex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })),
+    ...(st ? [...st.spares(laneTex())] : []));
+  g.traverse(o => { o.userData.noBatch = true; }); city.g.add(g);
+}
+const loadText = () => cfg.setting === 'station' ? 'Station' : 'Stadt';
+async function warm(intro) {
+  const gen = ++warmGen, mine = city, stale = () => gen !== warmGen || city !== mine;
+  const step = async (what, share) => { cover(`${loadText()} wird vorbereitet: ${what}`, share); await nextFrame(); await nextFrame(); };
+  warming = true;
+  try {
+    await step('Teile', .3);
+    await atMost(logosReady(), 3000);
+    if (stale()) return;
+    addSpares();
+    await step('Grafik', .5);
+    if (stale()) return;
+    fx.update(0, clock, cfg.cam === 'free');                  // Himmel und Spiegelung stehen, bevor uebersetzt wird: davon haengen die Shader ab
+    await atMost(upload(renderer, scene), 5000);
+    await compile(renderer, scene, camera, fx.composer && fx.composer.renderTarget1);
+    if (fx.composer) await compile(renderer, scene, camera, null);       // sparsam (setLite) geht es ohne Nachbearbeitung direkt ins Bild: andere Shader
+    if (stale()) return;
+    await step('Ansichten', .7);
+    if (stale()) return;
+    const all = () => { fx.shadowDirty(); drawAll(scene, () => { const was = fx.lite; fx.render(0); if (fx.composer) { fx.lite = !was; fx.render(0); fx.lite = was; } }); };
+    all();
+    for (let i = 0; i < 900 && !stale() && !city.batch.ready(); i++) await nextFrame();      // die Stadt fasst erst nach ein paar Sekunden zusammen
+    if (stale()) return;
+    await step('fertig', 1);
+  } catch (e) { console.error(e); }
+  finally {
+    if (gen === warmGen) {
+      warming = false; warmed = city; repaint = 2; uncover();
+      const now = performance.now(); GOV.readyAt = now + 1500; GOV.from = 0; autoFrom = now + 15000; lastInput = 0; fx.shadowDirty(); kick();
+      if (intro) { didOverview = false; overviewOnce(); }       // der Anflug beginnt erst, wenn man ihn sieht
+    }
+  }
+}
+function stopWarm() { warmGen++; warming = false; uncover(); }
+/* view3d.js, vor enter(): die Anzeige steht, bevor der Aufbau die Seite anhaelt */
+export async function prepare() {
+  if (city && warmed === city) return;
+  cover(`${loadText()} wird gebaut …`, .1); await nextFrame(); await nextFrame();
+}
+
 /* Eingang zum 3D-Arbeitsplatz: ein Ring ueber diesem Rechner, nur wenn er eingeschaltet ist */
 function addPortal() {
   if (!city || city.portal || !workspace.available()) return;
@@ -191,7 +250,10 @@ function glide(s) {
   kick();
 }
 function labelHtml(l) {
-  if (l.kind === 'station') return st ? st.labelHtml(l.o, esc) : '';
+  if (l.kind === 'station') {
+    if (!st) return '';
+    return st.labelHtml(l.o, esc);
+  }
   if (l.kind === 'node') {
     const n = S.N[l.id], s = S.nodes[l.id] || { state: 'unknown' }, f = figuresAt(l.id), busy = f.all.some(e => !e.via && e.j.state === 'run' && (l.id !== S.home || e.j.kind === 'agent'));
     const word = S.simple && typeof statusWord === 'function' ? statusWord(n, s, busy) : STATE_TXT[s.state];
@@ -206,7 +268,7 @@ function applyState() {
   if (!city) return;
   Object.values(city.nodes).forEach(o => {
     const s = S.nodes[o.id] || { state: 'unknown', metrics: {}, detail: {} }, m = s.metrics || {}, d = s.detail || {};
-    o.rt.state = s.state; o.rt.level = ST_LEVEL[s.state] ?? .3; o.rt.cpu = m.cpu; o.rt.gpu = m.gpu; o.rt.printer = d.printer;
+    o.rt.state = s.state; o.rt.level = ST_LEVEL[s.state] ?? .3; o.rt.cpu = m.cpu; o.rt.gpu = m.gpu; o.rt.printer = d.printer; o.rt.os = d.os;
     o.rt.busy = figuresAt(o.id).all.some(e => !e.via && e.j.state === 'run'); o.rt.claudeRun = Object.values(S.jobs).filter(j => j.state === 'run').length;
     o.ring.material.color.setHex(ST_COL[s.state] ?? ST_COL.unknown); o.ring.material.opacity = s.state === 'off' ? .35 : .9;
     const bad = s.state === 'down' || s.state === 'warn'; o.beacon.visible = o.beam.visible = bad; if (bad) { o.beacon.material.color.setHex(ST_COL[s.state]); o.beam.material.color.setHex(ST_COL[s.state]); }
@@ -319,7 +381,7 @@ function syncFigures(force) {
 let internalPick = false;
 function syncSelection() {
   if (!city) return; const sel = S.sel; let target = null;
-  if (sel && sel.type === 'node' && sel.comp && city.comps[sel.comp]) { const c = city.comps[sel.comp]; target = { x: c.x, z: c.z, r: 3.6, h: c.top }; }
+  if (sel && sel.comp && city.comps[sel.comp]) { const c = city.comps[sel.comp]; target = { x: c.x, z: c.z, r: 3.6, h: c.top }; }
   else if (sel && sel.type === 'node' && city.nodes[sel.id]) { const o = city.nodes[sel.id]; target = { x: o.x, z: o.z, r: Math.max(o.w, o.d) * .7 + 3.2, h: o.h }; }
   else if (sel && sel.type === 'job') { const f = Object.values(city.figs).find(q => q.j.id === sel.id && !q.via) || Object.values(city.figs).find(q => q.j.id === sel.id); if (f) target = { x: f.g.position.x, z: f.g.position.z, r: 2.2, h: 4, fig: f }; }
   city.sel = target; city.selRing.visible = city.selBeam.visible = !!target;
@@ -349,6 +411,68 @@ function overview() {
   else flight = { t: 0, from: { x: free.x, y: free.y, z: free.z, yaw: free.yaw, pitch: free.pitch }, to: { x: cx, y: 150, z: cz + 110, yaw: 0, pitch: -.9 } };
 }
 
+/* ================================================================== Sprung zu einem Teil (c3sprung.js): was es gibt, wie man es anschaut, was bei der Ankunft geschieht */
+const orbit = (tx, ty, tz, dist, pitch, yaw) => ({ tx, ty, tz, dist, pitch, yaw: yaw ?? (cfg.cam === 'rts' ? goal.yaw : free.yaw) });
+const facing = (x, z, size) => st ? st.approach(x, z, size, 0).yaw : undefined;          // von aussen auf die Station schauen
+function jumpItems() {
+  if (!city) return [];
+  const out = [], add = (kind, id, name, sub, alias, view, pickIt, more) => out.push({ key: kind + ':' + id, kind, id, name: String(name), sub, alias: alias.filter(a => a && a !== name), view, pick: pickIt, more });
+  if (st) [...st.stations, kino.station, konf.station].forEach(s => { if (!s.hidden) add('station', s.id, s.name, s.kind === 'kino' || s.kind === 'konf' ? 'Ort' : 'Station', [{ claude: 'Claude', ring: 'Labor', cluster: 'Internet' }[s.kind]], () => st.viewOf(s, 'rts')); });
+  else city.zones.forEach(({ z, x, zz, w, d }) => add('zone', z.id, (S.simple && z.plain) || z.label, 'Viertel', [z.label], () => orbit(x + w / 2, 0, zz + d / 2, clamp(Math.max(w, d) * 1.5, 60, 420), 1.05)));
+  Object.values(city.nodes).forEach(o => {
+    const n = S.N[o.id]; if (!n) return;
+    const size = Math.max(o.w, o.d);
+    add('node', o.id, nlabel(o.id), st ? (st.stationOf(o.id) || {}).name || '' : '', [n.label, n.friendly && n.friendly.name, o.id], () => orbit(o.x, o.h * .35, o.z, clamp(size * 2.4 + 30, 40, 200), .72, facing(o.x, o.z, size)), { type: 'node', id: o.id });
+  });
+  Object.values(city.comps).forEach(co => add('comp', co.id, compName(co.c), 'auf ' + nlabel(co.node), [co.c.label, co.c.pl, co.id.split('.').pop()], () => orbit(co.x, co.top * .4, co.z, 40, .8, facing(co.x, co.z, 8)), { type: 'comp', id: co.id, node: co.node }, [(S.N[co.node] || {}).label, co.node].filter(Boolean)));      // "server git" findet auch ueber den technischen Namen
+  const jobs = new Set();
+  Object.values(city.figs).forEach(f => {
+    const j = f.j; if (jobs.has(j.id)) return; jobs.add(j.id);
+    const find = () => city && (Object.values(city.figs).find(q => q.j.id === j.id && !q.via) || Object.values(city.figs).find(q => q.j.id === j.id));
+    add('job', j.id, jname(j), (j.kind === 'session' ? 'Sitzung auf ' : 'Helfer bei ') + nlabel(f.node), [j.task, j.mark], () => { const q = find(); return q ? orbit(q.g.position.x, q.g.position.y + 1.5, q.g.position.z, 34, .65, facing(q.g.position.x, q.g.position.z, 2)) : null; }, { type: 'job', id: j.id });
+  });
+  return out;
+}
+/* waehrend des Flugs zeigt ein Lichtkegel, wohin es geht */
+let beacon = null, beaconTimer = 0;
+function mark(item) {
+  unmark();
+  const g = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(3.4, 4.2, 40), mat); ring.rotation.x = -Math.PI / 2; ring.position.y = .9; g.add(ring);
+  const ray = new THREE.Mesh(new THREE.CylinderGeometry(.35, .35, 70, 8, 1, true), mat); ray.position.y = 36; g.add(ray);
+  const place = () => { const v = item.view(); if (v) g.position.set(v.tx, 0, v.tz); };
+  ray.onBeforeRender = place; place(); city.g.add(g); beacon = g;
+}
+function unmark() { clearTimeout(beaconTimer); if (!beacon) return; beacon.parent && beacon.parent.remove(beacon); disposeTree(beacon); beacon = null; kick(); }
+const jumpHost = {
+  canOpen: () => active && !!city && !warming && !(vr && vr.on) && !workspace.isOpen() && !consent.isOpen() && !(holo && holo.typingNow()),
+  dropKeys, kick: () => kick(),
+  items: jumpItems,
+  begin(item) {
+    kino.stand(); conf.stand(); holo.untype(); flight = null; doSelect(null); setHover(null); dropKeys();
+    if (!item.view()) return false;
+    mark(item); return true;
+  },
+  current() {
+    if (cfg.cam === 'rts') return rts;
+    const d = new V3(); camera.getWorldDirection(d);
+    const dist = clamp(d.y < -.05 ? (free.y - .5) / -d.y : 80, 20, st ? 2400 : 500);
+    return { tx: free.x + d.x * dist, ty: free.y + d.y * dist, tz: free.z + d.z * dist, dist, pitch: -free.pitch, yaw: free.yaw };
+  },
+  apply(v) {
+    if (cfg.cam === 'rts') { Object.assign(goal, v); Object.assign(rts, v); return; }
+    const cp = Math.cos(v.pitch);
+    free.x = v.tx + Math.sin(v.yaw) * cp * v.dist; free.y = v.ty + Math.sin(v.pitch) * v.dist; free.z = v.tz + Math.cos(v.yaw) * cp * v.dist; free.yaw = v.yaw; free.pitch = -v.pitch;
+  },
+  widthPer: () => 2 * Math.tan(camera.fov * Math.PI / 360) * Math.max(1, camera.aspect),     // sichtbare Breite je Einheit Abstand
+  farthest: () => st ? 1600 : 420,
+  arrive(item) {
+    beaconTimer = setTimeout(unmark, 1400);
+    if (item.pick) doSelect(item.pick);
+  },
+  stopped: () => unmark(),
+};
+
 /* ================================================================== Kamera */
 function ground(ndcX, ndcY, cam = camera) {
   const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(ndcX, ndcY), cam); const o = rc.ray.origin, d = rc.ray.direction; if (Math.abs(d.y) < 1e-4) return null; const t = (.5 - o.y) / d.y; if (t < 0) return null; return new V3(o.x + d.x * t, .5, o.z + d.z * t);
@@ -366,6 +490,8 @@ function stepCamera(dt, mdt = dt) {                        // mdt: echte Zeit fu
   if (holo && holo.focusing()) { placeCamera(dt); return; }              // eine Leinwand ist gross: die Kamera gehoert ihr
   if (kino && kino.seated()) { lastInput = performance.now(); placeCamera(dt); kino.camera(dt); return; }      // Kinoplatz: die Kamera steht fest
   if (konf && konf.seated()) { lastInput = performance.now(); placeCamera(dt); konf.camera(dt); return; }      // Konferenzplatz ebenso
+  if (followTour(dt)) { sprung.cancel(); return; }
+  if (sprung.step(mdt)) { lastInput = performance.now(); placeCamera(0); if (kino) kino.camera(dt); if (konf) konf.camera(dt); return; }
   const sens = .0022 * cfg.sens;
   if (flight) {
     flight.t += dt / .9; const k = flight.t >= 1 ? 1 : 1 - Math.pow(1 - flight.t, 3), a = flight.from, b = flight.to;
@@ -393,6 +519,22 @@ function stepCamera(dt, mdt = dt) {                        // mdt: echte Zeit fu
   if (kino) kino.camera(dt);                                  // Rueckflug vom Kinoplatz
   if (konf) konf.camera(dt);
 }
+/* Fuehrung in der Konferenz (c3konf.js, conftour.js): die Kamera folgt einer anderen Person, eigene Tasten und die Maus bewegen so lange nichts */
+let tourBack = null;                                        // Kamera-Art vor der Fuehrung
+function followTour(dt) {
+  const to = konf && konf.follow(dt);
+  if (!to) { if (tourBack) { const back = tourBack; tourBack = null; if (back === 'rts') setCam('rts'); } return false; }
+  tourBack ||= cfg.cam; toFree();
+  Object.assign(free, to); flight = null; lastInput = performance.now(); placeCamera(dt); konf.camera(dt);
+  return true;
+}
+/* Freiflug von hier aus, ohne die Maus zu fangen (das geht nur auf einen Klick) */
+function toFree() {
+  if (locked) document.exitPointerLock();
+  if (cfg.cam === 'free') return;
+  free.x = camera.position.x; free.y = camera.position.y; free.z = camera.position.z; free.yaw = rts.yaw; free.pitch = -rts.pitch; flight = null;
+  cfg.cam = 'free'; syncHud(); showHint();
+}
 /* Gamepad (c3pad.js): linker Stick bewegt, rechter lenkt den Blick wie die Maus, Schultertasten hoch/runter, Trigger vor/zurueck */
 let pad = null;
 const mdt_ = dt => Math.min(dt, .1);
@@ -412,7 +554,7 @@ function stepPad(dt) {
   });
   if (!active) return pad.off();
   const s = pad.poll(); if (!s) return;
-  if (s.moving) { lastInput = performance.now(); kick(); }
+  if (s.moving) { lastInput = performance.now(); kick(); sprung.cancel(); }
   if (s.overlay || workspace.isOpen() || (holo && holo.focusing())) return;
   if (!dt || !(s.mx || s.my || s.lx || s.ly || s.lt > .05 || s.rt > .05 || s.lb || s.rb)) return;
   const inv = cfg.invertY ? -1 : 1, up = (s.rb ? 1 : 0) - (s.lb ? 1 : 0);
@@ -487,7 +629,7 @@ function bindInput() {
   cv.addEventListener('pointermove', e => {
     if (pad && (e.movementX || e.movementY)) pad.mouseTookOver();
     mouse.inside = true; if (mouse.dragging && e.buttons === 0) mouse.dragging = null;      // verpasstes Loslassen darf die Drehung nicht blockieren
-    if (locked) { const dx = clamp(e.movementX, -250, 250), dy = clamp(e.movementY, -250, 250), s = .0022 * cfg.sens * (cfg.invertY ? -1 : 1); free.yaw -= dx * .0022 * cfg.sens; free.pitch = clamp(free.pitch - dy * s, -1.55, 1.55); flight = null; return; }
+    if (locked) { sprung.cancel(); if (document.activeElement && document.activeElement.closest('#c3go-box')) return; const dx = clamp(e.movementX, -250, 250), dy = clamp(e.movementY, -250, 250), s = .0022 * cfg.sens * (cfg.invertY ? -1 : 1); free.yaw -= dx * .0022 * cfg.sens; free.pitch = clamp(free.pitch - dy * s, -1.55, 1.55); flight = null; return; }
     const dr = mouse.dragging, dx = e.clientX - mouse.x, dy = e.clientY - mouse.y; mouse.x = e.clientX; mouse.y = e.clientY;
     if (!dr) return; mouse.moved += Math.abs(dx) + Math.abs(dy);
     if (cfg.cam === 'free') { if (mouse.moved > 3) { const s = .0022 * cfg.sens; free.yaw -= dx * s; free.pitch = clamp(free.pitch - dy * s * (cfg.invertY ? -1 : 1), -1.55, 1.55); } return; }
@@ -500,7 +642,7 @@ function bindInput() {
     if (mouse.moved < 5 && dr.btn === 0) { const p = pickAt(e.clientX, e.clientY); if (p) doSelect(p); else if (cfg.cam === 'free') lockMouse(); }      // Leinwaende schliesst nur der Rechtsklick
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('pointerleave', () => { mouse.inside = false; if (!locked) setHover(null); });
+  cv.addEventListener('pointerleave', e => { mouse.inside = false; const t = e.relatedTarget; if (!locked && !(t && t.closest && t.closest('.c3l.k-comp'))) setHover(null); });   // auf ein Bauteil-Schild wechseln ist kein Verlassen (sonst blinkt es)
   cv.addEventListener('pointerenter', e => { mouse.inside = true; mouse.x = e.clientX; mouse.y = e.clientY; });
   cv.addEventListener('dblclick', e => { if (locked) return; const p = pickAt(e.clientX, e.clientY); if (p && SCENE.includes(p.type)) return; if (p) { doSelect(p); setTimeout(focusSelection, 0); } else overview(); });
   cv.addEventListener('wheel', e => {
@@ -563,6 +705,7 @@ function ensureDom() {
       <button class="c3b" id="wsbtn" title="3D-Arbeitsplatz (Q)" hidden><span>✳ Arbeitsplatz</span></button>
       <button class="c3b" id="c3fs" title="Vollbild (Enter)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Vollbild</span></button>
       <button class="c3b" id="c3ov" title="Alles zeigen (F)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg><span>Überblick</span></button>
+      <button class="c3b" id="c3go" title="Zu einem Teil springen (Strg+N oder Strg+K)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.6-4.6"/></svg><span>Springen</span></button>
       <button class="c3b" id="c3sb" title="Einstellungen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Einstellungen</span></button>
       <button class="c3b" id="c3vr" title="Mit einer VR-Brille ansehen (WebXR)" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18v8h-5l-2-2h-4l-2 2H3z"/></svg><span>VR</span></button>
       <button class="c3b" id="c3hb" title="Steuerung (H)">?</button>
@@ -598,8 +741,8 @@ function ensureDom() {
 let hintTimer = 0;
 function hintText() {
   return (cfg.cam === 'rts'
-    ? ['<b>WASD / Pfeile</b> Karte bewegen', '<b>Q / E</b> drehen', '<b>Mausrad</b> zoomen', '<b>Rechte Taste ziehen</b> drehen &amp; neigen', '<b>Linke Taste ziehen</b> verschieben', '<b>Klick</b> auswählen', '<b>Rechtsklick</b> Leinwand schließen', '<b>Doppelklick / Leertaste</b> hinfliegen', '<b>F</b> Überblick', '<b>V</b> Freiflug', '<b>Enter</b> Vollbild']
-    : ['<b>Klick ins Bild</b> Maus einfangen', '<b>Maus</b> umsehen', '<b>WASD</b> fliegen', '<b>Leertaste / Strg</b> hoch / runter', '<b>Shift</b> schneller', '<b>Mausrad</b> Geschwindigkeit', '<b>Klick</b> Ziel im Fadenkreuz auswählen', '<b>Rechtsklick</b> zurück / Leinwand schließen', '<b>Tab / Esc</b> Maus freigeben', '<b>V</b> Strategie', '<b>Enter</b> Vollbild']).concat(conf.hosting() ? ['<b>G</b> Gäste einladen', '<b>J / N</b> Anklopfende reinlassen / abweisen'] : []);
+    ? ['<b>WASD / Pfeile</b> Karte bewegen', '<b>Q / E</b> drehen', '<b>Mausrad</b> zoomen', '<b>Rechte Taste ziehen</b> drehen &amp; neigen', '<b>Linke Taste ziehen</b> verschieben', '<b>Klick</b> auswählen', '<b>Rechtsklick</b> Leinwand schließen', '<b>Doppelklick / Leertaste</b> hinfliegen', '<b>F</b> Überblick', '<b>Strg+N</b> zu einem Teil springen', '<b>V</b> Freiflug', '<b>Enter</b> Vollbild']
+    : ['<b>Klick ins Bild</b> Maus einfangen', '<b>Maus</b> umsehen', '<b>WASD</b> fliegen', '<b>Leertaste / Strg</b> hoch / runter', '<b>Shift</b> schneller', '<b>Mausrad</b> Geschwindigkeit', '<b>Klick</b> Ziel im Fadenkreuz auswählen', '<b>Rechtsklick</b> zurück / Leinwand schließen', '<b>Tab / Esc</b> Maus freigeben', '<b>Strg+N</b> zu einem Teil springen', '<b>V</b> Strategie', '<b>Enter</b> Vollbild']).concat(conf.hosting() ? ['<b>G</b> Gäste einladen', '<b>J / N</b> Anklopfende reinlassen / abweisen'] : []);
 }
 function showHint(force) {
   const h = $q('#c3hint'); if (!h) return; h.innerHTML = hintText().map(t => `<span>${t}</span>`).join(''); h.classList.add('on'); clearTimeout(hintTimer);
@@ -628,11 +771,13 @@ function bindHud() {
   if (conf.GUEST) workspace.guestMode(conf.guestWorkspace);
   workspace.watch(conf.poke);                                  // Gaeste sehen ohne Verzug, wohin sich der Gastgeber dreht
   conf.subscribe(() => { $q('#c3ft-konf').hidden = !conf.hosting(); });
-  conf.attach({ trace: traceHost, ws: workspace, cam: setCam, label: id => nlabel(id), holoTyping: () => !!holo && holo.typingNow(), ensureRoom: () => setSetting('station'), flyRoom: () => { setSetting('station'); doSelect(null); glide(konf.station); },
+  conf.attach({ trace: traceHost, ws: workspace, cam: setCam, inStation: () => cfg.setting === 'station',
+    clear: () => { kino.stand(); holo.untype(); flight = null; doSelect(null); dropKeys(); },      // vor Fuehrung und Termin: alles aus der Hand
+    warp: to => { toFree(); to = { ...to, yaw: nearYaw(free.yaw, to.yaw) }; flight = { t: 0, from: { x: free.x, y: free.y, z: free.z, yaw: free.yaw, pitch: free.pitch }, to }; kick(); }, label: id => nlabel(id), holoTyping: () => !!holo && holo.typingNow(), ensureRoom: () => setSetting('station'), flyRoom: () => { setSetting('station'); doSelect(null); glide(konf.station); },
     pose: () => { const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'), p = camera.position; return [p.x, p.y, p.z, e.y, e.x].map(v => Math.round(v * 100) / 100); } });
   workspace.probe({ label: nlabel, dropKeys: () => { dropKeys(); holo.untype(); kino.stand(); conf.stand(); }, trace: traceHost })   // beim Einsteigen: keine Leinwand tippt weiter, kein Kinoplatz faengt Tasten
     .then(ok => { $q('#wsbtn').hidden = !ok; if (ok) { addPortal(); kick(); } });
-  on('#c3vr', 'click', () => vr && vr.toggle()); on('#c3fs', 'click', toggleFs); on('#c3ov', 'click', overview); on('#c3hb', 'click', () => showHint(true)); on('#c3sb', 'click', () => { const s = $q('#c3set'); s.hidden = !s.hidden; $q('#c3sb').classList.toggle('on', !s.hidden); syncHud(); });
+  on('#c3vr', 'click', () => vr && vr.toggle()); on('#c3fs', 'click', toggleFs); on('#c3ov', 'click', overview); on('#c3go', 'click', e => { e.currentTarget.blur(); sprung.open(); }); on('#c3hb', 'click', () => showHint(true)); on('#c3sb', 'click', () => { const s = $q('#c3set'); s.hidden = !s.hidden; $q('#c3sb').classList.toggle('on', !s.hidden); syncHud(); });
   const rng = (id, key, f) => { on(id, 'input', e => { cfg[key] = +e.target.value; saveCfg(); syncHud(); if (f) f(); }); on(id, 'change', e => e.target.blur()); };
   rng('#s-sens', 'sens'); rng('#s-speed', 'speed'); rng('#s-fov', 'fov');
   const chk = (id, key) => on(id, 'change', e => { cfg[key] = e.target.checked; saveCfg(); syncHud(); e.target.blur(); });
@@ -704,9 +849,13 @@ function updateLabels() {
   const near0 = st ? st.near(cfg.cam, rts, camera) : null, inView = id => !st || (near0 && st.stationOf(id) === near0);
   const compShow = new Set();                                                  // Bauteil-Schilder: nur die naechsten wenigen, dazu das Angezeigte/Ausgewaehlte
   if (cfg.labels) {
-    const cand = Object.values(city.comps).filter(c => inView(c.node)).map(c => ({ c, d: cp.distanceTo(_v.set(c.x, 2, c.z)) })).filter(q => q.d < (cfg.cam === 'free' ? 46 : 52)).sort((a, b) => a.d - b.d).slice(0, 7);
+    const cand = Object.values(city.comps).filter(c => inView(c.node)).map(c => ({ c, d: cp.distanceTo(_v.set(c.x, 2, c.z)) })).filter(q => q.d < (cfg.cam === 'free' ? 60 : 105)).sort((a, b) => a.d - b.d).slice(0, 7);
     cand.forEach(q => compShow.add(q.c.id));
-    Object.values(city.nodes).forEach(o => { if (o.comps.length > 6 && inView(o.comps[0].node) && cp.distanceTo(_v.set(o.x, 2, o.z)) < 175) o.comps.forEach(c => compShow.add(c.id)); });   // ein voll besetzter Server: alle Dienste beim Namen
+    Object.values(city.nodes).forEach(o => {                                   // ein voll besetzter Server: alle Dienste beim Namen
+      if (o.comps.length <= 6 || !inView(o.comps[0].node)) return;
+      _v.set(0, 0, 0); o.comps.forEach(c => { _v.x += c.x / o.comps.length; _v.z += c.z / o.comps.length; }); _v.y = 2;
+      if (cp.distanceTo(_v) < 260) o.comps.forEach(c => compShow.add(c.id));
+    });
     if (hover && hover.type === 'comp') compShow.add(hover.id); if (S.sel && S.sel.comp) compShow.add(S.sel.comp);
   }
   city.labels.forEach(l => {
@@ -735,7 +884,8 @@ function declutter(selId) {
   }
   const kb = st && kino.box(); if (kb) taken.push(kb);
   const vb = st && konf.box(); if (vb) taken.push(vb);
-  const rank = l => l.ride ? -1 : l.kind === 'station' ? 0 : l.kind === 'node' ? (l.id === selId ? 1 : hover && hover.type === 'node' && hover.id === l.id ? 2 : 3) : l.kind === 'comp' ? 5 : 4;
+  const held = l => l.kind === 'comp' && ((hover && hover.type === 'comp' && hover.id === l.id) || (S.sel && S.sel.comp === l.id));
+  const rank = l => l.ride ? -1 : held(l) ? 2.5 : l.kind === 'station' ? 0 : l.kind === 'node' ? (l.id === selId ? 1 : hover && hover.type === 'node' && hover.id === l.id ? 2 : 3) : l.kind === 'comp' ? 5 : 4;
   const list = city.labels.concat(Object.values(city.figs).map(f => f.lbl)).filter(l => l.vis);
   const cp = camera.position, free = r => !taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
   list.forEach(l => { l.pri = rank(l) * 1e5 + (l.kind === 'station' ? 0 : cp.distanceTo(l.anchor)); });
@@ -744,9 +894,10 @@ function declutter(selId) {
     const key = l.html + l.el.className + (o.width < 700 ? '|s' : '');
     if (!l.w || l.wKey !== key) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; l.wKey = key; }
     const w = l.w * l.k, h = l.h * l.k, sx = l.kind === 'station' && w < o.width - 12 ? clamp(l.sx, w / 2 + 6, o.width - w / 2 - 6) : l.sx, x = sx - w / 2;
-    const tries = l.kind === 'station' || l.ride ? [0, -h - 6, h + 6, -2 * h - 12, 2 * h + 12, -3 * h - 18, 3 * h + 18] : l.kind === 'node' ? [0, -h - 3, h + 3, -2 * h - 6] : l.kind === 'comp' ? [0, -h - 2, h + 2] : [0];
+    const tries = l.kind === 'station' || l.ride ? [0, -h - 6, h + 6, -2 * h - 12, 2 * h + 12, -3 * h - 18, 3 * h + 18] : l.kind === 'node' ? [0, -h - 3, h + 3, -2 * h - 6] : l.kind === 'comp' ? (l.el.classList.contains('c3flat') ? [0, -h - 2, h + 2, -2 * h - 4, 2 * h + 4] : [0, -h - 2, h + 2]) : [0];
     if (l.dy && tries.includes(l.dy) && !l.el.classList.contains('c3flat')) tries.unshift(l.dy);                  // Modulschilder auf Kacheln: zurueck in die Reihe, sobald Platz ist
-    let ok = null;
+    if (held(l) && hover && hover.id === l.id && l.dy != null) tries.unshift(l.dy);
+    let ok = null, ox = 0;
     for (const dy of tries) {
       const r = [x - 2, l.sy - h + dy - 2, x + w + 2, l.sy + dy + 2];
       if (r[1] >= 0 && r[3] <= o.height + 2 && free(r)) { ok = dy; taken.push(r); break; }
@@ -755,8 +906,12 @@ function declutter(selId) {
       const r = [x - 2, y - h - 2, x + w + 2, y + 2];
       if (free(r)) { ok = y - l.sy; taken.push(r); break; }
     }
+    if (ok === null && l.el.classList.contains('c3flat')) for (const dx of [w * .6, -w * .6]) {    // volle Rundplattform: notfalls seitlich neben das Modul
+      const r = [x + dx - 2, l.sy - h - 2, x + dx + w + 2, l.sy + 2];
+      if (r[1] >= 0 && r[3] <= o.height + 2 && free(r)) { ok = 0; ox = dx; taken.push(r); break; }
+    }
     l.el.style.visibility = ok === null ? 'hidden' : '';
-    if (ok !== null) { l.dy = ok; l.el.style.transform = `translate(${l.sx.toFixed(1)}px,${(l.sy + ok).toFixed(1)}px) translate(-50%,-100%) scale(${l.k.toFixed(2)})`.replace(l.sx.toFixed(1) + 'px', sx.toFixed(1) + 'px'); }
+    if (ok !== null) { l.dy = ok; l.el.style.transform = `translate(${l.sx.toFixed(1)}px,${(l.sy + ok).toFixed(1)}px) translate(-50%,-100%) scale(${l.k.toFixed(2)})`.replace(l.sx.toFixed(1) + 'px', (sx + ox).toFixed(1) + 'px'); }
   }
 }
 const _rc = new THREE.Raycaster(), _dir = new V3();
@@ -802,8 +957,20 @@ function emit3d(ids, hex, opt = {}) {
 }
 /* ---------------------------------------------------------------- fuer den 3D-Arbeitsplatz: die Auftragsverfolgung */
 const hooks = new Set();                                   // laufen in jedem Bild mit
+let traceBack = null;                                       // Kamera-Art vor einer Verfolgung
 const traceHost = {
   THREE,
+  /* Mitfliegen geht nur in der Stadtansicht und nicht vom Sessel oder aus einer Einzelansicht: vorher aufstehen, danach wie es war */
+  begin() {
+    if (!city) return;
+    if (kino) kino.stand(); conf.stand(); flight = null; doSelect(null); dropKeys();
+    if (cfg.cam !== 'rts') { traceBack = cfg.cam; setCam('rts'); }
+  },
+  end() {
+    if (!traceBack) return;
+    const d = camera.position; free.x = d.x; free.y = d.y; free.z = d.z; free.yaw = rts.yaw; free.pitch = -rts.pitch; flight = null;
+    cfg.cam = traceBack; traceBack = null; saveCfg(); syncHud(); showHint();               // ohne Maus zu fangen: das tut der erste Klick
+  },
   hook(f) { hooks.add(f); kick(); return () => hooks.delete(f); },
   add(o) { city && city.g.add(o); }, remove(o) { o.parent && o.parent.remove(o); },
   /* Ort eines Rechners (oder Bauteils): y0 Boden, y Oberkante, r Halbmesser; '#claude' ist die Claude-Station */
@@ -837,19 +1004,17 @@ function claudeTraffic(e) {
   if (!back) emit3d(['#claude', t], h, { r: 15, dur: 1.5 });
   if (back || api) emit3d([t, '#claude'], api ? '#ffc9ae' : h, { r: 12, dur: api ? 2.3 : 1.5 });
 }
-function pulse3d(id, hex) {
-  if (!city || !city.nodes[id] || isStill()) return; const o = city.nodes[id]; o.flash = 1;
-  const m = new THREE.Mesh(new THREE.RingGeometry(1, 1.12, 48), new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: .4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); m.rotation.x = -Math.PI / 2; m.position.set(o.x, .8, o.z); city.g.add(m); city.fx.push({ m, t: 0, r: Math.max(o.w, o.d) * .6 + 2 });
+function flash3d(id) {
+  if (city && city.nodes[id] && !isStill()) city.nodes[id].flash = 1;
 }
 function stepFx(dt) {
   if (!city) return; const now = performance.now();
   for (let i = city.parts.length - 1; i >= 0; i--) {
     const p = city.parts[i]; p.d += p.speed * dt; const L = p.cum[p.cum.length - 1];
-    if (p.d >= L) { city.g.remove(p.sp); p.trail.forEach(t => city.g.remove(t)); p.sp.material.dispose(); p.trail.forEach(t => t.material.dispose()); city.parts.splice(i, 1); pulse3d(p.dest, p.hex); continue; }
+    if (p.d >= L) { city.g.remove(p.sp); p.trail.forEach(t => city.g.remove(t)); p.sp.material.dispose(); p.trail.forEach(t => t.material.dispose()); city.parts.splice(i, 1); flash3d(p.dest); continue; }
     const at = d => { let k = 1; while (k < p.cum.length - 1 && p.cum[k] < d) k++; const f = clamp((d - p.cum[k - 1]) / (p.cum[k] - p.cum[k - 1] || 1), 0, 1), a = p.pts[k - 1], b = p.pts[k]; return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f)]; };
     const q = at(p.d); p.sp.position.set(q[0], q[1], q[2]); p.trail.forEach((t, i2) => { const r = at(Math.max(0, p.d - (i2 + 1) * 2.2)); t.position.set(r[0], r[1], r[2]); });
   }
-  for (let i = city.fx.length - 1; i >= 0; i--) { const f = city.fx[i]; f.t += dt / 1.1; if (f.t >= 1) { city.g.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); city.fx.splice(i, 1); continue; } f.m.scale.setScalar(f.r * (1 + f.t * 1.6)); f.m.material.opacity = (1 - f.t) * .38; }
   city.roads.forEach(r => {
     if (r.svc) { const a = (city.traffic || {})[r.key]; const k = a ? clamp(1 - (now - a) / 1800, 0, 1) : 0; r.line.material.color.setRGB(lerp(.16, .5, k), lerp(.29, .85, k), lerp(.52, 1, k)); return; }
     const a = (city.traffic || {})[r.key], k = a ? clamp(1 - (now - a) / 1800, 0, 1) : 0, base = r.on ? [.16, .26, .46] : [.07, .1, .17];
@@ -920,7 +1085,6 @@ function stepWork(dt) {
     const work = figuresAt(o.id).all.filter(e => !e.via && e.j.state === 'run');
     if (!work.length) { if (o.sparks) o.sparks.forEach(s => s.visible = false); return; }
     const hex = jcol(work[0].j);
-    o.nextPing = (o.nextPing ?? 0) - dt; if (o.nextPing <= 0) { o.nextPing = 1.7; pulse3d(o.id, hex); }
     if (!o.sparks) o.sparks = Array.from({ length: st ? 3 : 7 }, (_, i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: hex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.scale.setScalar(1.8); s.userData.i = i; city.g.add(s); return s; });
     o.sparks.forEach(s => { const i = s.userData.i, p = (clock * .42 + i / 7 + (hash(o.id) % 5) / 5) % 1; s.visible = true; s.material.color.set(hex); s.material.opacity = 1 - p; s.position.set(o.x + Math.sin(i * 2.3 + o.x) * o.w * .3, .5 + o.h + 1 + p * 11, o.z + Math.cos(i * 1.7 + o.x) * o.d * .3); });
   });
@@ -992,7 +1156,7 @@ function needDraw(now) {
   return now - drawAt > 1000;
 }
 function autoQuality(raw) {
-  if (raw > .5 || !fx) return;                                              // Pause (anderer Tab) zaehlt nicht
+  if (raw > .5 || !fx || warming) return;                                              // Pause (anderer Tab) zaehlt nicht
   gov(raw, performance.now());
   if (fx.weak && fx.level === 'high') return;                               // dort regelt allein der Wuselfaktor
   if (cfg.quality !== 'auto' || performance.now() < autoFrom) return;                    // feste Stufe wird nie veraendert
@@ -1028,12 +1192,17 @@ function applyQuality() {
   fx.setLevel(cfg.quality === 'auto' ? (fx.autoStart || 'high') : cfg.quality, 'user'); resize();
 }
 let sun, hemi, amb, fx, vr;
+let repaint = 0;                                          // so viele Bilder auch dann noch zeichnen, wenn die Seite ruht (neu gebaut, neue Groesse)
 function frame(ts, xr) {
   if (!xr && vr && vr.on) { kino.leaveView(); konf.leaveView(); holo.sync(); return; } if (!xr) raf = requestAnimationFrame(frame); if (!active || !city || window.__lkEgg) { kino.leaveView(); konf.leaveView(); holo.sync(); return; }
   if (!xr && kino.hold()) {                                   // Film laeuft: die Szene steht, gezeichnet wird nur nach Aenderungen (und alle 5 s)
     lastT = ts / 1000; drawn = false; GOV.from = 0; stepCamera(0); kino.update(ts); if (kino.takeRender()) fx.render(0); return;
   }
   if (!xr && holo.frozen()) { lastT = ts / 1000; stepCamera(0); holo.update(ts); return; }      // Leinwand gross: die Stadt wird nicht gerechnet
+  if (!xr && !warming && window.lkResting && window.lkResting() && !(conf.st && conf.st.active) && !(kino && (kino.busy() || kino.seated())) && !(konf && (konf.busy() || konf.seated()))) {      // ruht (app.js): das letzte Bild bleibt stehen
+    if (!repaint) { lastT = ts / 1000; GOV.from = 0; drawn = false; return; }
+    repaint--; kick();
+  }
   const t = ts / 1000, raw = t - lastT || .016, dt = Math.min(.25, raw); lastT = t; autoQuality(raw);
   const still = !xr && isStill(), adt = still ? 0 : dt; clock += adt;
   const PF = window.__prof ? (window.__pf ||= {}) : null, T = PF ? (k, t0) => { PF[k] = (PF[k] || 0) + performance.now() - t0; } : null, t00 = PF ? performance.now() : 0;
@@ -1062,6 +1231,7 @@ function frame(ts, xr) {
   if (xr) { fx.update(dt, clock, true); renderer.render(scene, camera); return; }
   if (!xr) kino.update(ts);
   holo.update(ts);
+  if (warming) return;                                        // warm() zeichnet selbst, hinter der Ladeanzeige
   if (holo.over() || kino.seated() || konf.seated()) setHover(null);
   else if ((cfg.cam === 'free' && locked) || (pad && pad.active())) { if (!mouse.hoverAt || ts - mouse.hoverAt > 90) { mouse.hoverAt = ts; setHover(pickAt(0, 0, true)); } }
   else if (mouse.inside && !mouse.dragging && (!mouse.hoverAt || ts - mouse.hoverAt > 70)) { mouse.hoverAt = ts; setHover(pickAt(mouse.x, mouse.y)); }
@@ -1070,7 +1240,7 @@ function frame(ts, xr) {
   const t1 = PF ? performance.now() : 0; fx.update(adt, clock, cfg.cam === 'free'); PF && T('d_fxupd', t1); const t2 = PF ? performance.now() : 0; if (!holo.calm()) fx.render(dt); PF && T('e_render', t2); if (kino.seated() || konf.seated()) return; const t3 = PF ? performance.now() : 0; updateLabels(); PF && T('f_labels', t3);
   const t4 = PF ? performance.now() : 0; if (still || !frame.m || ts - frame.m > 120) { frame.m = ts; drawMap(); } PF && T('g_map', t4); if (PF) PF.n = (PF.n || 0) + 1;
 }
-function resize() { if (!renderer) return; const c = $q('#c3'), w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; fx.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); if (kino) kino.invalidate(); }
+function resize() { if (!renderer) return; const c = $q('#c3'), w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; fx.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); repaint = 2; if (kino) kino.invalidate(); }
 
 /* ================================================================== Start / Verknuepfung mit der 2D-Oberflaeche */
 function init() {
@@ -1096,7 +1266,7 @@ function init() {
   ['pointerdown', 'wheel', 'keydown'].forEach(ev => addEventListener(ev, () => { lastInput = performance.now(); }, true));
   holo = createHolo({ camera: () => camera, cam: () => cfg.cam, active: () => active && !(kino && kino.seated()) && !(konf && konf.seated()), locked: () => locked, vr: () => !!(vr && vr.on),
     depth: () => cfg.cam === 'free' ? 18 : clamp(rts.dist * .4, 20, 120),
-    settled: () => !(kino && kino.returning()) && !(konf && konf.returning()) && (cfg.cam === 'free' ? !flight : Math.abs(rts.dist - goal.dist) < 3 && Math.abs(rts.tx - goal.tx) < 2 && Math.abs(rts.tz - goal.tz) < 2 && Math.abs(rts.ty - goal.ty) < 1 && Math.abs(rts.yaw - goal.yaw) < .03 && Math.abs(rts.pitch - goal.pitch) < .03),
+    settled: () => !sprung.flying() && !(kino && kino.returning()) && !(konf && konf.returning()) && (cfg.cam === 'free' ? !flight : Math.abs(rts.dist - goal.dist) < 3 && Math.abs(rts.tx - goal.tx) < 2 && Math.abs(rts.tz - goal.tz) < 2 && Math.abs(rts.ty - goal.ty) < 1 && Math.abs(rts.yaw - goal.yaw) < .03 && Math.abs(rts.pitch - goal.pitch) < .03),
     flying: () => cfg.cam === 'free' && !!flight,
     deselect: () => doSelect(null), clearHover: () => setHover(null), dropKeys, kick: () => kick(), covered: () => workspace.isOpen() || consent.isOpen(),
     relock: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); lockMouse(); clearTimeout(holo.rt); holo.rt = setTimeout(() => { if (active && cfg.cam === 'free' && !locked && !holo.focusing()) lockMouse(); }, 1300); } });      // direkt nach Esc sperrt der Browser das Einfangen kurz
@@ -1106,6 +1276,7 @@ function init() {
   konf = createKonf({ camera: () => camera, cfg, active: () => active && !!st, vr: () => !!(vr && vr.on), kick, relabel: () => applyState(), portal: () => city && city.portal && city.portal.position,
     prepare: () => { if (document.pointerLockElement) document.exitPointerLock(); kino.stand(); holo.untype(); dropKeys(); mouse.dragging = null; flight = null; doSelect(null); setHover(null); holo.sync(); } });
   if (cfg.setting === 'station') applySetting();
+  sprung.attach(jumpHost);
   bindInput(); bindHud(); new ResizeObserver(resize).observe($q('#c3')); window.addEventListener('resize', resize);
   ready = true; syncHud();
 }
@@ -1115,27 +1286,27 @@ function wrapGlobals() {
   const _select = select; select = sel => { _select(sel); if (active) { holo.onSelect(sel, internalPick); syncSelection(); if (!internalPick && !holo.clicking() && !(kino && kino.holdCam()) && sel && city && city.sel) setTimeout(focusSelection, 0); } };
   const _onTick = onTick; onTick = t => { _onTick(t); if (active) { rebuildIfNeeded(); applyState(); syncLanes(); syncFigures(); syncSelection(); } };
   const _emit = emit; emit = (ids, h, o) => { _emit(ids, h, o); if (active) emit3d(ids, h, o); };
-  const _onEvent = onEvent; onEvent = e => { _onEvent(e); if (e && e.type !== 'ping') kicks = Math.max(kicks, 3); if (active && st && e && e.type === 'evt') claudeTraffic(e); if (active && e && e.type === 'evt' && (e.kind === 'tool' || e.kind === 'spawn' || e.kind === 'msg') && !(e.targets || []).filter(t => S.N[t]).length) pulse3d(S.home, jcol(S.jobs[e.job] || {}) || '#8ab4ff'); };
+  const _onEvent = onEvent; onEvent = e => { _onEvent(e); if (e && e.type !== 'ping') kicks = Math.max(kicks, 3); if (active && st && e && e.type === 'evt') claudeTraffic(e); if (active && e && e.type === 'evt' && (e.kind === 'tool' || e.kind === 'spawn' || e.kind === 'msg') && !(e.targets || []).filter(t => S.N[t]).length) flash3d(S.home); };
   const _applyMode = applyMode; applyMode = function () { _applyMode.apply(this, arguments); if (active) { rebuildIfNeeded(); } };
 }
 function rebuildIfNeeded() {
   if (!S.topo || !ready) return;
   const key = buildKey();
-  if (!city || key !== built) { document.querySelectorAll('#c3lbl .c3l').forEach(e => e.remove()); buildCity(); overviewOnce(); }
+  if (!city || key !== built) { const intro = !didOverview; document.querySelectorAll('#c3lbl .c3l').forEach(e => e.remove()); buildCity(); overviewOnce(); warm(intro); }
 }
 let didOverview = false;
 function overviewOnce() { if (didOverview || !city) return; didOverview = true; overview(); Object.assign(rts, goal); rts.dist = goal.dist * 1.8; rts.yaw = goal.yaw - .9; rts.pitch = .45; placeCamera(0); }
 
 export function enter() {
   if (active) return;
-  if (!ready) { try { init(); } catch (e) { console.error(e); document.body.classList.remove('v3d'); alert('3D-Ansicht nicht möglich: ' + e.message); return false; } }
+  if (!ready) { try { init(); } catch (e) { console.error(e); uncover(); document.body.classList.remove('v3d'); alert('3D-Ansicht nicht möglich: ' + e.message); return false; } }
   wrapGlobals(); active = true; autoFrom = performance.now() + 15000; lastT = performance.now() / 1000; const c = $q('#c3'); c.hidden = false;
   const tk = $q('#ticker'); if (tk && tk.parentElement !== c) { c.appendChild(tk); }
   document.body.classList.add('v3d'); document.body.classList.toggle('v3d-fs', isFs());
-  resize(); rebuildIfNeeded(); overviewOnce(); syncHud(); showHint(); if (cfg.cam === 'free') lockMouse(); if (!raf) raf = requestAnimationFrame(frame); return true;
+  resize(); rebuildIfNeeded(); if (warmed !== city && !warming) warm(false); overviewOnce(); syncHud(); showHint(); if (cfg.cam === 'free') lockMouse(); if (!raf) raf = requestAnimationFrame(frame); return true;
 }
 export function leave() {
-  if (!active) return; kino.leaveView(); active = false; if (document.pointerLockElement) document.exitPointerLock(); cancelAnimationFrame(raf); raf = 0;
+  if (!active) return; stopWarm(); kino.leaveView(); active = false; if (document.pointerLockElement) document.exitPointerLock(); cancelAnimationFrame(raf); raf = 0;
   $q('#c3').hidden = true; const tk = $q('#ticker'); if (tk && tk.parentElement !== world) world.appendChild(tk);
   document.body.classList.remove('v3d', 'v3d-fs'); holo.sync(); setHover(null); layout(); fit();
 }
@@ -1153,6 +1324,7 @@ setInterval(() => {
   }));
 }, 200);
 
-export const dbg = { kick: () => kick(), applyQuality, setSetting, flyToStation, get st() { return st; }, doSelect, focusSelection, GOV, get fx() { return fx; }, SKY, rts, goal, free, cfg, setCam, overview, focusOn, setHover, get city() { return city; }, get camera() { return camera; }, get renderer() { return renderer; }, get holo() { return holo; }, get kino() { return kino && kino.dbg; }, pickAt, sync() { syncLanes(); syncFigures(); } };
+export const dbg = { get warming() { return warming; }, get loaded() { return !!city && warmed === city && !warming; }, skipWarm() { stopWarm(); warmed = city; }, kick: () => kick(), trace: traceHost, rearm() { didOverview = false; }, applyQuality, setSetting, flyToStation, get st() { return st; }, doSelect, focusSelection, GOV, get fx() { return fx; }, SKY, rts, goal, free, cfg, setCam, overview, focusOn, setHover, get city() { return city; }, get camera() { return camera; }, get renderer() { return renderer; }, get holo() { return holo; }, get kino() { return kino && kino.dbg; }, pickAt, sync() { syncLanes(); syncFigures(); },
+  replay() { Object.values(city.figs).forEach(f => startTravel(f, st && f.station === st.stations[0] ? '#claude' : f.node)); } };   // Weg der Auftraege noch einmal zeigen
 
 window.lk3d = dbg;

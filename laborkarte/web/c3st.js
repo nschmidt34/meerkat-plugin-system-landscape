@@ -6,6 +6,7 @@ import * as THREE from './vendor/three.module.min.js';
 import { clamp, hash, rng, glowTex, canvasTex } from './c3kit.js';
 import { createSpace } from './c3st_space.js';
 import { createHighway } from './c3highway.js';
+import { logo3d, hasLogo } from './c3logo.js';
 export { createSpace };
 
 const V3 = THREE.Vector3, Col = THREE.Color, M4 = THREE.Matrix4, TAU = Math.PI * 2;
@@ -71,6 +72,43 @@ export function glowMat() {
 export const meshOf = (parts, mat) => new THREE.Mesh(parts.geometry(), mat);
 
 /* ------------------------------------------------------------------ Module (lokal: Ursprung auf dem Deck, +z zeigt nach aussen) */
+/* Dienste im Netz: statt eines Stationsmoduls das drehende Logo auf einem Sockel */
+function logoModule({ H, G, A, ctx }) {
+  H.cyl(7, 9, 3, 0, 1.5, 0, H2, 24); H.cyl(1.2, 2.4, 7, 0, 6, 0, H1, 10); G.tor(7.2, .25, 0, 3.1, 0, mul(COOL, 1.3)); G.tor(3.2, .2, 0, 9.6, 0, mul(COOL, 1.3));
+  const l = logo3d({ logo: ctx.n.logo, size: 20, phase: hash(ctx.n.id) % 6 }); l.position.y = 21; ctx.g.add(l);
+  return { w: 22, d: 22, h: 32 };
+}
+/* Internet-Knoten ("ixp": true): das Zeichen schwebt ueber der Mitte des Autobahnrings und schaut zur Kamera, damit es lesbar bleibt */
+function ixpModule({ H, G, ctx }) {
+  H.cyl(11, 14, 3, 0, 1.5, 0, H2, 48); H.cyl(6, 9, 4, 0, 5, 0, H4, 48); G.tor(11.4, .35, 0, 3.1, 0, mul(COOL, 1.6), Math.PI / 2, 0, 0, 64); G.tor(6.4, .28, 0, 7.1, 0, [1.6, 1.7, 2], Math.PI / 2, 0, 0, 48);
+  H.cyl(.7, 1.4, 7, 0, 10, 0, H1, 12);
+  const l = logo3d({ logo: ctx.n.logo, icon: ctx.n.icon || 'globe', size: 32, side: 0x8a93a8, thick: .06, motion: (o, s, cam) => {
+    const e = o.matrixWorld.elements, c = cam.matrixWorld.elements, dx = c[12] - e[12], dz = c[14] - e[14];
+    o.rotation.order = 'YXZ'; o.rotation.y = Math.atan2(dx, dz) + Math.sin(s * .6) * .2; o.rotation.x = -.85 * Math.atan2(c[13] - e[13], Math.hypot(dx, dz)); } });
+  l.position.y = 30; ctx.g.add(l);
+  return { w: 24, d: 24, h: 46 };
+}
+/* Autobahnschild: blaue Tafel mit weissem Rand, darauf der Name des Internet-Knotens */
+const signs = new Map();
+function ixpSign(name) {
+  if (signs.has(name)) return signs.get(name);
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192;
+  const g = cv.getContext('2d'); g.fillStyle = '#10458f'; g.fillRect(0, 0, 512, 192); g.strokeStyle = '#fff'; g.lineWidth = 8; g.beginPath(); g.roundRect(10, 10, 492, 172, 18); g.stroke();
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 68px system-ui,sans-serif'; g.fillText(name, 256, 68, 460); g.font = '600 46px system-ui,sans-serif'; g.fillText('Internet  ↑', 256, 136, 460);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; signs.set(name, tex); return tex;
+}
+/* Schilderbruecke quer ueber den Ring bei Winkel a; inner/outer: Stuetzen innen und aussen neben der Fahrbahn */
+function gantry(H, G, g, cx, cz, a, inner, outer, name) {
+  const sx = Math.sin(a), sz = Math.cos(a), mid = (inner + outer) / 2, ry = a - Math.PI / 2, Y = 13;
+  for (const r of [inner, outer]) H.box(.9, Y, .9, sx * r, Y / 2, sz * r, H3, ry);
+  H.box(outer - inner + 1, .8, .8, sx * mid, Y, sz * mid, H2, ry); H.box(outer - inner + 1, .5, .5, sx * mid, Y - 1.6, sz * mid, H2, ry);
+  G.sph(.6, sx * inner, Y + 1, sz * inner, [2.2, 1.5, .4], 8); G.sph(.6, sx * outer, Y + 1, sz * outer, [2.2, 1.5, .4], 8);
+  const geo = new THREE.PlaneGeometry(15, 5.6), mat = new THREE.MeshBasicMaterial({ map: ixpSign(name) });
+  for (const side of [0, Math.PI]) {
+    const m = new THREE.Mesh(geo, mat), n = a + Math.PI / 2 + side;
+    m.position.set(cx + sx * mid + Math.sin(n) * .55, .5 + Y + 1.2, cz + sz * mid + Math.cos(n) * .55); m.rotation.y = n; m.userData.noBatch = true; g.add(m);
+  }
+}
 const ICON_KIND = { brain: 'hub', router: 'router', laptop: 'cupola', gpu: 'reactor', server: 'vault', mini: 'iss', printer: 'fab', board: 'probe', globe: 'globe', cloud: 'shield', cloudserver: 'habitat', disk: 'cargo', mail: 'mail', git: 'yard', spark: 'spire', pulse: 'radar' };
 function solarWing(H, x, y, z, len, wid, ry = 0, n = 4) {
   const c = Math.cos(ry), s = Math.sin(ry);
@@ -78,32 +116,31 @@ function solarWing(H, x, y, z, len, wid, ry = 0, n = 4) {
   for (let i = 0; i < n; i++) { const t = (i + .5) / n * len - len / 2; for (const side of [-1, 1]) { const u = side * (wid / 4 + .2); H.box(len / n * .9, .14, wid / 2, x + c * t + s * u, y, z - s * t + c * u, i % 2 ? SOLAR2 : SOLAR, ry); } }
 }
 const MOD = {
-  hub(k) {
-    const { H, G, A, mov } = k, R = 29;
-    H.cyl(R + 3, R + 5, 2.4, 0, 1.2, 0, H2, 48); H.tor(R + 1, .8, 0, 2.6, 0, H1);
-    for (let i = 0; i < 8; i++) H.tor(R, .45, 0, 2.4, 0, H1, 0, i * Math.PI / 8, 0, 40, Math.PI);
-    H.tor(R * .707, .35, 0, 2.4 + R * .707, 0, H1);
-    for (const [r, c] of [[9, A], [15, mul(A, .6)], [21, mul(A, .4)], [R - 1.5, mul(A, .8)]]) G.tor(r, .22, 0, 2.5, 0, c, Math.PI / 2, 0, 0, 72);
-    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; G.box(.3, .12, 11, Math.sin(a) * 15, 2.5, Math.cos(a) * 15, mul(A, .35), a); }
-    G.band(R + 4.1, 1.3, 72, WIN, 1.3, .7);
-    H.cyl(.5, 1.5, 58, 0, 2.4 + R + 28, 0, H1, 10);
-    for (const [y, r] of [[R + 12, 6.5], [R + 26, 4.5], [R + 39, 3]]) { H.tor(r, .3, 0, y, 0, H2); G.tor(r + .1, .16, 0, y + .45, 0, COOL); H.box(r * 2, .25, .25, 0, y, 0, H2); H.box(.25, .25, r * 2, 0, y, 0, H2); }
-    G.sph(1.1, 0, R + 61.5, 0, mul(A, 2));
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(9.5), new THREE.MeshStandardMaterial({ color: k.col, emissive: k.col, emissiveIntensity: .85, roughness: .15, metalness: .2, flatShading: true }));
-    gem.scale.y = 1.35; gem.position.y = 17.5; k.ctx.g.add(gem); k.ctx.lights.push({ m: gem.material, base: .85 });
-    const O = new Parts(); O.tor(14.5, .22, 0, 0, 0, mul(A, 2.2), 1.25, 0, 0, 72); O.tor(17.5, .16, 0, 0, 0, mul(A, 1.6), 1.9, 0, .5, 72);
-    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; O.add(unit('oct', () => { const g = new THREE.OctahedronGeometry(1); return g; }), mul(A, 2.6), Math.sin(a) * 20.5, Math.sin(a * 2) * 4, Math.cos(a) * 20.5, 0, a, 0, 1.3, 2, 1.3); }
-    const orb = mov(O, 'glow'); orb.position.y = 17.5;
-    k.ctx.anims.push((t) => { gem.rotation.y = t * .35; gem.position.y = 17.5 + Math.sin(t * .8) * 1.2; orb.rotation.y = -t * .22; orb.position.y = gem.position.y; });
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 16, 0, TAU, 0, Math.PI / 2), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uC: { value: new Col(.25, .45, .95) } },
-      vertexShader: `varying vec3 vN, vV; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vV = -mv.xyz; vN = normalMatrix*normal; gl_Position = projectionMatrix*mv; }`,
-      fragmentShader: `uniform vec3 uC; varying vec3 vN, vV; void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.4); gl_FragColor = vec4(uC*(f*.85 + .025), 1.);
-        #include <colorspace_fragment>
-      }`,
-    }));
-    glass.position.y = 2.4; glass.renderOrder = 5; k.ctx.g.add(glass);
-    return { w: 62, d: 62, h: 46, pad: 0 };
+  hub({ H, G, A, ctx }) {                                  // die Claude-Station: gross das drehende Zeichen, schwebend ueber einem gestuften Sockel
+    H.cyl(20, 25, 3, 0, 1.5, 0, H2, 6); H.cyl(12, 17, 5, 0, 5.5, 0, H4, 6);
+    G.tor(20.4, .45, 0, 3.1, 0, mul(A, 1.3), Math.PI / 2, 0, 0, 6); G.tor(12.4, .4, 0, 8.1, 0, mul(A, 1.7), Math.PI / 2, 0, 0, 6);
+    const Y = 54, soft = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false };
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(13, 9, 26, 6, 1, true), new THREE.MeshBasicMaterial({ ...soft, color: 0xe8825f, opacity: .14, side: THREE.DoubleSide }));
+    beam.position.y = 21;
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ ...soft, map: glowTex(), color: 0xff9466, opacity: .5 }));
+    halo.position.y = Y; halo.scale.setScalar(108);
+    const l = logo3d({ logo: 'claude', size: 68, front: 1.2, side: 0xc9c2c8,          // dreht sich wie ein Rad und schwenkt nur: nie nur die schmale Kante
+      motion: (o, s) => { o.rotation.z = -s * .45; o.rotation.y = Math.sin(s * .55) * .65; } }); l.position.y = Y;
+    const orbit = new THREE.Group(), tilt = new THREE.Group(); tilt.position.y = Y; tilt.rotation.z = .3; tilt.add(orbit);
+    const bright = new THREE.MeshBasicMaterial({ color: new Col(2.6, 1.3, .8) });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(47, .4, 6, 72), bright); ring.rotation.x = Math.PI / 2;
+    orbit.add(ring);
+    for (const a of [0, Math.PI]) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(2.6, 1), bright); m.position.set(Math.sin(a) * 47, 0, Math.cos(a) * 47); orbit.add(m); }
+    for (const o of [beam, halo, tilt]) { o.traverse(q => { q.userData.noBatch = true; }); ctx.g.add(o); }
+    ctx.g.add(l);
+    let turn = 0;
+    ctx.anims.push((t, dt, rt) => {                        // schwebt und atmet; arbeitet Claude, kreist der Ring schneller
+      const bob = Math.sin(t * 1.3) * 2.4;
+      l.position.y = halo.position.y = tilt.position.y = Y + bob;
+      orbit.rotation.y = turn += dt * (rt && rt.busy ? 1.4 : .45);
+      halo.material.opacity = .44 + .12 * Math.sin(t * 2.1);
+    });
+    return { w: 40, d: 40, h: 92, pad: 0 };
   },
   router(k) {
     const { H, G, A, mov } = k;
@@ -282,13 +319,16 @@ function shipParts(H, G, x, y, z, s) {
    Drei Orte im selben Orbit: Claude Code (klein, mit dem Kristall), das Heimlabor (grosse Ringstation) und die Internetdienste (Verbund aus kleinen Plattformen).
    Alles uebrige (z. B. ein Rechner bei jemand anderem) bekommt einen kleinen Aussenposten. */
 const CLAUDE = '#claude';
-const KIND = { claude: { R: 122, top: 108, col: '#e8825f' }, ring: { R: 222, top: 98, col: '#34d399' }, cluster: { R: 210, top: 70, col: '#60a5fa' }, post: { R: 72, top: 52, col: '#fbbf24' } };
+const IXP_PAD = 58;                                           // Mittelplattform des Internet-Knotens: rund, gross genug fuer den Autobahnring
+const KIND = { claude: { R: 92, top: 108, col: '#e8825f' }, ring: { R: 222, top: 98, col: '#34d399' }, cluster: { R: 210, top: 70, col: '#60a5fa' }, post: { R: 72, top: 52, col: '#fbbf24' } };
 
 export function createStation() {
   let L = {}, ST = [], H = null, G = null, pods = [], rings = null, shipGeo = null, hw = null, fixed = [], drive = null, figGeo = null, gemGeo = null;
   const api = { stations: ST, bounds: [-600, -500, 600, 450], focus: null, lampDirty: true };
   const home = () => (typeof S !== 'undefined' && S.home) || 'nb';
 
+  let far = [];
+  let shuttles = [], lights = [];
   api.layout = (T, simple) => {
     L = {}; ST = api.stations = [];
     const by = new Map();
@@ -314,11 +354,12 @@ export function createStation() {
     if (cloudZ !== null) {
       const list = sortN(by.get(cloudZ)), s = make('cluster', cloudZ, zname(zinfo(cloudZ)), 410, 20, list, zinfo(cloudZ).color);
       const ci = Math.max(0, list.findIndex(n => n.icon === 'globe')), mid = list.splice(ci, 1)[0];
-      put(mid, s, 0, 0, 0, { mid: true });
-      const k = list.length, Rc = Math.max(140, k * 17);
+      const ixp = mid.ixp === true;                             // Internet-Knoten mit eigenem Autobahnring (c3highway.js)
+      put(mid, s, 0, 0, 0, { mid: true, ixp }); s.ixp = ixp; s.ixpName = mid.label || mid.id;
+      const k = list.length, Rc = Math.max(150, k * 17);
       s.Rc = Rc; s.R = Rc + 66;
       const big = list.findIndex(n => (n.components || []).length > 8), shift = big < 0 ? 0 : big;
-      list.forEach((n, i) => { const a = Math.PI * .38 + (i - shift) / k * TAU, [x, z] = polar(a, Rc); put(n, s, x, z, a); });
+      list.forEach((n, i) => { const a = Math.PI * .38 + (i - shift) / k * TAU, [x, z] = polar(a, Rc); put(n, s, x, z, a, (n.components || []).length > 8 ? { big: 1.6, pad: 42 } : null); });
     }
     rest.forEach((zid, j) => {
       const list = sortN(by.get(zid)), s = make('post', zid, zname(zinfo(zid)), [0, 270, -270][j % 3], 370 + (j / 3 | 0) * 230, list, zinfo(zid).color);
@@ -327,10 +368,17 @@ export function createStation() {
     });
     const b = [1e9, 1e9, -1e9, -1e9];
     for (const s of ST) { b[0] = Math.min(b[0], s.cx - s.R); b[1] = Math.min(b[1], s.cz - s.R); b[2] = Math.max(b[2], s.cx + s.R); b[3] = Math.max(b[3], s.cz + s.R); }
+    far = [];                                              // Plattformen am Ausleger: liegen weit ausserhalb des Stationskreises, zaehlen aber dazu
+    for (const n of T.nodes) { const l = L[n.id]; if (l && l.pad) { const q = outrigger(l, n.components.length), r = q.R + 9; far.push({ s: l.st, id: n.id, x: q.x, z: q.z, r: r * 1.5 }); b[0] = Math.min(b[0], q.x - r); b[1] = Math.min(b[1], q.z - r); b[2] = Math.max(b[2], q.x + r); b[3] = Math.max(b[3], q.z + r); } }
     api.bounds = b;
     H = new Parts(); G = new Parts(); pods = []; rings = null; api.focus = null;
-    hw = createHighway(L, ST, CLAUDE); fixed = []; drive = null;
+    hw = createHighway(L, ST, CLAUDE); fixed = []; drive = null; shuttles = []; lights = [];
   };
+  /* Ausleger des grossen Servers: Mitte und Radius seiner Rundplattform */
+  function outrigger(l, count) {
+    const R = Math.max(30, count * 13 / TAU), D = l.pad + 58 + R;
+    return { R, D, x: l.x + Math.sin(l.a) * D, z: l.z + Math.cos(l.a) * D };
+  }
   api.nodeXZ = id => { const l = L[id]; return l ? [l.x, l.z] : [0, 0]; };
   api.stationOf = id => (L[id] ? L[id].st : null);
   const claude = () => ST[0];
@@ -350,7 +398,7 @@ export function createStation() {
 
   api.buildNode = (n, at) => {
     const col = new Col(n.color || '#6b7a99'), l = at || L[n.id], g = new THREE.Group();
-    const ctx = { n, col, g, lights: [], anims: [], w: 16, d: 16, h: 12, rot: l.a || 0 };
+    const ctx = { n, col, g, Parts, lights: [], anims: [], w: 16, d: 16, h: 12, rot: l.a || 0 };
     const big = l.big || 1; g.scale.setScalar(big);                               // die Mitte des Heimnetzes ist groesser als die Knoten am Ring
     const world = new M4().makeRotationY(ctx.rot).scale(new V3(big, big, big)).setPosition(l.x, .5, l.z);
     const own = new Parts(), hm = hullMat(), gm = glowMat();
@@ -358,63 +406,82 @@ export function createStation() {
     const mov = (p, kind) => { const m = meshOf(p, kind === 'glow' ? gm : hm); if (kind === 'glow' && !ctx.lights.some(q => q.m === gm)) ctx.lights.push({ m: gm, base: 1 }); ctx.g.add(m); return m; };
     H.at(world); own.at();
     const kind = ICON_KIND[n.icon] || 'generic';
-    const dim = MOD[kind]({ n, col, ctx, H, G: own, A, mov, ship: (h, gg, x, y, z, s) => shipParts(h, gg, x, y, z, s) });
+    const dim = (l.ixp ? ixpModule : (hasLogo(n.logo) ? logoModule : MOD[kind]))({ n, col, ctx, H, G: own, A, mov, ship: (h, gg, x, y, z, s) => shipParts(h, gg, x, y, z, s) });
     Object.assign(ctx, { w: dim.w * big, d: dim.d * big, h: dim.h * big });
     if (kind !== 'hub') {
       const r = Math.max(dim.w, dim.d) * .56;
-      H.cyl(r, r + 1, 1, 0, 0, 0, H4, 8); own.tor(r + .15, .16, 0, .55, 0, mul(A, .8), Math.PI / 2, 0, 0, 48);
+      H.cyl(r, r + 1, 1, 0, 0, 0, H4, 8); own.tor(r + .15, .16, 0, .55, 0, mul(COOL, .8), Math.PI / 2, 0, 0, 48);
     }
     H.at();
     if (!own.empty) { const m = meshOf(own, gm); ctx.g.add(m); if (!ctx.lights.some(q => q.m === gm)) ctx.lights.push({ m: gm, base: 1 }); }
     return ctx;
   };
 
+  /* Rundplattform am Ausleger: die Bauteile im Kreis, jedes mit seiner Leitung zum kleinen Ring in der Mitte, von dort der Steg zum Server */
+  function roundLayout(o, l, count) {
+    const q = outrigger(l, count), col = rgb(new Col('#34d399')), mine = Array.from({ length: count }, (_, i) => pods.length + i), P = q.R + 9, dx = Math.sin(l.a), dz = Math.cos(l.a), hub = 11;
+    H.at(new M4().makeTranslation(q.x, 0, q.z)); G.at(H.m);
+    H.add(deckLathe(0, P, 7, 96), DECKC); H.tor(P - .6, .6, 0, DECK, 0, H2, Math.PI / 2, 0, 0, 96);
+    lights.push({ mine, ring: [P - 2, .4, q.x, DECK + .1, q.z] }, { mine, ring: [hub, .34, q.x, .75, q.z] });
+    H.cyl(8, 3, 20, 0, -17, 0, H1, 14); G.sph(1.4, 0, -28, 0, mul(COOL, 1.6));
+    H.cyl(5, 6, 1.2, 0, .3, 0, H4, 20);
+    const at = Array.from({ length: count }, (_, i) => {
+      const a = l.a + Math.PI + (i + 1) / (count + 1) * TAU, sx = Math.sin(a), sz = Math.cos(a), from = hub, to = q.R - 4;       // die Luecke zeigt zum Steg
+      H.box(.7, .3, to - from, sx * (from + to) / 2, .4, sz * (from + to) / 2, H2, a);
+      lights.push({ mine: [mine[i]], boxes: [[.22, .2, to - from, q.x + sx * (from + to) / 2, .65, q.z + sz * (from + to) / 2, a]] });
+      return [q.x + sx * q.R, q.z + sz * q.R, a];
+    });
+    H.at(); G.at();
+    const x0 = l.x + dx * (o.d / 2 + .8), z0 = l.z + dz * (o.d / 2 + .8), x1 = q.x - dx * hub, z1 = q.z - dz * hub, len = Math.hypot(x1 - x0, z1 - z0);
+    H.box(6, 1.6, len, (x0 + x1) / 2, -1.5, (z0 + z1) / 2, H1, l.a);                                                        // der Traeger des Auslegers
+    track(x0, z0, x1, z1, col, mine);
+    return at;
+  }
   api.compLayout = (o, count) => {
-    const l = L[o.id], big = count > 10, cols = big ? 6 : count > 6 ? 4 : count > 1 ? 2 : 1, rows = Math.ceil(count / cols), px = big ? 16.2 : 5.6, pz = big ? 9.4 : 6.2;   // viele Dienste: je Kachel Platz fuer ein einzeiliges Schild
-    const side = big && l.st.kind === 'cluster';          // das volle Deck der Cloud liegt gerade (nicht strahlenfoermig gedreht) rechts neben seinem Server
-    const z0 = o.d / 2 + (l.st.kind === 'cluster' ? 14 : 7.5), len = rows * pz + 3, wid = cols * px + 1.5;
-    const turn = side ? 0 : l.a, c = Math.cos(turn), s = Math.sin(turn);
-    const ox = side ? l.x + o.w / 2 + 8 + wid / 2 : l.x, oz = side ? l.z - (rows - 1) * pz / 2 - z0 : l.z;
+    if (L[o.id].pad && count > 8) return roundLayout(o, L[o.id], count);
+    const l = L[o.id], turn = l.a, big = count > 10, cols = count, rows = 1, px = big ? 12 : 8.2, pz = big ? 9.4 : 6.2;   // alle nebeneinander in einer Linie
+    /* die Module stehen ein kurzes Stueck jenseits des Randes ihrer Flaeche (Ring: Aussenrand, Netz und Aussenposten: Rand der Plattform) */
+    const st = l.st, edge = l.mid ? o.d / 2 : st.kind === 'ring' ? 134 * st.scale - Math.hypot(l.lx, l.lz) : st.kind === 'cluster' ? 27 : Math.max(o.d / 2, st.R - 26 - Math.hypot(l.lx, l.lz));
+    const len = rows * pz + 3, wid = cols * px + 1.5, z0 = edge + 7 + len / 2 - (rows - 1) * pz / 2;
+    const c = Math.cos(turn), s = Math.sin(turn);
+    const ox = l.x, oz = l.z;
     const at = (lx, lz) => [ox + lx * c + lz * s, oz - lx * s + lz * c];
     const [px0, pz0] = at(0, z0 + (rows - 1) * pz / 2);
     H.at(new M4().makeRotationY(turn).setPosition(px0, 0, pz0));
     H.box(wid, 1.4, len, 0, -.3, 0, H4); H.box(1.2, 5, 1.2, 0, -3.4, len / 2 - 1.5, H2);
-    if (side) H.box(px0 - wid / 2 - l.x, .9, 3.2, -wid / 2 - (px0 - wid / 2 - l.x) / 2, -.2, 0, H2);          // Steg zum Server
-    else H.box(2.4, .9, z0 - o.d / 2, 0, -.2, -len / 2 - (z0 - o.d / 2) / 2 + 1.6, H2);
-    G.at(H.m); for (const sx of [-1, 1]) G.box(.22, .2, len - 1, sx * wid / 2, .48, 0, mul(rgb(o.ctx.col), 1.5));
-    H.at(); G.at();
+    H.at();
+    const mine = Array.from({ length: count }, (_, i) => pods.length + i);
+    lights.push({ mine, boxes: [-1, 1].map(k => [.22, .2, len - 1, px0 + Math.cos(turn) * k * wid / 2, .48, pz0 - Math.sin(turn) * k * wid / 2, turn]) });
+    const dir = [Math.sin(turn), Math.cos(turn)], from = o.d / 2 + .8, to = edge + 7.6;
+    track(l.x + dir[0] * from, l.z + dir[1] * from, l.x + dir[0] * to, l.z + dir[1] * to, null, mine);
     return Array.from({ length: count }, (_, i) => {
       const r = Math.floor(i / cols), k = i % cols, inRow = Math.min(cols, count - r * cols);
       return at((k - (inRow - 1) / 2) * px, z0 + r * pz);
     });
   };
   /* das Symbol eines Dienstes als Scheibe ueber seinem Modul (die Module selbst sind alle gleich) */
-  function emblem(name, col, flat) {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
-    const x = cv.getContext('2d'), hex = '#' + col.getHexString();
-    x.fillStyle = 'rgba(8,16,34,.92)'; x.beginPath(); x.arc(64, 64, 58, 0, TAU); x.fill(); x.lineWidth = 7; x.strokeStyle = hex; x.stroke();
-    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    const img = new Image();
-    img.onload = () => { x.drawImage(img, 26, 26, 76, 76); tex.needsUpdate = true; api.lampDirty = true; };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(icon(name, 76).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('currentColor', '#f2f6ff'));
-    let sp;
-    if (flat) {                                                   // liegt auf der Kachel: nichts verschiebt sich gegen sie, egal von wo man schaut
-      sp = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
-      sp.position.set(0, 1.62, -.35);
-    } else { sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false })); sp.scale.setScalar(3.1); sp.position.set(0, 6.1, 0); }
-    sp.userData.noBatch = true;
-    return sp;
+  /* Gleisbahn von der Komponente zu ihren Modulen; der Wagen dazu entsteht in buildExtras */
+  function track(x0, z0, x1, z1, col, mine) {
+    const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz), a = Math.atan2(dx, dz), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, sx = Math.cos(a), sz = -Math.sin(a);
+    H.box(4.2, .7, len, cx, -.15, cz, H4, a);
+    for (const o of [-1.05, 1.05]) H.box(.34, .4, len, cx + sx * o, .5, cz + sz * o, H2, a);
+    lights.push({ mine, boxes: [-2.15, 2.15].map(o => [.2, .2, len, cx + sx * o, .25, cz + sz * o, a]) });
+    for (let d = 1.4; d < len; d += 2.6) H.box(3.2, .24, .7, x0 + dx * d / len, .3, z0 + dz * d / len, H1, a);
+    shuttles.push({ x0, z0, x1, z1, a, col: rgb(new Col('#34d399')) });
   }
   api.compBuild = (c, gc, o) => {
     const l = L[o.id], g = new THREE.Group();
     const flat = ((o.ctx.n && o.ctx.n.components) || []).length > 10;
-    g.rotation.y = flat && l.st.kind === 'cluster' ? 0 : l.a;
+    g.rotation.y = l.a;
     const i = pods.length, pod = { g, flat, col: gc, lamp: new Col(0x94a3b8), k: 2.4 };
     pods.push(pod);
     const material = { emissive: { setHex(h) { pod.lamp.setHex(h); api.lampDirty = true; } } };
+    Object.defineProperty(material, 'state', { set: v => { pod.state = v; } });
     Object.defineProperty(material, 'emissiveIntensity', { get: () => pod.k, set: v => { if (v !== pod.k) { pod.k = v; api.lampDirty = true; } } });
-    if (c.icon && window.ICONS[c.icon]) g.add(emblem(c.icon, gc, flat));
-    return { g, flat, top: flat ? 2 : c.icon ? 7 : 4.6, lamp: { material }, edge: null, i };
+    if (hasLogo(c.logo) || (c.icon && window.ICONS[c.icon])) {       // Logo oder Zeichen als drehendes 3D-Teil ueber der Kapsel
+      const z = logo3d({ logo: c.logo, icon: c.icon, color: '#' + gc.getHexString(), size: flat ? 7.4 : l.st.kind === 'cluster' ? 4.4 : 7, phase: i }); z.position.y = flat ? 6.4 : l.st.kind === 'cluster' ? 8 : 9; g.add(z);
+    }
+    return { g, flat, top: flat ? 2 : c.icon || c.logo ? 9 : 4.6, lamp: { material }, edge: null, i };
   };
 
   api.statusRing = (x, z, R) => {
@@ -427,7 +494,7 @@ export function createStation() {
     return { material };
   };
   /* Feste Verbindungen: jede eine Spur. Die Farbe setzt city3d (Verkehr leuchtet auf); der Faktor faerbt sie nach ihrer Art. */
-  const KINDS = { link: [1, 1, 1], service: [2.6, 1.25, .45], drop: [2.2, .5, .5], claude: [3, 1.2, .55] };
+  const KINDS = { link: [1, 1, 1], service: [2.6, 1.25, .45], drop: [2.2, .5, .5], claude: [3, 1.2, .55], coax: [1.6, .9, .4] };
   function connect(id, a, b, kind) {
     const tint = new Col(.16, .26, .46);
     fixed.push({ id, chain: [a, b], color: KINDS[kind], tint });
@@ -440,7 +507,7 @@ export function createStation() {
   api.resetDock = () => { dockN = 0; };
   api.slotFor = (f, o, co, idx, total) => {
     if (!f.via && (f.boss || (!co && o.id === home()))) {
-      const i = dockN++, per = 10, row = Math.floor(i / per), a = (i % per) / per * TAU + .3 + row * .31, [x, z] = polar(a, 41 + row * 8), s = claude();
+      const i = dockN++, per = 10, row = Math.floor(i / per), a = (i % per) / per * TAU + .3 + row * .31, [x, z] = polar(a, 37 + row * 8), s = claude();
       f.station = s; return [s.cx + x, s.cz + z];
     }
     const l = L[o.id]; f.station = l.st;
@@ -449,7 +516,7 @@ export function createStation() {
     const lx = (k - (n - 1) / 2) * 2.7, lz = -(Math.max(o.w, o.d) * .56 + 3 + row * 2.6), c = Math.cos(l.a), s = Math.sin(l.a);
     return [l.x + lx * c + lz * s, l.z - lx * s + lz * c];
   };
-  api.dockXZ = () => [claude().cx, claude().cz + 30];
+  api.dockXZ = () => [claude().cx, claude().cz + 40];
   api.makeFig = (hex, boss) => {
     const c = new Col(hex), g = new THREE.Group();
     if (!figGeo) {
@@ -482,9 +549,11 @@ export function createStation() {
       city.roads.push({ e: { a: CLAUDE, b: t }, key: [CLAUDE, t].sort().join('|'), svc: false, mats: [mat], pts: api.roadPts(CLAUDE, t) });
     }
   };
+  const ship = () => { if (!shipGeo) { const P = new Parts(); shipParts(P, P, 0, 1.6, 0, 1); shipGeo = P.geometry(); } return shipGeo.clone(); };
+  api.spares = dash => hw.spares(dash, ship());
   api.buildLanes = (g, jobs, dash) => {
-    if (!shipGeo) { const P = new Parts(); shipParts(P, P, 0, 1.6, 0, 1); shipGeo = P.geometry(); }
-    drive = hw.build(g, fixed.concat(jobs.map(j => ({ id: 'j:' + j.id, chain: j.chain, color: j.hex, flow: true }))), dash, shipGeo.clone());
+    drive = hw.build(g, fixed.concat(jobs.map(j => ({ id: 'j:' + j.id, chain: j.chain, color: j.hex, flow: true }))), dash, ship());
+    for (const q of fixed) if (q.color === KINDS.coax) coaxCable(g, hw.path(q.id));
     return drive;
   };
 
@@ -502,33 +571,20 @@ export function createStation() {
     for (let j = 1; j < n; j++) { const t = j / n - .5; for (const s of [-1, 1]) G.box(.22, r * .32, 2.3, cx + Math.sin(a) * t * len + Math.cos(a) * s * (r + .05), y + r * .2, cz + Math.cos(a) * t * len - Math.sin(a) * s * (r + .05), win, a); }
   }
   const BUILD_ST = {
-    claude(s, g, upd) {
-      const C = rgb(s.col.clone()), A = mul(C, 2);
-      H.add(deckLathe(0, 66, 20, 72), DECKC); H.tor(65.4, .7, 0, DECK, 0, H2, Math.PI / 2, 0, 0, 96);
-      G.tor(61.5, .5, 0, DECK + .1, 0, mul(C, 1.7), Math.PI / 2, 0, 0, 96); G.tor(36, .22, 0, DECK + .08, 0, mul(C, 1), Math.PI / 2, 0, 0, 72);
-      G.band(68.6, -6, 150, WIN, 1.3, 1.1);
-      for (let i = 0; i < 5; i++) {                                       // Andockarme wie Blaetter
-        const a = i / 5 * TAU + .25, [x, z] = polar(a, 84), [px, pz] = polar(a, 106);
-        H.box(7, 2.2, 40, x, -1, z, H1, a); G.box(.3, .25, 36, x + Math.cos(a) * 3.4, .2, z - Math.sin(a) * 3.4, A, a); G.box(.3, .25, 36, x - Math.cos(a) * 3.4, .2, z + Math.sin(a) * 3.4, A, a);
-        H.cyl(15, 12, 3.2, px, -1.3, pz, H4, 6); G.tor(12.5, .35, px, .45, pz, A, Math.PI / 2, 0, 0, 6);
-        shipParts(H, G, px, 2.4, pz, 1.25);
-      }
-      H.cyl(30, 12, 46, 0, -43, 0, H4, 32);
-      for (let j = 0; j < 5; j++) G.band(28.5 - j * 3.3, -26 - j * 8, 80 - j * 10, j % 2 ? mul(C, 1.6) : WIN, 1.1, .9, 0, 0, .3, j);
-      H.cyl(12, 1.5, 84, 0, -108, 0, H1, 14);
-      for (const [y, r] of [[-92, 26], [-116, 17], [-136, 10]]) { H.tor(r, .8, 0, y, 0, H2); G.tor(r + .3, .35, 0, y + 1.2, 0, A); H.box(r * 2, .7, .7, 0, y, 0, H2); H.box(.7, .7, r * 2, 0, y, 0, H2); }
-      G.sph(3, 0, -153, 0, mul(C, 3));
+    claude(s, g, upd) {                                     // eine grosse Sechseck-Plattform wie im Netz, ohne Kreiselringe und Andockarme (Ruckeln)
+      const C = rgb(s.col.clone()), R = 70;
+      H.add(deckLathe(0, R, 15, 6), DECKC); G.tor(R - 2, .6, 0, DECK + .1, 0, mul(C, 1.8), Math.PI / 2, 0, 0, 6); G.tor(44, .3, 0, DECK + .08, 0, mul(C, 1.1), Math.PI / 2, 0, 0, 6);
+      G.band(R + 1.7, -4.4, 48, WIN, 1.4, 1.1, 0, 0, .3);
+      for (let i = 0; i < 6; i++) { const [x, z] = polar(i * TAU / 6, R - 8); H.cyl(.8, 1.6, 10, x, 5, z, H1, 6); G.sph(1.7, x, 11.4, z, mul(C, 2.6), 8); }
+      H.cyl(R * .46, R * .18, 34, 0, -31, 0, H4, 6); G.band(R * .39, -23, 30, WIN, 1.2, 1); G.band(R * .28, -36, 22, mul(C, 1.6), 1.2, 1);
+      H.cyl(3, 1, 30, 0, -63, 0, H1, 8); G.sph(3.4, 0, -80, 0, mul(C, 3), 10);
       const hub = api.buildNode({ id: CLAUDE, icon: 'brain', color: '#d97757' }, { x: s.cx, z: s.cz, a: 0 });
       H.at(new M4().makeTranslation(s.cx, 0, s.cz));
       const hg = new THREE.Group(); hg.name = 'nabe'; hg.position.set(s.cx, .5, s.cz); hg.add(hub.g); g.add(hg);
-      /* drei Kreiselringe um die Station */
-      const gy = new THREE.Group(); gy.position.set(s.cx, 16, s.cz); gy.userData.noBatch = true;
-      const RP = new Parts(), RL = new Parts();
-      [[92, .28, 0], [103, -.5, .35], [114, .75, -.55]].forEach(([r, tx, tz], i) => {
-        RP.tor(r, 1.3, 0, 0, 0, i ? H2 : H1, Math.PI / 2 + tx, 0, tz, 120); RL.tor(r, .42, 0, 1.45, 0, mul(C, i ? 1.5 : 2.2), Math.PI / 2 + tx, 0, tz, 120);
+      upd.push((t, dt) => {
+        const busy = Object.values(S.jobs || {}).some(j => j.state === 'run');
+        hub.anims.forEach(a => a(t, dt, { busy })); hub.lights.forEach(l => l.m.emissiveIntensity = l.base);
       });
-      gy.add(meshOf(RP, hullMat()), meshOf(RL, glowMat())); g.add(gy);
-      upd.push((t, dt) => { gy.rotation.y = t * .06; hub.anims.forEach(a => a(t, dt, {})); hub.lights.forEach(l => l.m.emissiveIntensity = l.base); });
     },
     ring(s, g, upd) {
       const k = s.scale, RI = 46 * k, RO = 134 * k, C = rgb(s.col.clone());
@@ -565,30 +621,23 @@ export function createStation() {
           }
         }
       }
-      const RH = 208 * k, YH = -56, rh = new Parts(), rg = new Parts();
-      const hp = [[RH - 12, YH - 8], [RH + 12, YH - 8], [RH + 17, YH - 2.5], [RH + 17, YH + 2.5], [RH + 12, YH + 8], [RH - 12, YH + 8], [RH - 17, YH + 2.5], [RH - 17, YH - 2.5], [RH - 12, YH - 8]].map(p => new THREE.Vector2(p[0], p[1]));
-      const hg = new THREE.LatheGeometry(hp, 144); hg.computeVertexNormals(); rh.add(hg, H1);
-      for (let i = 0; i < 18; i++) { const a = i / 18 * TAU, [x, z] = polar(a, RH); rh.box(37, 19, 6.5, x, YH, z, i % 3 ? H4 : H2, a + Math.PI / 2); }
-      rg.band(RH + 17.1, YH, 360, WIN, 1.8, 1.4, 0, 0, .3); rg.band(RH - 17.1, YH, 320, COOL, 1.6, 1.2, 0, 0, .45);
-      rg.tor(RH, .5, 0, YH + 8.3, 0, mul(C, 1.4), Math.PI / 2, 0, 0, 144);
-      { const q = rng(5); for (let i = 0; i < 260; i++) { const a = q() * TAU, [x, z] = polar(a, RH - 10 + q() * 20); rg.box(.9 + q() * 2, .3, .9, x, YH + 8.2, z, q() < .7 ? WIN : COOL, a); } }
-      for (let i = 0; i < 6; i++) {
-        const a = i / 6 * TAU, len = RH - 16 - 18, [x, z] = polar(a, 18 + len / 2);
-        rh.cyl(3, 3, len, x, YH, z, H2, 10, Math.PI / 2, a);
-        for (let j = 0; j < 12; j++) { const [wx, wz] = polar(a, 32 + j * 13); rg.box(.4, .7, 3, wx, YH + 3.1, wz, WIN, a); }
-      }
-      const spin = new THREE.Group(); spin.name = 'habitatring'; spin.position.set(s.cx, 0, s.cz); spin.userData.noBatch = true;
-      spin.add(meshOf(rh, hullMat()), meshOf(rg, glowMat())); g.add(spin);
-      upd.push(t => { spin.rotation.y = t * .022; });
+      /* Wohnring: haengt fest direkt unter der Laborflaeche und steht still (wird mit dem Rumpf zusammengefasst, kostet keinen eigenen Zeichenaufruf) */
+      const RH = 96 * k;
+      const hp = [[RH - 15, -10], [RH + 15, -10], [RH + 19, -15], [RH + 19, -20], [RH + 12, -27], [RH - 12, -27], [RH - 19, -20], [RH - 19, -15], [RH - 15, -10]].map(p => new THREE.Vector2(p[0], p[1]));
+      const hg = new THREE.LatheGeometry(hp.reverse(), 96); hg.computeVertexNormals(); H.add(hg, H1);
+      G.band(RH + 19.1, -17.5, 170, WIN, 1.6, 1.2, 0, 0, .3); G.band(RH - 19.1, -17.5, 120, COOL, 1.5, 1.1, 0, 0, .45);
+      G.tor(RH, .5, 0, -27.2, 0, mul(C, 1.4), Math.PI / 2, 0, 0, 96);
+      for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + Math.PI / 12, [x, z] = polar(a, RH); H.box(24, 15, 5.5, x, -19, z, i % 3 ? H4 : H2, a + Math.PI / 2); }
+      for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, len = RH - 16 - 18, [x, z] = polar(a, 18 + len / 2); H.cyl(3, 3, len, x, -19, z, H2, 8, Math.PI / 2, a); }
     },
-    cluster(s) {
+    cluster(s, g) {
       const C = rgb(s.col.clone()), pads = s.nodes.map(id => L[id]);
       const outer = pads.filter(l => !l.mid).sort((a, b) => a.a - b.a);
       pads.forEach((l, i) => {
-        const r = l.mid ? 36 : 27, m = H.m;
+        const r = l.ixp ? IXP_PAD : l.mid ? 36 : l.pad || 27, seg = l.ixp ? 72 : 6, m = H.m;
         const T = new M4().multiplyMatrices(m, new M4().makeRotationY(l.a).setPosition(l.lx, 0, l.lz));
         H.at(T); G.at(T);
-        H.add(deckLathe(0, r, 11, 6), DECKC); G.tor(r - 1.8, .42, 0, DECK + .1, 0, mul(C, 1.7), Math.PI / 2, 0, 0, 6);
+        H.add(deckLathe(0, r, 11, seg), DECKC); G.tor(r - 1.8, .42, 0, DECK + .1, 0, mul(C, 1.7), Math.PI / 2, 0, 0, seg);
         G.band(r + 1.7, -3.6, 42, WIN, 1.1, .9, 0, 0, .35, i);
         const kl = 26 + (i * 17) % 34;
         H.cyl(r * .42, r * .25, kl, 0, -11 - kl / 2, 0, H1, 12);
@@ -598,6 +647,11 @@ export function createStation() {
         else if (!l.mid) { H.tor(r * .95, 1.6, 0, -11 - kl * .5, 0, H2, Math.PI / 2, 0, 0, 48); G.tor(r * .95 + 1.65, .3, 0, -11 - kl * .5, 0, mul(C, 1.5), Math.PI / 2, 0, 0, 48); H.box(r * 1.9, .9, .9, 0, -11 - kl * .5, 0, H2); H.box(.9, .9, r * 1.9, 0, -11 - kl * .5, 0, H2); }
         H.at(m); G.at(m);
       });
+      if (s.ixp && outer.length) {                                        // zwei Schilderbruecken links und rechts, je in einer Luecke zwischen zwei Zufahrten
+        const as = outer.map(l => ((l.a % TAU) + TAU) % TAU).sort((a, b) => a - b), gaps = as.map((a, i) => a + (((as[(i + 1) % as.length] - a + TAU) % TAU) || TAU) / 2);
+        const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+        for (const want of [Math.PI / 2, -Math.PI / 2]) gantry(H, G, g, s.cx, s.cz, gaps.reduce((best, a) => off(a, want) < off(best, want) ? a : best), IXP_PAD - 32, IXP_PAD - 3, s.ixpName);
+      }
       outer.forEach((l, i) => {
         const n = outer[(i + 1) % outer.length], d0 = 30 / Math.hypot(l.lx, l.lz);
         tube(l.lx * d0, l.lz * d0, l.lx * (1 - 24 / s.Rc), l.lz * (1 - 24 / s.Rc), -4.5, 3.2, H1, WIN);
@@ -635,7 +689,7 @@ export function createStation() {
     const lp = [], lc = [], ph = [];
     const light = (x, y, z, c, p) => { lp.push(x, y, z); lc.push(...c); ph.push(p); };
     for (const s of ST) {
-      const rim = s.kind === 'ring' ? 140 * s.scale : s.kind === 'cluster' ? s.Rc + 34 : s.kind === 'claude' ? 124 : s.R - 18, n = s.kind === 'post' ? 8 : 24, c = rgb(s.col);
+      const rim = s.kind === 'ring' ? 140 * s.scale : s.kind === 'cluster' ? s.Rc + 34 : s.kind === 'claude' ? 78 : s.R - 18, n = s.kind === 'claude' ? 12 : s.kind === 'post' ? 8 : 24, c = rgb(s.col);
       for (let i = 0; i < n; i++) { const [x, z] = polar(i / n * TAU, rim); light(s.cx + x, 2, s.cz + z, i % 2 ? c : [1, .9, .7], i / n * 3); }
     }
     const pg = new THREE.BufferGeometry();
@@ -680,12 +734,49 @@ export function createStation() {
   };
 
   /* -------------------------------------------- am Ende: alles Gesammelte zu Meshes */
+  /* Coax: ein dickes schwarzes Kabel ueber der Fahrbahn, mit Kupferringen und an beiden Enden ein F-Stecker (Ueberwurfmutter, Seele) */
+  function coaxCable(g, pts) {
+    if (!pts || pts.length < 2) return;
+    const up = pts.map(p => new V3(p[0], p[1] + 2.6, p[2])), curve = new THREE.CatmullRomCurve3(up, false, 'centripetal'), len = curve.getLength(), P = new Parts(), Y = new V3(0, 1, 0);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.min(600, len / 2 | 0), .8, 10, false), new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: .55, metalness: .25 }));
+    const along = (geo, col, t, off, sx, sy) => {
+      const d = curve.getTangentAt(t), p = curve.getPointAt(t).addScaledVector(d, off);
+      P.list.push({ geo, col, m: new M4().compose(p, new THREE.Quaternion().setFromUnitVectors(Y, d), new V3(sx, sy, sx)) });
+    };
+    const ring = unit('cx-ring', () => new THREE.CylinderGeometry(1, 1, 1, 12)), hex = unit('cx-hex', () => new THREE.CylinderGeometry(1, 1, 1, 6));
+    for (let d = 16; d < len - 10; d += 16) along(ring, [.9, .42, .14], d / len, 0, .92, .7);
+    for (const [t, s] of [[0, -1], [1, 1]]) { along(hex, [.75, .77, .8], t, s * .9, 1.7, 1.8); along(ring, [.75, .77, .8], t, s * 2.3, 1.15, 1.2); along(ring, [1.6, .8, .3], t, s * 3.6, .22, 1.6); }
+    tube.userData.noBatch = true; const m = meshOf(P, hullMat()); m.userData.noBatch = true; g.add(tube, m);
+  }
   api.buildExtras = (g, city) => {
+    const GLOW = { up: [.16, 1.5, .62], down: [2.3, .16, .2], unknown: [.42, .5, .66] };
+    for (const q of lights) {
+      let geo;
+      if (q.ring) { geo = new THREE.TorusGeometry(q.ring[0], q.ring[1], 8, 96).rotateX(Math.PI / 2).translate(q.ring[2], q.ring[3], q.ring[4]); }
+      else { const P = new Parts(); for (const [w, h, d, x, y, z, ry] of q.boxes) P.box(w, h, d, x, y, z, [1, 1, 1], ry); geo = P.geometry(); }
+      const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(geo, mat), mine = q.mine.map(k => pods[k]);
+      const paint = () => {                                        // eine laufende genuegt fuer die gemeinsame Linie; jede Speiche zeigt ihr eigenes Bauteil
+        const st = mine.map(p => (p && p.state) || 'unknown');
+        mat.color.setRGB(...GLOW[st.includes('up') ? 'up' : st.every(v => v === 'unknown') ? 'unknown' : 'down']);
+      };
+      paint(); m.onBeforeRender = paint; m.userData.noBatch = true; g.add(m);
+    }
+    shuttles.forEach((t, i) => {                                   // je Bahn ein Wagen, der hin und her pendelt
+      const P = new Parts(), W = new Parts(), len = Math.hypot(t.x1 - t.x0, t.z1 - t.z0), half = Math.min(2, len / 4);
+      P.box(2.6, 1.3, half * 2, 0, 0, 0, [.62, .66, .74]); P.box(2.2, .4, half * 1.6, 0, .85, 0, [.2, .22, .3]);
+      for (const sx of [-1.33, 1.33]) W.box(.08, .55, half * 1.6, sx, .15, 0, WIN);
+      for (const sz of [-1, 1]) W.box(1.8, .3, .08, 0, .1, sz * (half + .02), mul(t.col, 2.4));
+      const car = new THREE.Group(), body = meshOf(P, hullMat()), lamps = meshOf(W, glowMat()); car.add(body, lamps);
+      const k = Math.min(.45, (half + .4) / len);
+      const place = () => { const q = performance.now() / (len * 260) + i * .37, u = k + (1 - 2 * k) * (.5 - .5 * Math.cos(q)); car.position.set(t.x0 + (t.x1 - t.x0) * u, 1.6, t.z0 + (t.z1 - t.z0) * u); };
+      car.rotation.y = t.a; place(); body.frustumCulled = lamps.frustumCulled = false; body.onBeforeRender = place;
+      car.traverse(o => { o.userData.noBatch = true; }); g.add(car);
+    });
     const hull = meshOf(H, hullMat()); hull.name = 'rumpf'; hull.userData.noBatch = true; g.add(hull);
     const glow = meshOf(G, glowMat()); glow.name = 'fenster'; glow.userData.noBatch = true; g.add(glow);
     H = new Parts(); G = new Parts();
-    const cs = claude(), proxy = new THREE.Mesh(new THREE.BoxGeometry(34, 40, 34), new THREE.MeshBasicMaterial({ visible: false }));
-    proxy.position.set(cs.cx, 19, cs.cz); proxy.userData.pick = { type: 'claude', id: CLAUDE }; g.add(proxy); city.pick.push(proxy);
+    const cs = claude(), proxy = new THREE.Mesh(new THREE.BoxGeometry(56, 88, 56), new THREE.MeshBasicMaterial({ visible: false }));
+    proxy.position.set(cs.cx, 43, cs.cz); proxy.userData.pick = { type: 'claude', id: CLAUDE }; g.add(proxy); city.pick.push(proxy);
     const lampSets = [];                                   // je Bauform (Tank, flache Kachel): Koerper und Lampen
     const podSet = (list, P, Lp) => {
       if (!list.length) return;
@@ -757,6 +848,7 @@ export function createStation() {
   /* Stationsname steht ueber dem von der Kamera abgewandten Rand, damit er die Station nicht zudeckt */
   api.labelAnchor = (s, cam, out) => {
     if (s.anchor) return s.anchor(out);
+    if (s.kind === 'claude') return out.set(s.cx, 102, s.cz);        // ueber dem Zeichen
     const dx = s.cx - cam.x, dz = s.cz - cam.z, h = Math.hypot(dx, dz) || 1, f = s.R * { claude: .85, ring: 1, cluster: .98, post: .9 }[s.kind] / h;
     return out.set(s.cx + dx * f, { claude: 50, ring: -25, cluster: 8, post: 30 }[s.kind], s.cz + dz * f);
   };
@@ -764,23 +856,27 @@ export function createStation() {
     let best = null, bd = 1e9;
     for (const s of ST) {
       let d;
-      if (mode === 'rts') { d = Math.hypot(rts.tx - s.cx, rts.tz - s.cz) / s.R; if (d > 1.15 || rts.dist > Math.max(430, s.R * 3.1)) continue; }
-      else { const p = camera.position; d = Math.hypot(p.x - s.cx, p.y * .8, p.z - s.cz) / s.R; if (d > Math.max(3.2, 330 / s.R)) continue; }
+      if (mode === 'rts') { d = Math.hypot(rts.tx - s.cx, rts.tz - s.cz) / s.R; for (const q of far.filter(q => q.s === s)) d = Math.min(d, Math.hypot(rts.tx - q.x, rts.tz - q.z) / q.r); if (d > 1.15 || rts.dist > Math.max(430, s.R * 3.1)) continue; }
+      else { const p = camera.position; d = Math.hypot(p.x - s.cx, p.y * .8, p.z - s.cz) / s.R; if (d > Math.max(3.2, 330 / s.R) && !far.some(q => q.s === s && Math.hypot(p.x - q.x, p.y * .8, p.z - q.z) < q.r * 4)) continue; }
       if (d < bd) { bd = d; best = s; }
     }
     api.focus = best; return best;
   };
   api.viewOf = (s, cam) => {
     if (s.view) return s.view(cam);
-    const d = s.R * { claude: 2.55, ring: 1.75, cluster: 1.9, post: 3.3 }[s.kind];
-    return cam === 'rts' ? { tx: s.cx, ty: 0, tz: s.cz + s.R * .08, yaw: 0, pitch: .8, dist: d }
+    const d = s.R * { claude: 2.05, ring: 1.75, cluster: 1.9, post: 3.3 }[s.kind];
+    return cam === 'rts' ? { tx: s.cx, ty: s.kind === 'claude' ? 32 : 0, tz: s.cz + s.R * .08, yaw: 0, pitch: s.kind === 'claude' ? .55 : .8, dist: d }
       : { x: s.cx, y: Math.sin(.6) * d, z: s.cz + Math.cos(.6) * d, yaw: 0, pitch: -.6 };
   };
   api.overview = (cam, fov, aspect) => {
-    const b = api.bounds, cx = (b[0] + b[2]) / 2, cz = (b[1] + b[3]) / 2, w = b[2] - b[0], d = b[3] - b[1], th = 2 * Math.tan(fov * Math.PI / 360), pitch = .82;
-    const dist = clamp(Math.max(w * 1.1 / (th * aspect), d * Math.sin(pitch) * 1.55 / th), 500, 2400);
-    return cam === 'rts' ? { tx: cx, ty: 0, tz: cz + d * .1, yaw: 0, pitch, dist }
-      : { x: cx, y: Math.sin(pitch) * dist, z: cz + d * .1 + Math.cos(pitch) * dist, yaw: 0, pitch: -pitch };
+    /* Die Kamera dreht sich um ihren Zielpunkt: der ist die Mitte des kleinsten Kreises um alle Stationen, sonst wandern sie beim Drehen aus dem Bild */
+    let cx = ST.reduce((a, s) => a + s.cx, 0) / ST.length, cz = ST.reduce((a, s) => a + s.cz, 0) / ST.length;
+    const off = s => Math.hypot(s.cx - cx, s.cz - cz), outer = () => ST.reduce((a, s) => off(s) > off(a) ? s : a);
+    for (let i = 1; i < 400; i++) { const f = outer(); cx += (f.cx - cx) / (i + 1); cz += (f.cz - cz) / (i + 1); }
+    const r = off(outer()), th = 2 * Math.tan(fov * Math.PI / 360), pitch = .82;
+    const dist = clamp(Math.max(r * 4 / th, (r + 170) * 2.1 / (th * aspect)), 500, 2400);
+    return cam === 'rts' ? { tx: cx, ty: 0, tz: cz, yaw: 0, pitch, dist }
+      : { x: cx, y: Math.sin(pitch) * dist, z: cz + Math.cos(pitch) * dist, yaw: 0, pitch: -pitch };
   };
   api.approach = (x, z, size, h) => {
     let s = ST[0], bd = 1e9;

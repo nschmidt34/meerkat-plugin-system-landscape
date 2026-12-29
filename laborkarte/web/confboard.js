@@ -181,6 +181,110 @@ export function createBoard(c) {
     });
     if (s.cursor && s.alive) { g.fillStyle = '#6ee7a8'; g.globalAlpha = .7; g.fillRect(x0 + s.cursor[0] * cw, y0 + s.cursor[1] * lh, cw, lh); g.globalAlpha = 1; }
   }
+  /* ------------------------------------------------------------ der Kalender: eine Woche, nur wenn der Gastgeber ihn zeigt. Der Dienst gibt
+     Gaesten nur Konferenz-Termine mit Titel und sonst belegte Zeiten (lk/termine.py, week). */
+  const DAY_NAME = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const GRID_X = 90, GRID_Y = 150, GRID_W = BW - GRID_X - 24, GRID_H = BH - GRID_Y - 28;
+  const two = n => String(n).padStart(2, '0');
+  const clockText = d => `${two(d.getHours())}:${two(d.getMinutes())}`;
+  let week = null, weekSig = '', weekAt = 0, weekBusy = false, length = 30, hours = [8, 19];
+  const cal = () => st.cal || { week: 0, proposal: null, confirmed: null, n: 0 };
+  const monday = off => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7 + off * 7); return d; };
+  const dayOf = (start, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; };
+  const weekNo = d => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 3)); return 1 + Math.floor((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 6048e5); };
+  async function fetchWeek() {
+    const sig = `${cal().week}:${cal().n}`;
+    if (weekBusy || (sig === weekSig && performance.now() - weekAt < 15000)) return;
+    weekBusy = true;
+    const first = monday(cal().week);
+    try {
+      const r = await c.room('calendar', { from: first.getTime() / 1000, to: dayOf(first, 7).getTime() / 1000 });
+      week = { ...r, off: cal().week }; weekSig = sig; weekAt = performance.now(); dirty(); sync();
+    } catch (e) { weekAt = performance.now(); weekSig = sig; }
+    weekBusy = false;
+  }
+  /* die Stunden der Ansicht: 8 bis 19 Uhr, weiter, wenn etwas davor oder danach liegt */
+  function span(list, first) {
+    let lo = 8, hi = 19;
+    for (const e of list) {
+      const a = new Date(e.start * 1000), b = new Date(e.end * 1000);
+      if (b <= first || a >= dayOf(first, 7) || b - a >= 20 * 36e5) continue;          // ganze Tage dehnen die Ansicht nicht
+      if (a.toDateString() !== b.toDateString()) { lo = 0; hi = 24; break; }
+      lo = Math.min(lo, a.getHours()); hi = Math.max(hi, b.getHours() + (b.getMinutes() ? 1 : 0));
+    }
+    return [lo, hi];
+  }
+  function block(e, first, fill, stroke, lines, dash) {
+    for (let i = 0; i < 7; i++) {
+      const day = dayOf(first, i), next = dayOf(first, i + 1);
+      const a = Math.max(e.start * 1000, day.getTime()), b = Math.min(e.end * 1000, next.getTime());
+      if (b <= a) continue;
+      const hourOf = t => { if (t >= next.getTime()) return 24; const d = new Date(t); return d.getHours() + d.getMinutes() / 60; };
+      const top = clamp(hourOf(a), hours[0], hours[1]), end = clamp(hourOf(b), hours[0], hours[1]);
+      const x = GRID_X + i * GRID_W / 7 + 4, y = GRID_Y + (top - hours[0]) / (hours[1] - hours[0]) * GRID_H, w = GRID_W / 7 - 8;
+      const h = Math.max(22, (end - top) / (hours[1] - hours[0]) * GRID_H);
+      g.save(); g.fillStyle = fill; g.fillRect(x, y, w, h); g.strokeStyle = stroke; g.lineWidth = 3; if (dash) g.setLineDash(dash); g.strokeRect(x, y, w, h);
+      g.beginPath(); g.rect(x, y, w, h); g.clip(); g.setLineDash([]);
+      g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#eef3ff';
+      const small = h < 66;                                   // eine Dreiviertelstunde: Titel und Zeit kleiner, je eine Zeile
+      let ly = y + (h < 34 ? 2 : small ? 5 : 7);
+      lines.forEach((text, k) => {
+        g.font = `${k ? 500 : 600} ${k ? (small ? 16 : 19) : small ? 17 : 21}px system-ui, sans-serif`;
+        for (const l of k ? [text] : wrap(text, w - 14).slice(0, small ? 1 : 2)) { if (ly < y + h - (small ? 14 : 8)) g.fillText(l, x + 8, ly); ly += k ? 22 : small ? 21 : 25; }
+      });
+      g.restore();
+    }
+  }
+  function paintCalendar() {
+    dark();
+    const off = cal().week, first = monday(off), data = week && week.off === off ? week : null;
+    const p = cal().proposal, k = cal().confirmed, extra = [p, k].filter(Boolean).map(e => ({ start: e.start, end: e.start + e.minutes * 60 }));
+    hours = span([...(data ? [...data.ours, ...data.busy.map(b => ({ start: b[0], end: b[1] }))] : []), ...extra], first);
+    g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#e8eefc'; g.font = '600 40px system-ui, sans-serif';
+    const last = dayOf(first, 6);
+    g.fillText(`Kalender · Woche ${weekNo(first)} · ${two(first.getDate())}.${two(first.getMonth() + 1)}. bis ${two(last.getDate())}.${two(last.getMonth() + 1)}.`, 24, 38);
+    g.font = '26px system-ui, sans-serif'; g.fillStyle = data && data.stale ? '#ffcf7a' : '#8ea0c4';
+    g.fillText(!data ? 'Wird geladen …' : data.stale ? 'Kalender gerade nicht lesbar – vielleicht nicht aktuell' : !data.set ? 'Ohne verknüpften Kalender: nur Konferenz-Termine' : seated && c.mayAct() ? 'Klick in eine freie Zeit: Folgetermin vorschlagen' : 'Folgetermin gemeinsam finden', 24, 82);
+    const col = GRID_W / 7, now = new Date();
+    for (let i = 0; i < 7; i++) {
+      const d = dayOf(first, i), today = d.toDateString() === now.toDateString();
+      if (i > 4) { g.fillStyle = '#0d1526'; g.fillRect(GRID_X + i * col, GRID_Y, col, GRID_H); }
+      g.textAlign = 'center'; g.fillStyle = today ? '#c4b5fd' : '#b9c8e6'; g.font = `${today ? 700 : 500} 28px system-ui, sans-serif`;
+      g.fillText(`${DAY_NAME[i]} ${two(d.getDate())}.${two(d.getMonth() + 1)}.`, GRID_X + i * col + col / 2, GRID_Y - 24);
+    }
+    g.strokeStyle = '#1d2b4a'; g.lineWidth = 2; g.beginPath();
+    for (let i = 0; i <= 7; i++) { g.moveTo(GRID_X + i * col, GRID_Y); g.lineTo(GRID_X + i * col, GRID_Y + GRID_H); }
+    const n = hours[1] - hours[0];
+    for (let h = 0; h <= n; h++) { const y = GRID_Y + h / n * GRID_H; g.moveTo(GRID_X, y); g.lineTo(GRID_X + GRID_W, y); }
+    g.stroke();
+    g.textAlign = 'right'; g.fillStyle = '#7f93ba'; g.font = '22px system-ui, sans-serif';
+    for (let h = 0; h < n; h += n > 14 ? 2 : 1) g.fillText(`${two(hours[0] + h)}:00`, GRID_X - 12, GRID_Y + h / n * GRID_H + 2);
+    const when = (a, b) => `${clockText(new Date(a * 1000))}–${clockText(new Date(b * 1000))}`;
+    if (data) {
+      for (const [a, b] of data.busy) block({ start: a, end: b }, first, '#27324d', '#3c4a6e', ['belegt']);
+      for (const e of data.ours) if (!(k && Math.abs(e.start - k.start) < 61)) block(e, first, '#3b2a78', '#a78bfa', [e.title, when(e.start, e.end)]);
+    }
+    if (k) block({ start: k.start, end: k.start + k.minutes * 60 }, first, '#14532d', '#6ee7a8', ['✓ ' + k.title, when(k.start, k.start + k.minutes * 60)]);
+    if (p) block({ start: p.start, end: p.start + p.minutes * 60 }, first, '#6ee7a833', '#6ee7a8', [p.by + ' schlägt vor', when(p.start, p.start + p.minutes * 60)], [10, 7]);
+    const at = now.getHours() + now.getMinutes() / 60;
+    if (off === 0 && at > hours[0] && at < hours[1]) {
+      const x = GRID_X + (now.getDay() + 6) % 7 * col, y = GRID_Y + (at - hours[0]) / n * GRID_H;
+      g.strokeStyle = '#f87171'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + col, y); g.stroke();
+    }
+    g.textAlign = 'left';
+  }
+  /* ein Klick ins Raster schlaegt diese halbe Stunde vor */
+  function calendarClick(p) {
+    if (!c.mayAct() || p[0] < GRID_X || p[0] >= GRID_X + GRID_W || p[1] < GRID_Y || p[1] >= GRID_Y + GRID_H) return;
+    const d = dayOf(monday(cal().week), Math.floor((p[0] - GRID_X) / (GRID_W / 7)));
+    const t = Math.floor((hours[0] + (p[1] - GRID_Y) / GRID_H * (hours[1] - hours[0])) * 2) / 2;
+    d.setHours(Math.floor(t), t % 1 * 60, 0, 0);
+    if (d.getTime() < Date.now() - 6e5) return c.toast('Diese Zeit ist schon vorbei.', 'err');
+    propose(d.getTime() / 1000);
+  }
+  const calAct = async (op, extra) => { try { await c.act(op, extra); } catch (e) { c.toast(e.message, 'err'); } };
+  const propose = start => calAct('cal_propose', { start, minutes: length });
+
   const same = (a, b) => a.surface === b.surface && (a.surface !== 'board' || (a.page || 0) === (b.page || 0)) && (a.surface !== 'window' || a.window === b.window);
   function paintPointers() {
     if (shown().surface !== 'board' || !same(shown(), st.view)) return;    // der Zeiger gehoert auf die Tafel, die alle sehen: nicht auf Web oder Fenster
@@ -195,7 +299,7 @@ export function createBoard(c) {
     if (c.GUEST && st.paused) { dark(); note('Die Übertragung ist pausiert', 'Gleich geht es weiter'); }
     else {
       const v = shown();
-      if (v.surface === 'web') paintWeb(); else if (v.surface === 'window') paintWindow(v.window); else paintBoard();
+      if (v.surface === 'web') paintWeb(); else if (v.surface === 'window') paintWindow(v.window); else if (v.surface === 'kalender') paintCalendar(); else paintBoard();
       paintPointers();
     }
     version++;
@@ -203,17 +307,20 @@ export function createBoard(c) {
 
   /* ------------------------------------------------------------ Umschalten: Whiteboard 1-4, Web, die Fenster des Gastgebers */
   const surfaces = () => [...Array.from({ length: PAGES }, (_, i) => ({ surface: 'board', page: i, window: null, label: 'Whiteboard ' + (i + 1) })),
-    { surface: 'web', page: 0, window: null, label: 'Web' }, ...st.windows.map(w => ({ surface: 'window', page: 0, window: w.id, label: w.title || w.id, kind: w.kind, off: w.hidden }))];
+    { surface: 'web', page: 0, window: null, label: 'Web' },
+    ...((st.me && st.me.host) || st.view.surface === 'kalender' ? [{ surface: 'kalender', page: 0, window: null, label: 'Kalender' }] : []),     // nur der Gastgeber blendet ihn ein
+    ...st.windows.map(w => ({ surface: 'window', page: 0, window: w.id, label: w.title || w.id, kind: w.kind, off: w.hidden }))];
   async function go(v) {
     const view = { surface: v.surface, page: v.page || 0, window: v.window || null };
     closeEditor(); selected = null; asking = false; blurWeb();
     own = view;
-    if (c.prefs.forAll && c.mayAct()) {
+    const hostsOnly = !(st.me && st.me.host) && (view.surface === 'kalender' || st.view.surface === 'kalender');     // Gaeste schalten den nicht um
+    if (c.prefs.forAll && c.mayAct() && !hostsOnly) {
       following = true; st.view = { ...view, by: st.me && st.me.id }; c.emit();
       try { await c.act('view', { view }); } catch (e) { c.toast(e.message, 'err'); }
     } else { following = same(view, st.view); c.emit(); }
   }
-  function step(d) { const list = surfaces(), at = Math.max(0, list.findIndex(v => same(v, shown()))); go(list[(at + d + list.length) % list.length]); }
+  function step(d) { const list = surfaces().filter(v => v.surface !== 'kalender' || same(v, shown())), at = Math.max(0, list.findIndex(v => same(v, shown()))); go(list[(at + d + list.length) % list.length]); }
 
   /* ------------------------------------------------------------ Elemente anlegen, aendern, loeschen */
   async function add(item) {
@@ -294,6 +401,7 @@ export function createBoard(c) {
     if (document.activeElement && document.activeElement !== keys && document.activeElement.blur) document.activeElement.blur();
     const v = shown(), p = point(e);
     if (v.surface === 'web') return webDown(e, p);
+    if (v.surface === 'kalender') return calendarClick(p);
     if (v.surface !== 'board' || !c.mayAct()) return;
     if (editor) { commit(); return; }
     cv.setPointerCapture(e.pointerId);
@@ -432,6 +540,9 @@ export function createBoard(c) {
     return null;
   };
   let wantKey = '';
+  /* den Kalender nachladen, solange man ihn sieht */
+  setInterval(() => { if (st.active && (seated || near) && !document.hidden && shown().surface === 'kalender' && !(c.GUEST && st.paused)) fetchWeek(); else if (!st.active) { week = null; weekSig = ''; } }, 700);
+
   async function media() {
     for (;;) {
       const w = st.active && (seated || near) && !document.hidden ? wanted() : null;
@@ -490,7 +601,43 @@ export function createBoard(c) {
     button('konf-t', 'Neu laden', () => web({ action: 'nav', nav: 'reload' }), svg('<path d="M20 11a8 8 0 1 0-2.5 6M20 4v7h-7"/>')), addr, button('konf-tg haupt', 'Seite öffnen', goUrl, null, 'Öffnen'), webClose);
   const winText = el('span'), winHide = button('konf-tg', 'Dieses Fenster für Gäste verbergen oder zeigen', () => { const w = win(shown().window); if (w) c.act('hide', { window: w.id, hidden: !w.hidden }).then(() => c.refreshWindows(true)).catch(e => c.toast(e.message, 'err')); }, null, 'Verbergen');
   winBar.append(winText, winHide);
-  tools.append(drawBar, webBar, winBar, lockBar, askBar);
+  const calBar = el('div', 'konf-bar kal'), calText = el('span'), calTitle = el('input'), calLen = el('select');
+  calTitle.type = 'text'; calTitle.value = 'Folgetermin'; calTitle.maxLength = 80; calTitle.setAttribute('aria-label', 'Titel des Folgetermins');
+  calTitle.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') calTitle.blur(); });
+  for (const m of [15, 30, 45, 60, 90, 120]) { const o = el('option', null, m + ' min'); o.value = m; o.selected = m === length; calLen.appendChild(o); }
+  calLen.setAttribute('aria-label', 'Dauer'); calLen.addEventListener('change', () => { length = +calLen.value; const p = cal().proposal; if (p) propose(p.start); calLen.blur(); });
+  const turn = d => () => calAct('cal_week', { week: clamp(cal().week + d, -1, 8) });
+  const calBack = button('konf-t', 'Eine Woche zurück', turn(-1), svg('<path d="M15 5l-7 7 7 7"/>')), calOn = button('konf-t', 'Eine Woche weiter', turn(1), svg('<path d="M9 5l7 7-7 7"/>'));
+  const calToday = button('konf-tg', 'Zur laufenden Woche', () => calAct('cal_week', { week: 0 }), null, 'Heute');
+  const calOk = button('konf-tg haupt', 'Diesen Vorschlag als Folgetermin festlegen', () => calAct('cal_confirm', { title: calTitle.value.trim() }), null, 'Bestätigen');
+  const calNo = button('konf-tg', 'Vorschlag zurücknehmen', () => calAct('cal_propose', { start: null }), null, 'Verwerfen');
+  const calPlan = el('span', 'konf-plan-slot');
+  const calFile = button('konf-tg', 'Kalenderdatei des bestätigten Termins herunterladen', async () => {
+    const k = cal().confirmed; if (!k) return;
+    if (st.me && st.me.host) return c.calendarFile(k);
+    try {
+      const blob = new Blob([await c.room('cal_ics', {}, { binary: true })], { type: 'text/calendar' }), a = el('a'), url = URL.createObjectURL(blob);
+      a.href = url; a.download = 'folgetermin.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (e) { c.toast(e.message, 'err'); }
+  }, null, 'Termin als Datei');
+  calBar.append(calBack, calToday, calOn, calLen, calText, calTitle, calOk, calNo, calPlan, calFile);
+  let planFor = null;
+  function syncCalendar(v) {
+    const host = st.me && st.me.host, may = c.mayAct(), k = cal().confirmed, p = cal().proposal, live = st.view.surface === 'kalender';
+    calBack.disabled = !may || !live || cal().week <= -1; calOn.disabled = !may || !live || cal().week >= 8; calToday.disabled = !may || !live || cal().week === 0;
+    calLen.hidden = !may || !live;
+    calTitle.hidden = calOk.hidden = !(host && p && live); calNo.hidden = !(may && p && live); calFile.hidden = !k;
+    calText.textContent = !live ? 'Nur du siehst den Kalender – „Für alle zeigen“ blendet ihn ein.' : p ? (host ? '' : `Vorschlag von ${p.by} – der Gastgeber bestätigt.`) : k ? 'Festgelegt.' : '';
+    calText.hidden = !calText.textContent;
+    const want = host && k ? k.id : null;
+    if (want !== planFor) {
+      planFor = want; calPlan.textContent = '';
+      if (want) calPlan.append(c.planLink(k, 'In Outlook planen', 'office', 'konf-knopf'), c.planLink(k, 'Outlook.com', 'live', 'konf-leise'));
+    }
+    calPlan.hidden = !want;
+    calFile.querySelector('span').textContent = host ? 'Kalenderdatei' : 'Termin als Datei';
+  }
+  tools.append(drawBar, webBar, winBar, lockBar, calBar, askBar);
   const side = el('aside', 'konf-side'), people = el('div', 'konf-people'), chat = c.chatView();
   side.append(el('h4', null, 'Im Raum'), people, el('h4', null, 'Chat'), chat);
   root.append(top, boardBox, tools, side);
@@ -510,8 +657,9 @@ export function createBoard(c) {
     }
     followB.classList.toggle('on', following); allB.classList.toggle('on', c.prefs.forAll); allB.disabled = !may; sideB.classList.toggle('on', sideOpen);
     side.hidden = !sideOpen; root.classList.toggle('side', sideOpen);
-    const board = v.surface === 'board', isWeb = v.surface === 'web';
-    drawBar.hidden = !(board && may && !asking); askBar.hidden = !(board && may && asking); webBar.hidden = !(isWeb && may); winBar.hidden = v.surface !== 'window'; lockBar.hidden = may || v.surface === 'window';
+    const board = v.surface === 'board', isWeb = v.surface === 'web', isCal = v.surface === 'kalender';
+    calBar.hidden = !isCal; if (isCal) { syncCalendar(v); fetchWeek(); }
+    drawBar.hidden = !(board && may && !asking); askBar.hidden = !(board && may && asking); webBar.hidden = !(isWeb && may); winBar.hidden = v.surface !== 'window'; lockBar.hidden = may || v.surface === 'window' || isCal;
     lockBar.textContent = st.paused ? 'Die Übertragung ist pausiert.' : st.locked ? 'Gerade zeichnet und bedient nur der Gastgeber – du schaust zu.' : 'Einen Moment, dein Platz wird reserviert …';
     askText.textContent = `Alles auf Whiteboard ${page() + 1} löschen, auch von anderen?`;
     toolB.forEach(b => b.classList.toggle('on', b.dataset.t === tool)); inkB.forEach((b, i) => b.classList.toggle('on', i === ink)); widthB.forEach((b, i) => b.classList.toggle('on', i === width));

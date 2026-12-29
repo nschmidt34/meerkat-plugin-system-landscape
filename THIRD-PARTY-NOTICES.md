@@ -71,3 +71,11 @@ four, which Meerkat brings; the others are used by the tests only.
 | Component | Version | Licence | Copyright holder |
 |---|---|---|---|
 | three.js | r170 | MIT | 2010-2024 Three.js Authors |
+
+## Logos in the 3D view
+
+The outlines of the service logos in `laborkarte/web/c3logo.js` (Anthropic, Bluetooth, BorgBackup, Claude, Cloudflare,
+Debian, Discord, Docker, GitHub, GitLab, Hetzner, Joplin, Mailgun, Raspberry Pi, Signal, Trivy) are taken from
+[Simple Icons](https://github.com/simple-icons/simple-icons) 16.42.0, whose icons are released under CC0 1.0. The sign
+`relay` is our own. All names and logos are trademarks of their owners; showing one next to a service of yours says only
+which software that is. None of the owners is affiliated with or endorses this project.

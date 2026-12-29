@@ -84,3 +84,11 @@ body.lk-trace #c3tip { display: none !important; }
 #consent button.yes { border-color: #ffb38a; background: #5a2f1c; }
 #consent button:focus-visible { outline: 3px solid #7fb0ff; outline-offset: 2px; }
 #consent button:disabled { opacity: .5; cursor: default; }
+
+/* Verfolgung: schmale Liste am Rand, keine Befehle ueber der Szene (auch nicht an den Helfer-Figuren) */
+#wstrail { width: 300px; max-height: 46vh; font-size: 14px; }
+#wstrail .h { font-size: 15px; }
+#wstrail li { font-size: 14px; margin-bottom: 4px; }
+#wstrail ol { padding-top: 8px; }
+body.lk-trace #c3lbl .c3l.k-fig { visibility: hidden; }
+#wstrail button[hidden] { display: none; }

@@ -161,9 +161,32 @@ document.body.classList.toggle('simple', S.simple);
 document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.tech')) S.techOpen = e.target.open; }, true);
 
 /* ------------------------------------------------------------------ Seite eines Bauteils (flache Karte und Stadt) */
-function compCard(c) {
+const COMP_DETAIL = {};
+function loadComp(id) {
+  const d = COMP_DETAIL[id] || (COMP_DETAIL[id] = { at: 0 });
+  if (Date.now() - d.at < 9000) return;
+  d.at = Date.now();
+  fetch('/api/comp/' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(j => { if (j) { d.data = j; renderPanel(); } }).catch(() => { });
+}
+function compPage(c) {
   const n = S.N[c.node], s = S.nodes[c.node] || { state: 'unknown', comp: {}, compinfo: {} }, f = figuresAt(c.node).comps[c.id] || [];
-  return `<div class="compcard" style="--cc:${n.color}"><h3>Bauteil</h3><div class="comps">${compRows({ components: [Object.assign({}, c, { group: null })] }, s).replace('compact', '')}</div>${c.link ? `<div class="lnks"><a class="lnk" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="${esc(c.link)}">${icon('open', 13)}Web-Zugang öffnen</a></div>` : ''}${f.length ? `<div class="figs" style="margin:8px 0">${f.map(e => figure(e.j, e.via)).join('')}</div>` : ''}<div class="sub" style="margin:6px 0 0">Gehört zu <b>${esc(nlabel(c.node))}</b> – darunter alles zum Gerät.</div></div>`;
+  loadComp(c.id);
+  const d = (COMP_DETAIL[c.id] || {}).data, st = (s.comp || {})[c.id], idle = s.state === 'off' || (c.optional && st === 'down');
+  const state = idle ? 'off' : st === 'up' ? 'on' : st === 'down' ? 'down' : 'unknown';
+  const txt = idle ? (s.state === 'off' ? 'Gerät ist aus' : 'bei Bedarf, gerade aus') : st === 'up' ? 'läuft' : st === 'down' ? 'läuft nicht' : 'nicht gemessen';
+  const name = S.simple ? c.pl || c.label : c.label;
+  let h = `<h2><span class="n-ico" style="--c:${n.color};display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:color-mix(in srgb,${n.color} 16%,#0b1220);color:${n.color}">${icon(c.icon || n.icon, 20)}</span>${esc(name)} <span class="st-${state}"><span class="dot" style="display:inline-block"></span></span></h2>`;
+  h += `<div class="sub"><b>${txt}</b>${name !== c.label ? ' · ' + esc(c.label) : ''}${c.note ? ' · ' + esc(c.note) : ''}</div>`;
+  if (c.what) h += `<p style="margin:10px 0">${esc(c.what)}</p>`;
+  if (c.link) h += `<div class="lnks"><a class="lnk" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="${esc(c.link)}">${icon('open', 13)}Web-Zugang öffnen</a></div>`;
+  if (f.length) h += `<div class="figs" style="margin:8px 0">${f.map(e => figure(e.j, e.via)).join('')}</div>`;
+  if (!d) h += '<div class="sub">Frage nach …</div>';
+  else {
+    if (d.rows.length) h += `<h3>Zu diesem Bauteil</h3><div class="grid2">${d.rows.map(r => `<div class="tile"${String(r[1]).length > 18 ? ' style="grid-column:1/-1"' : ''}><small>${esc(r[0])}</small><b style="font-size:14px;overflow-wrap:anywhere">${esc(r[1])}</b></div>`).join('')}</div>`;
+    h += `<div class="sub" style="margin-top:6px">${esc(d.source)}</div>`;
+  }
+  h += `<h3>Gehört zu</h3><div class="route"><span class="rtag" data-nid="${esc(c.node)}" style="--tc:${n.color};cursor:pointer">${esc(nlabel(c.node))}</span></div>`;
+  return h;
 }
 const _compPanel = nodePanel;
-nodePanel = id => { const c = S.sel && S.sel.type === 'node' && S.sel.id === id && S.sel.comp && S.comp[S.sel.comp]; return (c ? compCard(c) : '') + _compPanel(id); };
+nodePanel = id => { const c = S.sel && S.sel.type === 'node' && S.sel.id === id && S.sel.comp && S.comp[S.sel.comp]; return c ? compPage(c) : _compPanel(id); };

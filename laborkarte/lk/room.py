@@ -44,6 +44,8 @@ _PID = re.compile(r"p[0-9]{1,6}\Z")
 # Gimmick (web/c3shoot.js): je Waffe (Schuss je Sekunde, auf einmal). Kein Schaden, nur ein Effekt bei denen, die selbst mitmachen.
 GUNS = {"mg": (12.0, 8), "rail": (1.0, 2)}
 SHOT_AGE = 3                # so alte Schuesse werden nicht mehr zugestellt
+TOUR_PAUSE = 15             # so lange wartet ein Gast, bis er wieder eine Fuehrung anbieten darf (alle werden dabei gefragt)
+SEAT_ORDER = (4, 5, 3, 6, 2, 7, 1, 8, 0, 9)     # von der Mitte nach aussen
 
 
 class RoomError(Exception):
@@ -273,6 +275,8 @@ class Person:
         self.armed = False              # hat den Schiess-Modus selbst eingeschaltet
         self.shots = deque(maxlen=40)   # (Zeit, Schuss): noch nicht abgeholt
         self.ammo = {}                  # Waffe -> (Vorrat, Zeit) fuer die Begrenzung
+        self.follows = None             # Nummer der Fuehrung, der er gerade folgt
+        self.offered = None             # wann er zuletzt selbst eine angeboten hat
 
     def public(self, live=True):
         return {"id": self.id, "name": self.name, "color": self.color, "host": self.host, "seat": self.seat,
@@ -300,6 +304,7 @@ class Room:
         self.images = {}
         self.image_bytes = 0
         self.view = {"surface": "board", "page": 0, "window": None, "by": "p1"}
+        self.cal = {"week": 0, "proposal": None, "confirmed": None, "n": 0}      # Wochenansicht an der Tafel (nur wenn gezeigt)
         self.locked = self.paused = self.closed = False
         self.pauses = []                       # [Beginn, Ende|None]: was in dieser Zeit geschah, sehen Gaeste auch spaeter nicht
         self.hidden = {}                       # Fenster-Kennung -> {kind, title, slot}: verborgen bleiben Kennung UND Platz
@@ -307,6 +312,8 @@ class Room:
         self.banned_sources = set()            # Entfernte und Abgelehnte: ihr Anschluss ...
         self.banned_tokens = set()             # ... und ihr Cookie
         self.host_ws = None
+        self.tour = None                       # laufende Fuehrung: {"by": Person, "n": Nummer}
+        self.tour_no = 0
         self.ids = 0
         self.item_ids = 0
         self.tokens = {}                       # Pruefsumme des Cookies -> Person-Kennung
@@ -496,6 +503,53 @@ class Room:
                 p.seat = None
                 self.bump()
 
+    def sit_any(self, p):
+        """Der erste freie Platz von der Mitte aus, in einem Zug: beim Beamen zum Termin fragen alle gleichzeitig. -> Platz oder None"""
+        with self.cond:
+            self.require_member_or_paused(p)
+            if p.seat is None:
+                self.tidy()
+                taken = {o.seat for o in self.people.values() if o is not p and self.present(o)}
+                p.seat = next((i for i in SEAT_ORDER if i not in taken), None)
+                if p.seat is not None:
+                    self.bump()
+            return p.seat
+
+    # ------------------------------------------------------------ Fuehrung: alle anderen werden gefragt, wer will, folgt (web/conftour.js)
+    def guide(self, p, on):
+        """Anbieten oder beenden. Es gibt eine zur Zeit; der Gastgeber darf jede abloesen oder beenden."""
+        if type(on) is not bool:
+            raise bad()
+        with self.cond:
+            self.require_member(p)
+            tour = self._tour()
+            if not on:
+                if tour:
+                    if tour["by"] != p.id and not p.host:
+                        raise RoomError("das darf nur, wer führt, oder der Gastgeber", 403)
+                    self.tour = None
+                    self.bump()
+                return
+            if tour and tour["by"] == p.id:
+                return
+            if tour and not p.host:
+                raise RoomError(f"es läuft schon eine Führung von {self.people[tour['by']].name}", 409)
+            now = self.clock()
+            if not p.host and p.offered is not None and now - p.offered < TOUR_PAUSE:
+                raise RoomError("bitte kurz warten, bis du wieder eine Führung anbietest", 429)
+            p.offered = now
+            self.tour_no += 1
+            self.tour = {"by": p.id, "n": self.tour_no}
+            self.bump()
+
+    def _tour(self):
+        """Die laufende Fuehrung; ist, wer fuehrt, nicht mehr da, ist sie zu Ende (nur unter self.cond)."""
+        if self.tour:
+            by = self.people.get(self.tour["by"])
+            if not by or not self.present(by):
+                self.tour = None
+        return self.tour
+
     def require_member_or_paused(self, p):
         with self.cond:
             if self.closed:
@@ -572,7 +626,7 @@ class Room:
             self.bump({"t": "clear", "page": page})
 
     def set_view(self, p, view):
-        if not isinstance(view, dict) or view.get("surface") not in ("board", "web", "window"):
+        if not isinstance(view, dict) or view.get("surface") not in ("board", "web", "window", "kalender"):
             raise bad()
         window = view.get("window")
         if window is not None and (not isinstance(window, str) or len(window) > 40):
@@ -580,7 +634,45 @@ class Room:
         page = whole(view.get("page", 0), 0, PAGES - 1)
         with self.cond:
             self.require_actor(p)
+            if not p.host and "kalender" in (view["surface"], self.view["surface"]):
+                raise RoomError("den Kalender blendet nur der Gastgeber ein und aus", 403)
             self.view = {"surface": view["surface"], "page": page, "window": window, "by": p.id}
+            self.bump()
+
+    def shows_calendar(self, p):
+        """Darf p den Kalender sehen? Gaeste nur, solange er an der Tafel eingeblendet ist."""
+        with self.cond:
+            self.require_member(p)
+            if not p.host and self.view["surface"] != "kalender":
+                raise RoomError("der Kalender ist nicht eingeblendet", 403)
+
+    def cal_week(self, p, week):
+        week = whole(week, -1, 8)
+        with self.cond:
+            self.require_actor(p)
+            self.shows_calendar(p)
+            self.cal = dict(self.cal, week=week)
+            self.bump()
+
+    def cal_propose(self, p, start, minutes=None):
+        """Tag, Uhrzeit und Dauer vorschlagen (start None: zuruecknehmen). Alle sehen den Vorschlag, bestaetigen kann nur der Gastgeber."""
+        item = None
+        if start is not None:
+            start, minutes = int(number(start, 0, 1e11)) // 900 * 900, whole(minutes, 15, 480)
+            if not time.time() - 900 <= start <= time.time() + 62 * 86400:
+                raise RoomError("der Vorschlag muss in den nächsten zwei Monaten liegen", 400)
+        with self.cond:
+            self.require_actor(p)
+            self.shows_calendar(p)
+            if start is not None:
+                item = {"start": start, "minutes": minutes, "by": p.name}
+            self.cal = dict(self.cal, proposal=item, confirmed=None if item else self.cal["confirmed"], n=self.cal["n"] + 1)
+            self.bump()
+
+    def cal_confirmed(self, termin):
+        with self.cond:
+            self.cal = dict(self.cal, proposal=None, n=self.cal["n"] + 1,
+                            confirmed={k: termin[k] for k in ("id", "title", "start", "minutes")})
             self.bump()
 
     def say(self, p, text):
@@ -720,7 +812,7 @@ class Room:
             return found
 
     # ------------------------------------------------------------ Abholen
-    def present_yourself(self, p, pos, pointer, at, ws, page=None, front=False):
+    def present_yourself(self, p, pos, pointer, at, ws, page=None, front=False, follows=None):
         """Was ein Teilnehmer beim Abholen ueber sich sagt. ws (Arbeitsplatz des Gastgebers) ist schon geprueft und gilt nur von ihm."""
         def vector(v, n):
             if v is None:
@@ -740,8 +832,9 @@ class Room:
                 if page != self.host_page and front is not True and self.host_page is not None and now - self.host_heard < HOST_PAGE_GONE:
                     return
                 self.host_page, self.host_heard = page[:40], now
-            if (p.pos, p.pointer, p.at) != (pos, pointer, at):
-                p.pos, p.pointer, p.at = pos, pointer, at
+            follows = follows if type(follows) is int else None
+            if (p.pos, p.pointer, p.at, p.follows) != (pos, pointer, at, follows):
+                p.pos, p.pointer, p.at, p.follows = pos, pointer, at, follows
                 self.presence += 1
                 self.cond.notify_all()
             if p.host and ws != self.host_ws:
@@ -788,12 +881,17 @@ class Room:
                 for o in people:
                     if self.people[o["id"]].armed:
                         o["shooter"] = True
+            tour = None if paused else self._tour()
+            if tour:
+                tour = dict(tour, count=sum(o.follows == tour["n"] and o.id != tour["by"] and self.present(o) for o in self.people.values()))
             if paused:                                  # nichts vom Inhalt; danach (rev 0) alles neu
-                return {"rev": 0, "full": False, "paused": True, "locked": self.locked, "me": me, "people": people,
+                return {"rev": 0, "full": False, "paused": True, "locked": self.locked, "me": me, "people": people, "tour": None,
                         "view": {"surface": "board", "page": 0, "window": None, "by": self.host.id}, "events": []}
             full = not self.dropped <= rev <= self.rev
-            out = {"rev": self.rev, "full": full, "paused": self.paused, "locked": self.locked, "me": me, "people": people,
+            out = {"rev": self.rev, "full": full, "paused": self.paused, "locked": self.locked, "me": me, "people": people, "tour": tour,
                    "view": dict(self.view), "events": [] if full else [e for r, e, _ in self.events if r > rev]}
+            if p.host or self.view["surface"] == "kalender":
+                out["cal"] = dict(self.cal)
             if p.armed and shots:
                 out["shots"] = shots
             if full and packed:

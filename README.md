@@ -17,6 +17,15 @@ plugin or by hand; it can also run on another computer and the plugin is told it
 
 This is an independent project, not affiliated with or endorsed by the Meerkat project or by Anthropic.
 
+![The flat map (demo mode, invented data)](laborkarte/docs/example.png)
+
+![The 3D view as space stations (demo mode, invented data)](laborkarte/docs/example-3d.jpg)
+
+**Contents:** [What it does](#what-it-does) · [All functions](#all-functions) · [Buttons on the map](#buttons-on-the-map) ·
+[What it can change, send and store](#what-it-can-change-send-and-store) · [Requirements](#requirements) ·
+[Install](#install) · [Set up the Laborkarte](#set-up-the-laborkarte) · [Settings](#settings) ·
+[What is tested and what is not](#what-is-tested-and-what-is-not) · [Laborkarte in detail](laborkarte/README.md)
+
 ## What it does
 
 - **Status bar:** the chip "Infrastruktur" with the machines that answer, of all, and the jobs that run, such as
@@ -43,6 +52,84 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
   set up the one that came with the plugin. Where the setup cannot work (any other system), they say so instead, and
   that the Laborkarte has to run on a Linux or Windows computer and its address goes into the settings.
 - **Settings:** address, optional access key, how often to ask, and whether the map may run actions.
+
+## All functions
+
+The first table is the plugin in Meerkat, everything after it the Laborkarte, which also works without Meerkat in any
+current browser. In the column "Where", L is Linux and W is Windows; "L, W" means the code is there for both, and
+[What is tested and what is not](#what-is-tested-and-what-is-not) says what has really been tried.
+
+### The plugin in Meerkat
+
+| Function | What it gives you | Where, and what it needs |
+|---|---|---|
+| Status bar chip | machines that answer and jobs that run, yellow or red on warnings and errors | L, W |
+| Alerts | warnings and errors of the service as Meerkat alerts | L, W |
+| Tab "Infrastruktur" | the whole page of the Laborkarte inside Meerkat | L: Chrome or Chromium (no snap) and X11 or XWayland. W: Edge or Chrome |
+| Own window, full screen | the map on a window of its own or over the whole screen, and back | L, W |
+| Header and action search | how things are, open in your browser, reload, settings | L, W |
+| Setup | sets up the Laborkarte that comes with the plugin | L: systemd user session. W: Task Scheduler. Python 3.9 or newer |
+| Settings | address, access key (kept in the secret store), intervals, whether the map may act | L, W |
+| Buttons on the map | wake, shut down, restart into, shell, menu entries, streams (off unless you switch it on) | L, W; the matching Meerkat plugins |
+| Cinema screen | a Moonlight stream on a screen in the map, watched from any angle | L (X11/XWayland), W; Moonlight plugin |
+
+### The map: flat (2D)
+
+| Function | What it gives you | Where, and what it needs |
+|---|---|---|
+| Areas and cards | your machines, devices and cloud services with state, load and their services, containers, timers and backups | L, W; other machines over `ssh` and have to be Linux |
+| Own computer | measured directly | L; W with fewer values (no GPU, temperature, load, processes, logins) |
+| Checks | `ssh`, `ping`, `https` (with certificate expiry), `dns`, printer status file, disk, virtual test devices | L, W; `ping`, `ssh`, `docker` where used |
+| Claude Code | sessions and helpers as figures on the machine they work on, who sent them and what they do | Claude Code on the computer of the service |
+| Activity list | what is happening, filtered by running, problems or all | L, W |
+| Two languages of detail | "Einfach" (everyday words) and "Technik" (metrics, containers, commands); the texts are German | L, W |
+| Panels and component pages | details of a machine; for a component its own page with a few live values | live values for Linux machines |
+| Alarms, screen mode | list of warnings; `K` for a wall screen; kiosk scripts for a full-screen start | L, W; Chrome, Chromium, Edge or Firefox |
+| Demo mode | invented machines and agents, asks nothing and reads no transcripts | `--demo` |
+
+### The map: 3D
+
+| Function | What it gives you | Where, and what it needs |
+|---|---|---|
+| Two settings | space stations in orbit (default) or a city; time of day, graphics quality, amount of animation | a browser with WebGL |
+| Moving around | strategy view, free flight, mouse, keyboard, gamepad with calibration, small map, overview | L, W |
+| Jump to a part | `Ctrl+N` / `Ctrl+K`: type a few letters, the camera flies there | L, W |
+| Agents under way | helpers ride on lanes with a card saying who, from where, to where and what | L, W |
+| Following a job | the camera follows a command or a request to Claude to the machines it touches | 3D workspace |
+| Shaped by your topology | platform for large machines, logos of services as 3D signs, motorway ring for an exchange node, coaxial cable | space stations |
+| Prepared before shown | a short loading bar, then a smooth first flight | L, W |
+| VR | WebXR button | in the code, **never tried with a headset** |
+
+### Shells, workspace and web pages in the scene
+
+| Function | What it gives you | Where, and what it needs |
+|---|---|---|
+| Shell | a real terminal on a screen in the scene or in a window over the flat map; local or over `ssh` | L, W 10 1809 or newer; asks once before the first one; can be switched off |
+| 3D workspace | a circle of screens: Claude Code, command lines, browser windows | L, W; the Claude row needs `claude` installed (on W not tried) |
+| Web pages | a web link opens as a screen in the scene, operated with mouse and keyboard | Chrome or Edge (no snap) on the computer of the service; the map opened there |
+| Dialogs and pickers | questions of a page, lists, date, time and colour pickers, tooltips are drawn into the picture | as above |
+| Staying signed in | what you sign into on these screens stays signed in (can be switched off) | as above |
+
+### Conference: show your lab to others
+
+| Function | What it gives you | Where, and what it needs |
+|---|---|---|
+| Invite and admit | guests join by link, wait, and are let in one by one; up to 16 | L, W; guests from outside need a server of your own with TLS |
+| Seats and screen | a meeting area with a whiteboard of four pages, your windows, a shared web browser and a text chat (no audio) | the shared browser is off on W unless you force it |
+| Watch only | guests see the map, your terminals and windows but cannot type into them; you can hide a window or pause | L, W |
+| Guided tour | one offers to lead, the others decide whether to follow | L, W |
+| Appointments | create them, get an `.ics` file or an Outlook "new event" link; the card opens by itself two minutes before, counts down and seats everybody | L, W |
+| Your calendar | read only: subscription link, `.ics` file or Thunderbird's local calendar; week view with busy times and follow-up proposals | L, W (W may need `tzdata`); not tried with a real Outlook or Thunderbird calendar |
+
+### Running it
+
+| Function | What it gives you | Where, and what it needs |
+|---|---|---|
+| Install, update, remove | one script each, without administrator rights, your own files are kept | L, W |
+| Check of your setup | `--check` says what is wrong in your configuration or topology | L, W |
+| Network access | off by default; `--lan` with an access key (plain HTTP) | L, W |
+| HTTP interface | summary, state, topology and ticker as JSON, live stream of events | L, W |
+| Bridge to Meerkat | the buttons of the map; documented in [docs/BRIDGE.md](laborkarte/docs/BRIDGE.md) | L, W |
 
 ## Buttons on the map
 
@@ -74,7 +161,12 @@ another tab chosen, the panel closed (both only while the page is in the tab) or
 picture is hidden and the stream goes on, with its sound. With "Eigenes Fenster" the screen goes along into that
 window, and into the full screen from the tab; closing that window while a stream is on it takes the picture along, and the computer
 keeps running what was started. Switching the setting or the widget off and quitting Meerkat give the window back;
-only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does.
+only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does. A stream that the page started and that
+ends again within 40 seconds is started once more.
+
+In an ordinary browser, outside Meerkat, nothing lays the window of Moonlight over the page: the page draws the picture
+of the stream itself, and on KDE the service once brings the browser window of the map in front of the window of
+Moonlight if that lies over it.
 
 ## What it can change, send and store
 
@@ -99,13 +191,19 @@ only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does.
   Code) into its 3D view. They run with all your rights, start only after you confirmed the question of the map, and are
   switched off in the `config.json` of the Laborkarte, not in Meerkat; see
   [its description](laborkarte/README.md#shell-in-the-scene-and-3d-workspace).
-- **A conference mode can open your map to guests.** Nothing listens for guests until you start a session. While one
+- **A conference mode can open your map to guests.** Nothing listens for guests while no session runs. You start one,
+  **or the card starts one by itself two minutes before an appointment** that you created in it or that your calendar
+  holds; guests still have to be let in by you. While one
   runs, the Laborkarte accepts connections from your network on a second port (8795); everybody you let in reads all of
   the map and your open terminals and browser windows, but cannot type into them. See
   [Conference mode](laborkarte/README.md#conference-mode).
 - **Web pages inside the 3D view.** If you open a web link from the 3D view, the Laborkarte service starts a second,
   headless Chrome or Edge of this computer with a profile of its own, loads that page in it and shows its picture in
-  the scene. This works only when the map is opened on the computer the service runs on.
+  the scene. This works only when the map is opened on the computer the service runs on. What you sign into there stays
+  signed in, in that profile, unless `canvas_keep_logins` is `false`.
+- **Your calendar, only if you enter it** in the conference window: the Laborkarte fetches the link every three minutes
+  or reads the file or Thunderbird's local calendar, and writes nothing to it. The link is kept in a file only your user
+  can read.
 - **One button changes your computer: "Laborkarte einrichten".** On every system but Linux and Windows there is no
   such button. On Linux and Windows it is offered only while nothing
   answers at the address of the settings, and only if that address is the one the setup serves (`http`, `127.0.0.1`
@@ -129,6 +227,7 @@ only "Stream beenden" on the map ends a stream, as Disconnect of Moonlight does.
     program uses the port.
 - **What the service then does** is more than the plugin does: it reads the transcripts of Claude Code in
   `~/.claude/projects` and shows from them session titles, your prompts, Claude's replies, commands and file paths.
+  When you open the page of a component, it asks that machine for a few values of it with fixed read-only commands.
   It listens on this computer only and asks for no key there, so **every user and program of this computer can read
   that**. With the first topology it also keeps checking whether `1.1.1.1` and `api.anthropic.com` answer. Read
   [its own README](laborkarte/README.md#privacy-and-security) before you press the button.
@@ -291,6 +390,12 @@ one more test runs a small script through the real `bash` and is skipped, and sa
 runs a small script through the real PowerShell and is skipped where there is no Windows.
 The Laborkarte has tests of its own in `laborkarte/tests`; they were run on Linux and on Windows 11 (Python 3.12), where the
 few that need `bash` or Windows itself are skipped on the other system.
+
+**What is new in the Laborkarte with 2.7.0** (jump list, component pages, dialogs and pickers, kept sign-ins, guided
+tour, appointments, calendar, week view, the new looks of the space stations) has automated tests where it has logic of
+its own, run on Linux with a headless Chromium, and the demo was opened in that browser in 2D and 3D. It has not been
+tried by hand on Windows, the calendar not with a real Outlook or Thunderbird, and the guided tour and appointments not
+with real guests from outside. The plugin itself is the one of 2.6.3.
 
 **The buttons on the map** are covered by automated tests with stand-ins for the service, the plugins, the X server
 and every program; on the side of the Laborkarte by tests of its own. Apart from the cinema screen (below) they were not tried on Windows, and the bridge of

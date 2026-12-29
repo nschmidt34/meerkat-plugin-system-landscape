@@ -13,6 +13,8 @@ import time
 from urllib.parse import urlsplit
 
 from . import canvas, relay
+from . import kalender as kalender_mod
+from . import termine as termine_mod
 from .canvas import CanvasError
 from .confweb import ID as WEB_ID, ConfWeb, own_address
 from .paths import expand
@@ -39,7 +41,8 @@ def settings(cfg, card_port):
     def warn(text):
         print(f"laborkarte: Konferenz: {text}", flush=True)
 
-    out = {"port": DEFAULT_PORT, "bind": "0.0.0.0", "public_url": "", "relay": None, "block": []}
+    out = {"port": DEFAULT_PORT, "bind": "0.0.0.0", "public_url": "", "relay": None, "block": [],
+           "countdown_weapons": raw.get("countdown_weapons") is True}     # Farbkleckse im Termin-Countdown: ab Werk aus
     port = raw.get("port", DEFAULT_PORT)
     if type(port) is not int or not 0 <= port < 65536 or port == card_port and port:
         warn(f'"port" ist unzulaessig, die Konferenz bleibt aus.')
@@ -124,10 +127,12 @@ def clean_workspace(v):
 class Session:
     """Eine laufende Konferenz: Raum, Einladung, Browser, Weiterleitung, Lauscher."""
 
-    def __init__(self, conf, host_name):
+    def __init__(self, conf, host_name, code=None):
         self.conf, self.app = conf, conf.app
+        self.opened, self.auto = time.time(), None      # auto: Titel des Termins, fuer den die Karte selbst geoeffnet hat
+        self.until = 0                                  # nur selbst geoeffnet: Ende des Termins, fuer den sie offen ist
         self.room = Room(host_name)
-        self.code = secrets.token_urlsafe(24)
+        self.code = code or secrets.token_urlsafe(24)
         self.ready = threading.Event()          # gesetzt, wenn alle zu sperrenden Adressen bekannt sind
         self.ready.set()
         self.web = ConfWeb(self.app.cfg, conf.card_port, on_change=self.room.bump, guard=Guard(conf.settings["block"]), ready=self.ready)
@@ -303,6 +308,8 @@ class Session:
     # ------------------------------------------------------------ die Raum-API, fuer Gastgeber und Gaeste
     def api(self, person, op, d):
         """-> (dict) oder (bytes, Inhaltstyp). Wirft RoomError oder CanvasError."""
+        if person.host and self.auto and self.starts_something(op, d) and self.conf.termine.clock() >= self.until > 0:
+            self.auto = None                        # nach dem Termin noch etwas angefangen: jetzt ist es seine Sitzung, sie bleibt offen
         if op == "poll":
             return self.poll(person, d)
         if op == "op":
@@ -325,7 +332,26 @@ class Session:
             return self.browse(person, d)
         if op == "route":
             return self.route(person, d)
+        if op == "calendar":
+            return self.week(person, d)
+        if op == "cal_ics":
+            self.room.shows_calendar(person)
+            confirmed = self.room.cal["confirmed"]
+            if not confirmed:
+                raise RoomError("noch kein Termin bestätigt", 404)
+            return self.conf.ics(self.conf.termine.get(confirmed["id"]))
         raise RoomError("unbekannt", 404)
+
+    def week(self, person, d):
+        """Die Wochenansicht: Konferenz-Termine mit Titel, sonst nur belegte Zeiten (lk/termine.py)."""
+        self.room.shows_calendar(person)
+        begin, end, now = number(d.get("from"), 0, 1e11), number(d.get("to"), 0, 1e11), time.time()
+        begin, end = max(begin, now - 8 * 86400), min(end, now + 63 * 86400, begin + 10 * 86400)
+        out = self.conf.termine.week(begin, end)
+        kal = self.conf.kalender
+        out.update(set=kal.configured(), stale=bool(kal.error), read_at=kal.read_at)
+        self.room.shows_calendar(person)
+        return out
 
     def poll(self, person, d):
         rev = d.get("rev", 0)
@@ -335,7 +361,7 @@ class Session:
         self.room.require_member_or_paused(person)
         ws = clean_workspace(d.get("ws")) if person.host else None
         before = workspace_note(self.room.host_ws)
-        self.room.present_yourself(person, d.get("pos"), d.get("pointer"), d.get("at"), ws, d.get("page"), d.get("front"))
+        self.room.present_yourself(person, d.get("pos"), d.get("pointer"), d.get("at"), ws, d.get("page"), d.get("front"), d.get("follow"))
         after = workspace_note(self.room.host_ws)
         if person.host and after != before:          # nur Wechsel, ohne Eingaben: fuers Nachsehen, wenn Gaeste eine Verfolgung nicht sehen
             print(f"laborkarte: Konferenz: Gastgeber {after} (Seite {str(d.get('page') or '?')[:10]!r})", flush=True)
@@ -348,6 +374,8 @@ class Session:
         hold = out["paused"] and not person.host
         out["web"] = {"url": "" if hold else state["url"], "open": not hold and state["open"]}
         out["host_ws"] = None if hold else workspace
+        due = self.conf.termine.due()                           # steht so auch in der Einladung: auch waehrend einer Pause
+        out["termin"] = due and dict(due, weapons=self.conf.settings["countdown_weapons"])
         blob = out.pop("blob", None)
         if blob is None:
             return out
@@ -367,11 +395,20 @@ class Session:
         if turn:
             turn.release()
 
+    @staticmethod
+    def starts_something(op, d):
+        """Etwas Neues anfangen: zeichnen, eine Seite oeffnen, eine Fuehrung (nicht: hinsetzen, umschalten, reden, beenden)."""
+        if op == "web":
+            return d.get("action") in ("open", "nav")
+        return op == "op" and (d.get("op") in ("add", "clear") or d.get("op") == "tour" and d.get("on") is True)
+
     def op(self, person, d):
         op, room = d.get("op"), self.room
         extra = {}
         room.require_member_or_paused(person)
-        if op == "seat":
+        if op == "seat" and d.get("seat") == "any":
+            extra["seat"] = room.sit_any(person)
+        elif op == "seat":
             room.sit(person, d.get("seat"))
         elif op == "stand":
             room.stand(person)
@@ -387,6 +424,19 @@ class Session:
             room.set_view(person, d.get("view"))
         elif op == "chat":
             room.say(person, d.get("text"))
+        elif op == "tour":
+            room.guide(person, d.get("on"))
+        elif op == "cal_week":
+            room.cal_week(person, d.get("week"))
+        elif op == "cal_propose":
+            room.cal_propose(person, d.get("start"), d.get("minutes"))
+        elif op == "cal_confirm":
+            room.require_host(person)
+            proposal = room.cal["proposal"]
+            if not proposal:
+                raise RoomError("es gibt keinen Vorschlag", 409)
+            title = d.get("title") or "Folgetermin"
+            room.cal_confirmed(self.conf.termine.add(title, proposal["start"], proposal["minutes"], self.code, room.host.name))
         elif op == "shooter":
             room.arm(person, d.get("on"))
         elif op == "shot":
@@ -506,6 +556,76 @@ class Conference:
         self.session = None
         self.last = None
         self.lock = threading.RLock()
+        self.kalender = kalender_mod.Kalender(app.cfg.get("_kalender"))
+        self.termine = termine_mod.Termine(app.cfg.get("_termine"), kalender=self.kalender)
+        self.gone = threading.Event()
+
+    # ------------------------------------------------------------ zum Termin selbst oeffnen
+    def watch(self, every=5):
+        """Nur der laufende Dienst: zu selbst angelegten Terminen die Konferenz rechtzeitig oeffnen, auch nach einem Neustart. Reingelassen
+        wird trotzdem niemand, das bleibt beim Gastgeber."""
+        def run():
+            said = None
+            while not self.gone.wait(every):
+                try:
+                    if self.kalender.due():
+                        self.read_calendar()
+                    self.open_due()
+                    self.close_due()
+                    said = None
+                except Exception as e:                      # z. B. der Gast-Port ist belegt: einmal melden, weiter versuchen
+                    if str(e) != said:
+                        said = str(e)
+                        print(f"laborkarte: Konferenz: für den Termin noch nicht geöffnet: {e}", flush=True)
+
+        threading.Thread(target=run, name="konferenz-termine", daemon=True).start()
+
+    def read_calendar(self):
+        """Neu lesen; im Protokoll steht nur, ob es ging, nie der Link oder etwas aus dem Kalender."""
+        before = self.kalender.error
+        self.kalender.refresh()
+        if self.kalender.error != before:
+            print(f"laborkarte: Konferenz: Kalender {'nicht lesbar: ' + self.kalender.error if self.kalender.error else 'wieder lesbar'}", flush=True)
+
+    def set_calendar(self, d):
+        name = d.get("name")
+        self.kalender.set(d.get("source") or "", clean_name(name) if name else "")
+        with self.lock:
+            if self.session and self.kalender.configured():
+                self.termine.set_code(self.session.code)
+        self.read_calendar()
+        return self.info()
+
+    def open_due(self):
+        with self.lock:
+            due = not self.session and not self.gone.is_set() and self.termine.to_open()
+            if not due:
+                return False
+            title, name = due
+            self.start(name)
+            self.session.auto, self.session.until = title, self.termine.around()[1]
+        print("laborkarte: Konferenz: für einen Termin selbst geöffnet", flush=True)
+        return True
+
+    def close_due(self):
+        """Eine selbst geoeffnete Konferenz nach dem Termin schliessen, sobald kein Gast mehr da ist (auch keiner, der anklopft). Laeuft oder
+        folgt gleich ein weiterer Termin, bleibt sie offen. Von Hand geoeffnete bleiben, wie sie sind."""
+        with self.lock:
+            session = self.session
+            if not session or not session.auto:
+                return False
+            live, end = self.termine.around()
+            session.until = max(session.until, end)
+            if live or self.termine.clock() < session.until:
+                return False
+            room = session.room
+            with room.cond:
+                room.tidy()                          # wer sich nicht mehr meldet, gilt nach kurzer Zeit als weg
+                if any(not p.host and (p.state == "waiting" or room.present(p)) for p in room.people.values()):
+                    return False
+            self.stop()
+        print("laborkarte: Konferenz: nach dem Termin selbst geschlossen", flush=True)
+        return True
 
     def start(self, name):
         from . import guest
@@ -516,7 +636,7 @@ class Conference:
             if self.last and self.last.server:
                 self.last.server.close_after(0)          # der alte Lauscher gibt den Port sofort frei
                 self.last = None
-            session = Session(self, name)
+            session = Session(self, name, self.termine.link_code())     # ein anstehender Termin behaelt seinen Link
             try:
                 session.server = guest.serve(self.app, session, self.settings["bind"], self.settings["port"])
             except OSError as e:
@@ -544,10 +664,20 @@ class Conference:
             if not self.session:
                 raise RoomError("keine Konferenz", 409)
             self.session.code = secrets.token_urlsafe(24)
+            self.session.auto = None                    # wer den Link wechselt, hat die Sitzung uebernommen
             self.session.room.forgive()
+            self.termine.set_code(self.session.code)
         return self.info()
 
+    def end_by_hand(self):
+        """"Sitzung beenden": fuer den Termin, zu dem sie gehoerte, macht die Karte sie nicht wieder auf."""
+        with self.lock:
+            if self.session:
+                self.termine.ended_by_hand(self.session.opened)
+            return self.stop()
+
     def shutdown(self):
+        self.gone.set()
         self.stop(0)
         with self.lock:
             if self.last and self.last.server:
@@ -562,8 +692,44 @@ class Conference:
             links["lan"] = f"http://{lan_address(self.settings['bind'])}:{port}/#{s.code}"
             if self.settings["public_url"]:
                 links["public"] = f"{self.settings['public_url']}/#{s.code}"
-        return {"available": True, "active": bool(s), "token": self.token, "links": links,
-                "relay": s.relay.status() if s and s.relay else {"state": "off", "error": ""}, "port": port}
+        return {"available": True, "active": bool(s), "token": self.token, "links": links, "auto": s.auto if s else None,
+                "relay": s.relay.status() if s and s.relay else {"state": "off", "error": ""}, "port": port,
+                "termine": self.termine.list(), "soon": self.termine.soon(), **self.calendar_info()}
+
+    def calendar_info(self):
+        """Nur fuer den Gastgeber: Stand des Kalenders (ohne den Abo-Link) und, mit Kalender, der dauerhafte Einladungslink."""
+        link = None
+        if self.termine.permanent():
+            try:
+                link = self.invite_link()
+            except RoomError:
+                pass
+        return {"kalender": self.kalender.status(self.termine.link_code()), "link": link}
+
+    # ------------------------------------------------------------ Termine (lk/termine.py)
+    def add_termin(self, d):
+        with self.lock:
+            name = d.get("name")
+            self.termine.add(d.get("title"), d.get("start"), d.get("minutes"), self.session.code if self.session else None,
+                             clean_name(name) if name else "")
+        return self.info()
+
+    def calendar(self, d):
+        """Die Kalenderdatei zu einem Termin."""
+        return self.ics(self.termine.get(d.get("id")))
+
+    def invite_link(self):
+        """Der Link fuer Einladungen: durch die Tuer von aussen ("public_url"), ohne sie ins Heimnetz."""
+        with self.lock:
+            code = self.session.code if self.session else self.termine.link_code()
+            port = self.session.server.server_address[1] if self.session else self.settings["port"]
+            base = self.settings["public_url"] or (port and f"http://{lan_address(self.settings['bind'])}:{port}")
+        if not base or not code:
+            raise RoomError("für den Link erst die Konferenz starten", 409)
+        return f"{base}/#{code}"
+
+    def ics(self, termin):
+        return termine_mod.ics(termin, self.invite_link()), "text/calendar; charset=utf-8"
 
     # ------------------------------------------------------------ Wege auf der Karte (Gastgeber)
     def refusal(self, h, get=False):
@@ -648,11 +814,28 @@ class Conference:
             if op == "session":
                 return self.info()
             if op == "start":
+                with self.lock:
+                    if self.session:
+                        self.session.auto = None        # von Hand "gestartet", obwohl sie schon offen war: uebernommen
                 return self.start(d.get("name"))
             if op == "stop":
-                return self.stop()
+                return self.end_by_hand()
             if op == "newlink":
                 return self.new_link()
+            if op == "termin":
+                return self.add_termin(d)
+            if op == "termin-del":
+                self.termine.remove(d.get("id"))
+                return self.info()
+            if op == "ics":
+                return self.calendar(d)
+            if op == "planen":
+                return termine_mod.compose_urls(self.termine.get(d.get("id")), self.invite_link())
+            if op == "kalender":
+                return self.set_calendar(d)
+            if op == "kalender-lesen":
+                self.read_calendar()
+                return self.info()
             raise RoomError("unbekannt", 404)
 
         answer(h, run, headers_out)
