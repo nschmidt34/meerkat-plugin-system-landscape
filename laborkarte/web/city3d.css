@@ -1,5 +1,12 @@
 /* 3D-Stadtansicht der Laborkarte */
 #vmode{margin-right:2px}
+/* Ladeanzeige (c3warm.js): der Streifen laeuft auch weiter, waehrend die Seite rechnet (nur transform) */
+#lk-load{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#10203f,#05080f 70%)}
+#lk-load>div{display:flex;flex-direction:column;align-items:center;gap:16px;color:#dbe7ff;font-size:19px}
+#lk-load span{position:relative;width:300px;height:6px;border-radius:3px;background:#1b2b4d;overflow:hidden}
+#lk-load i{position:absolute;inset:0;background:#3f74d6;transform-origin:left;transition:transform .3s}
+#lk-load span::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;background:linear-gradient(90deg,transparent,#ffffff80,transparent);animation:lk-load 1.1s linear infinite}
+@keyframes lk-load{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
 #c3{position:fixed;inset:57.6px 0 0 0;z-index:20;background:#05080f;overflow:hidden;user-select:none;-webkit-user-select:none}
 #c3[hidden]{display:none}
 #c3cv{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;cursor:grab;touch-action:none}
@@ -171,3 +178,22 @@ body.c3-station .c3l.k-comp.c3wrap.c3flat{white-space:nowrap;max-width:none;text
 #c3freetag kbd { display: inline-block; min-width: 14px; margin-right: 3px; padding: 1px 7px; border: 1px solid #5b8fe0; border-radius: 6px; background: #16233f; font: 700 14px system-ui, sans-serif; text-align: center; }
 body.c3-free #c3freetag { display: flex; }
 body.c3-free #c3hint.on { bottom: 80px; }
+
+/* Sprung zu einem Teil (c3sprung.js) */
+#c3go-box { position: absolute; inset: 0; z-index: 1200; display: flex; justify-content: center; align-items: flex-start; padding-top: min(16vh, 150px); }
+#c3go-box[hidden] { display: none; }
+#c3go-box .card { display: flex; flex-direction: column; width: min(580px, calc(100% - 28px)); max-height: calc(100% - 24px); background: #0b1424f5; border: 1px solid #38527f; border-radius: 14px; box-shadow: 0 18px 60px #000c; overflow: hidden; }
+#c3go-box input { font: inherit; font-size: 20px; color: var(--txt); background: #12203a; border: 0; border-bottom: 1px solid var(--line); padding: 14px 18px; outline: none; }
+#c3go-box ul { list-style: none; margin: 0; padding: 6px; overflow-y: auto; max-height: min(46vh, 420px); overscroll-behavior: contain; }
+#c3go-box li { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; font-size: 17px; }
+#c3go-box li.on { background: #1d3763; }
+#c3go-box li.none { color: var(--mute); cursor: default; }
+#c3go-box li b { font-weight: 500; color: var(--txt); }
+#c3go-box li mark { background: none; color: #ffcf6b; font-weight: 700; }
+#c3go-box li small { margin-left: auto; padding-left: 12px; font-size: 14px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; }
+#c3go-box li i { flex: none; width: 10px; height: 10px; border-radius: 3px; background: #94a3b8; }
+#c3go-box li i.k-station, #c3go-box li i.k-zone { background: #a78bfa; border-radius: 50%; }
+#c3go-box li i.k-node { background: #60a5fa; }
+#c3go-box li i.k-comp { background: #34d399; }
+#c3go-box li i.k-job { background: #fb923c; border-radius: 50%; }
+#c3go-box .foot { padding: 7px 18px; border-top: 1px solid var(--line); font-size: 13px; color: var(--mute); white-space: pre; }

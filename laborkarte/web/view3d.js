@@ -12,6 +12,7 @@
         try {
           for (let i = 0; i < 100 && !(typeof S !== "undefined" && S.topo && S.N && Object.keys(S.N).length); i++) await new Promise(r => setTimeout(r, 100));
           mod = mod || await import('./city3d.js');
+          await mod.prepare(); toast.remove();
           if (mod.enter() === false) v = '2d';
         } catch (e) { console.error(e); v = '2d'; toast.textContent = '3D nicht möglich: ' + e.message; await new Promise(r => setTimeout(r, 3000)); }
         toast.remove();

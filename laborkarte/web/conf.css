@@ -16,7 +16,7 @@
 body.v3d-fs #konf-panel { top: 52px; max-height: calc(100vh - 64px); }
 .konf-h { display: flex; justify-content: space-between; align-items: center; padding: 11px 14px 9px 18px; border-bottom: 1px solid #22365e; font-size: 17px; }
 :is(#konf-panel, #konf-menu) .konf-h button.x { padding: 2px 9px; border: 0; background: none; color: #8ea0c4; }
-.konf-b { overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 16px; }
+.konf-b { overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 16px; color-scheme: dark; }
 :is(#konf-panel, #konf-menu) section { margin-top: 12px; }
 :is(#konf-panel, #konf-menu) h4 { margin: 0 0 7px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #7f93ba; }
 :is(#konf-panel, #konf-menu) p { margin: 6px 0; }
@@ -78,6 +78,49 @@ body.lk-guest #konf-pill { border-color: #a78bfa; background: #1a1540f2; box-sha
 #konf-ende h2 { margin: 0 0 10px; font-size: 22px; }
 body.lk-paused #banner { display: none !important; }
 
+/* Fuehrung: beenden oben rechts, auch ueber Arbeitsplatz und Konferenzplatz */
+#konf-tour, #konf-countdown { position: fixed; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; color: #e8eefc; }
+#konf-tour { right: 14px; top: 122px; z-index: 430; display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 16px; border: 1px solid #a78bfa; border-radius: 999px; background: #1a1540f2; box-shadow: 0 0 26px #8b5cf666; font-size: 14.5px; }
+#konf-tour[hidden], #konf-countdown[hidden] { display: none; }
+body.konf-folgt #c3click, body.konf-folgt #c3freetag, body.konf-folgt #c3hint { display: none !important; }
+@media (min-width: 900px) { body.konf-fuehrung .konf-side { top: 126px; } }
+body:has(#konf-countdown:not([hidden])) #konf-toasts { top: 248px; }
+#konf-tour span { max-width: 34ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#konf-tour button, #konf-countdown button { padding: 6px 15px; border: 1px solid #f87171; border-radius: 999px; background: #4a1822; color: #fff; font: inherit; cursor: pointer; }
+.konf-toast.frage { border-color: #a78bfa; box-shadow: 0 0 30px #8b5cf655; font-size: 16px; }
+
+/* Termin: Countdown (Warm-up), Beamen und die Liste beim Gastgeber */
+#konf-countdown { left: 50%; top: 114px; transform: translateX(-50%); z-index: 415; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: min(340px, calc(100vw - 24px)); max-width: calc(100vw - 24px); padding: 6px 18px 8px; border: 2px solid #fbbf24; border-radius: 18px; background: #1b1430e6; box-shadow: 0 0 40px #fbbf2455; text-align: center; pointer-events: none; }
+#konf-countdown small { max-width: 44ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; color: #fde68a; }
+#konf-countdown b { font-size: 34px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#konf-countdown p { margin: 0; font-size: 13.5px; color: #c3d2f3; }
+#konf-countdown button { pointer-events: auto; margin-top: 4px; padding: 3px 12px; font-size: 13px; border-color: #5a4aa8; background: #241c55; }
+#konf-countdown button[hidden] { display: none; }
+#konf-countdown.los { border-color: #6ee7a8; box-shadow: 0 0 40px #6ee7a855; }
+#konf-beam { position: fixed; inset: 0; z-index: 405; pointer-events: none; overflow: hidden; }
+#konf-beam i { position: absolute; top: 0; bottom: 0; width: 7vw; margin-left: -3.5vw; background: linear-gradient(90deg, transparent, #67e8f988, transparent); opacity: 0; animation: konfbeam 1.3s ease-in-out both; }
+@keyframes konfbeam { 0% { opacity: 0; transform: scaleX(.2); } 45% { opacity: .9; transform: scaleX(1.5); } 100% { opacity: 0; transform: scaleX(.1); } }
+@media (prefers-reduced-motion: reduce) { #konf-beam { display: none; } }
+.konf-datum > div { flex: 1; min-width: 0; }
+.konf-datum > div b, .konf-datum > div small { display: block; }
+.konf-termin { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 8px 0 4px; }
+.konf-termin label { min-width: 0; }
+.konf-termin label.breit, .konf-termin > button { grid-column: 1 / -1; }
+.konf-termin small { display: block; margin-bottom: 4px; color: #8ea0c4; font-size: 12.5px; }
+:is(#konf-panel, #konf-menu) .konf-termin input { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px 10px; border: 1px solid #2d4a80; border-radius: 9px; background: #070d1a; color: #e8eefc; font: inherit; color-scheme: dark; }
+.konf-termin input[type=number] { width: 90px !important; }
+.konf-row.konf-datum { flex-wrap: wrap; margin-bottom: 6px; }
+.konf-datum > div:first-child { flex: 1 1 100%; }
+.konf-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+a.konf-knopf { padding: 4px 11px; border: 1px solid #c4b5fd; border-radius: 9px; background: #3b2a78; color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; pointer-events: auto; }
+a.konf-leise { color: #b9c8e6; font-size: 12.5px; white-space: nowrap; pointer-events: auto; }
+a.konf-knopf[hidden], a.konf-leise[hidden], .konf-link[hidden], .konf-btns[hidden] { display: none; }
+.konf-kalender .konf-btns { margin: 6px 0; }
+.konf-kalender > button { margin: 0 0 4px; }
+.konf-kalender > button[hidden] { display: none; }
+.konf-kalender summary { margin-top: 10px; cursor: pointer; font-weight: 600; color: #b9c8e6; }
+@media (max-width: 899px) { #konf-tour { top: auto; bottom: 46px; } #konf-countdown { top: 104px; } }
+
 /* Figurenschilder */
 .c3l.k-gast { display: block; padding: 2px 10px; border-radius: 999px; border: 2px solid var(--h); background: #0b1424e6; font-size: 13px; font-weight: 620; }
 
@@ -135,6 +178,11 @@ body.lk-paused #banner { display: none !important; }
 .konf-bar.info { padding: 10px 20px; color: #b9c8e6; }
 .konf-bar.web { flex-wrap: nowrap; width: min(900px, 100%); box-sizing: border-box; }
 .konf-bar.web input { flex: 1; }
+.konf-bar.kal input, .konf-bar.kal select { padding: 6px 9px; border: 1px solid #2d4a80; border-radius: 9px; background: #070d1a; color: #e8eefc; font: inherit; }
+.konf-bar.kal input { width: 190px; }
+.konf-bar.kal [hidden] { display: none !important; }
+.konf-bar.kal button:disabled { opacity: .4; }
+.konf-plan-slot { display: flex; align-items: center; gap: 8px; }
 .konf-bar.ask { border-color: #f87171; gap: 12px; padding-left: 18px; }
 .konf-bar:has(> span:first-child):not(.ask):not(.info) { gap: 14px; padding-left: 18px; color: #b9c8e6; }
 #konf-room button.konf-t { width: 40px; height: 38px; padding: 0; flex: none; }

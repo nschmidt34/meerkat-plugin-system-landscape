@@ -54,6 +54,14 @@ function depthMat(b, src) {
   m.customProgramCacheKey = () => 'lk-stapel-tiefe'; return m;
 }
 
+/* Durchsichtiges, beidseitiges Leuchten zeichnet three sonst zweimal und prueft dabei jedes Mal den Shader neu; ohne Tiefenschreiben ist einmal dasselbe Bild. */
+export function singlePass(root, only) {
+  root.traverse(o => {
+    if (!o.material || (only && !only(o))) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass && !m.depthWrite && !m.transmission) m.forceSinglePass = true;
+  });
+}
+
 export function createBatcher(rootG, skip, onChange, renderer, camera) {
   let batches = [], meshes = [], frameNo = 0, built = false, snap = null;
   const B = { stats: { meshes: 0, batches: 0, ejected: 0 } };
@@ -250,17 +258,10 @@ export function createBatcher(rootG, skip, onChange, renderer, camera) {
     if (rec.o.material !== rec.mat && Array.isArray(rec.o.material) && rec.o.material.includes(HIDDEN)) rec.o.material = rec.mat;
   }
 
-  /* Durchsichtiges, beidseitiges Leuchten zeichnet three sonst zweimal und prueft dabei jedes Mal den Shader neu; ohne Tiefenschreiben ist einmal dasselbe Bild. */
-  function singlePass() {
-    rootG.traverse(o => {
-      if (!o.material) return;
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass && !m.depthWrite && !m.transmission) m.forceSinglePass = true;
-    });
-  }
   /* in jedem Bild vor dem Zeichnen */
   B.update = () => {
     frameNo++;
-    if (frameNo % 90 === 2) singlePass();
+    if (frameNo % 90 === 2) singlePass(rootG);
     let scene = rootG; while (scene.parent) scene = scene.parent;
     scene.matrixWorldAutoUpdate = true;
     if (!built) {

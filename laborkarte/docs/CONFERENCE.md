@@ -80,10 +80,102 @@ Items (board coordinates 1600x900, four pages 0-3):
 ### `op` (request `{op, ...}`, response `{ok:true, rev, id?}` or an HTTP error with `{error}`)
 
 `seat {seat: 0-9}` (one person per seat), `stand {}`, `add {item}` (server sets id and by), `update {id, patch}`,
-`del {id}`, `clear {page}`, `view {view:{surface:"board"|"web"|"window", page, window}}`, `chat {text}`.
+`del {id}`, `clear {page}`, `view {view:{surface:"board"|"web"|"window"|"kalender", page, window}}` (only the host switches
+to or away from "kalender"), `chat {text}`, `cal_week {week: -1..8}`, `cal_propose {start, minutes}` (`start: null`
+withdraws), `cal_confirm {title}` (host).
 Host only: `lock {on}` (while locked only the host draws, switches and uses the web), `pause {on}` (guests get no windows,
 no state updates and no room content; they see "pausiert"), `admit {pid, ok}`, `kick {pid}`, `hide {window, hidden}`.
 Drawing, switching and the web need a seat (the host always may).
+`seat {seat: "any"}` takes the next free seat (order 4,5,3,6,...; response also `seat`).
+
+### Guided tour (follow mode, `web/conftour.js`)
+
+`op tour {on}`: offer or end a tour. One at a time (409). The guide or the host may end it, the host may take over, a guest
+may offer again only after 15 s (429). It ends when the guide leaves. `poll` returns `"tour": {"by": "p1", "n": 1,
+"count": 2}` or `null` (also `null` for paused guests) and accepts `"follow": n` from whoever follows tour `n`.
+Everybody else is asked yes/no; followers' cameras trail the guide (`follow()` in `web/c3konf.js`) until they press the
+button at the top right. It moves only the camera and the seat; what a guest may see does not change.
+
+### Appointments (`lk/termine.py`, `web/conftermin.js`)
+
+Host only (host token): `POST /api/conf/termin {title, start, minutes, name}` (start in seconds since 1970),
+`/api/conf/termin-del {id}`, `/api/conf/ics {id}` (the calendar file), `/api/conf/planen {id}` (`{office, live}`: links
+that open the "new event" form of Outlook on the web, prefilled with title, start, end, the invite link as location and a
+short text; the host adds the attendees and presses send there - the card sends nothing and knows no login). Stored in
+`termine.json` (mode 0600) next to the consent file, **including the invite code**: while an appointment is pending every
+new session uses the same code, so the link in the calendar stays valid. It is forgotten 15 min after the last one ended
+or when all are deleted; "Neuer Link" replaces it and makes links already sent out invalid. Removed or rejected guests
+are kept out only as long as the session runs; the waiting room applies as always.
+
+**The card opens the conference by itself** 2 minutes before an appointment (also after a restart of the service, never
+after its end). Guests can then knock and see what the host shows once admitted; nobody is let in automatically. If the
+host ends the conference by hand around an appointment, it is not opened again for that one (in a series: for that
+occurrence only). **A conference the card opened by itself is closed again** once the appointment is over and no guest is there (nobody
+admitted and present, nobody knocking; a closed tab counts after 30 s). It stays open while another appointment runs or
+starts within 15 min, and for good once the host takes it over: "Neuer Link", or starting something after the end
+(drawing, a web page, a tour). Sessions started by hand are never closed by the card. `soon` in the session info
+(starts within 15 min) says whether the card will still open (`auto`).
+
+The `.ics` has the link in `LOCATION`, `DESCRIPTION` and `URL` (`public_url`, else the home network address) and an
+alarm one minute before; no organizer or attendees. `poll` returns `"termin": {id, title, "in", left, weapons}` from 60 s
+before the start until the end (relative seconds, server clock). Clients then count down, go to the conference area and
+at the start take a seat; who joins later is seated at once. Only with `"countdown_weapons": true` in the conference
+settings (off by default, then `weapons` is false) the fun weapons are switched on for that minute (button "Ohne Waffen"
+switches them off).
+
+### The host's calendar (`lk/kalender.py`)
+
+`POST /api/conf/kalender {source, name}` (`""` removes it), `/api/conf/kalender-lesen`. `source` is an https or webcal
+subscription link, the full path of an `.ics` file, or `"thunderbird"` (see below); it is stored in `kalender.json` (0600), never sent back to the page
+(the status only names the server or the file name), never logged. The card only reads, every 3 minutes, at most 10 MB
+and 20 s. A failed read is shown to the host and the last good state stays in use.
+
+Every event whose location, description or URL contains the invite link counts like an appointment made in the card.
+Series (`RRULE` daily to yearly, `RDATE`, `EXDATE`), moved and cancelled occurrences (`RECURRENCE-ID`, `STATUS`), Windows
+and IANA time zone names and `VTIMEZONE` rules are followed; rules it does not understand are listed to the host instead
+of being guessed. All-day events are ignored. An appointment both in the card and in the calendar (same UID or same start)
+counts once; if it was moved in the calendar, the calendar wins. One planned through "In Outlook planen" and moved later
+keeps its old card entry - delete that one.
+
+While a calendar is configured the invite link stays the same for good ("Neuer Link" still replaces it, and every
+calendar entry then points nowhere). Whoever can put an entry containing the link into that calendar - for instance by
+sending an invitation - can make the card open the conference; getting in still needs the host's yes.
+
+Getting a subscription link:
+
+* **Outlook on the web** ([Microsoft support](https://support.microsoft.com/en-us/outlook/share-your-calendar-in-outlook-on-the-web)):
+  calendar view, Settings, Shared calendars, "Publish a calendar": choose the calendar and how much detail, Publish, copy
+  the **ICS** link. The detail level has to include the location or the description, otherwise the card cannot find the
+  link. Anyone who has that address can read the calendar at that level; "Unpublish" in the same place ends it. An
+  organisation can switch publishing off.
+* **Thunderbird** publishes nothing itself, and a calendar stored locally has no link. Choose "Thunderbird auf diesem
+  Rechner lesen" instead. For a calendar that lives on a server, use that server's iCalendar address (Google: "secret
+  address in iCal format").
+
+**Thunderbird on this computer** (only after the host chooses it): the card finds `calendar-data/local.sqlite` of the
+most recently used profile (snap, deb, flatpak, Windows, macOS), copies it together with its journal or write-ahead log
+into a private temporary directory, reads the copy and deletes it. The original is never opened by SQLite, so Thunderbird
+is neither locked nor changed; its settings are not read. All locally stored calendars are read, also disabled ones;
+network calendars (cached by Thunderbird in `cache.sqlite`) are not. Events, series (`cal_recurrence`), exceptions, time
+zones and `LOCATION`/`DESCRIPTION` (`cal_properties`) count as described above. The formats follow Thunderbird's
+`calendar/providers/storage/`; a future Thunderbird may change them, which the card then reports.
+
+Not tried against a real Outlook or Thunderbird calendar; the tests use made-up files and a made-up database in their
+formats.
+
+### Week view at the table
+
+The host shows it with the tab "Kalender" on the screen of the room (with "Für alle zeigen" on); only the host shows and
+hides it. `op calendar {from, to}` -> `{ours:[{start,end,title}], busy:[[start,end]], set, stale, read_at}`: conference
+appointments with their title, everything else only as merged busy times - no titles, places, attendees or number of
+events; guests get it only while it is shown (403 otherwise). `poll` then carries `"cal": {week, proposal, confirmed, n}`.
+Everybody who may act can page through the weeks and click a time to propose it; the host confirms (`cal_confirm`), which
+makes it an appointment of the card. The host then gets "In Outlook planen" and the calendar file; a guest who wants the
+file can fetch it (`op cal_ics`, only the confirmed appointment).
+
+The Outlook compose link is not documented by Microsoft (parameters as collected in
+[add-event-to-calendar-docs](https://github.com/InteractionDesignFoundation/add-event-to-calendar-docs/blob/main/services/outlook-web.md))
+and has not been tried with an account.
 
 `shooter {on}` and `shot {w: "mg"|"rail", to: [x,y,z], hit: id|null}` belong to a hidden just-for-fun feature
 (`web/c3shoot.js`). A shot changes nothing in the room: the service checks it (types, limits, rate, seen as origin the

@@ -9,6 +9,7 @@ import itertools
 import json
 import os
 import secrets
+import subprocess
 import sys
 import tempfile
 import threading
@@ -28,12 +29,31 @@ NO_RESULT = {"screen"}
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 CLIENTS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP", "Cf-Connecting-Ip")
+STREAM_KINDS = {"stream", "stream-window"}
+NOT_YET = 3          # Rueckgabewert der Bereitschaftspruefung (config "stream_ready"): noch nicht
+READY_WAIT_S = 60.0  # laenger wird nicht gewartet, dann startet der Stream trotzdem
+READY_PAUSE_S = 3.0
 
 
 class BridgeError(Exception):
     def __init__(self, message, code=409):
         super().__init__(message)
         self.code = code
+
+
+def wait_ready(argv, run=subprocess.run, sleep=time.sleep, now=time.monotonic):
+    """Wartet, solange das Programm NOT_YET meldet. Ein frisch gestarteter Stream-Rechner antwortet oft schon, bevor er sein Bild hergeben kann
+    (Sunshine unter Windows waehrend der Anmeldung: "Failed to initialize video capture"). Alles andere, auch ein Fehler, haelt nichts auf."""
+    end = now() + READY_WAIT_S
+    while True:
+        try:
+            code = run([os.path.expanduser(argv[0]), *argv[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=10).returncode
+        except (OSError, subprocess.SubprocessError):
+            return
+        if code != NOT_YET or now() + READY_PAUSE_S >= end:
+            return
+        sleep(READY_PAUSE_S)
 
 
 def match_node(machine, nodes):
@@ -72,9 +92,10 @@ def _usable(key):
 
 
 class Bridge:
-    def __init__(self, nodes, online, key_path, own_port):
-        """nodes: Knoten der Topologie; online(): {Knoten: bool}."""
+    def __init__(self, nodes, online, key_path, own_port, ready=None):
+        """nodes: Knoten der Topologie; online(): {Knoten: bool}; ready: {Knoten: [Programm, Argumente]}, siehe wait_ready."""
         self.nodes, self.online, self.own_port = nodes, online, own_port
+        self.ready = {k: v for k, v in (ready if isinstance(ready, dict) else {}).items() if isinstance(v, list) and v and all(isinstance(a, str) for a in v)}
         self.key = self._load_key(key_path)
         self.token = secrets.token_urlsafe(24)
         self.cv = threading.Condition()
@@ -187,6 +208,10 @@ class Bridge:
         op = body.get("op")
         if not isinstance(op, str) or op not in OPS:
             raise BridgeError("unbekannter Befehl", 400)
+        if op == "run" and self.alive() and str(body.get("action")).rsplit("/", 1)[-1] in STREAM_KINDS:
+            argv = self.ready.get(str(body.get("node")))
+            if argv:
+                wait_ready(argv)          # ausserhalb der Sperre: das Plugin holt waehrenddessen weiter ab
         with self.cv:
             if not self.alive():
                 raise BridgeError("Meerkat antwortet nicht")

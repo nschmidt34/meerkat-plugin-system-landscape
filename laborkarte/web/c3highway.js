@@ -11,6 +11,8 @@ const ASPHALT = [.028, .034, .05], EDGE = [.34, .46, .72], DASH = [.22, .27, .38
 const lanesOf = n => Math.max(2, n);                                             // jede Strasse ist mindestens zweispurig
 const laneW = n => Math.min(LANE, MAXW / lanesOf(n));
 const laneAt = (i, n) => (i - (lanesOf(n) - 1) / 2) * laneW(n);                // seitlicher Versatz der Spur i von n
+const IXP_R = 40, IXP_LANES = 10;                                     // Autobahnring um den Internet-Knoten: Radius und feste Mindestzahl Spuren
+const WHITE = [.8, .84, .92], RAIL = [1.5, 1.05, .25];
 const norm = a => ((a % TAU) + TAU) % TAU;
 const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));          // kuerzeste Drehung von a nach b
 
@@ -18,9 +20,9 @@ const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));          //
 export function createHighway(L, ST, hub) {
   const station = id => id === hub ? ST[0] : L[id] && L[id].st;
   const central = id => id === hub || !!(L[id] && L[id].mid) || Math.hypot(L[id].x - L[id].st.cx, L[id].z - L[id].st.cz) < 1;
-  const ringR = s => ({ ring: s.hub ? 31 : 58 * (s.scale || 1), cluster: 26, claude: 46, post: 24 })[s.kind];
-  const stubR = s => ({ ring: s.hub ? 14 : 30, cluster: 13, claude: 34, post: 12 })[s.kind];       // so weit reicht die Zufahrt an einen Knoten in der Mitte
-  const rimR = s => ({ ring: 134 * (s.scale || 1), cluster: (s.Rc || 140) + 34, claude: 72, post: s.R - 20 })[s.kind];
+  const ringR = s => s.ixp ? IXP_R : ({ ring: s.hub ? 31 : 58 * (s.scale || 1), cluster: 26, claude: 48, post: 24 })[s.kind];
+  const stubR = s => s.ixp ? 16 : ({ ring: s.hub ? 14 : 30, cluster: 13, claude: 36, post: 12 })[s.kind];       // so weit reicht die Zufahrt an einen Knoten in der Mitte
+  const rimR = s => ({ ring: 134 * (s.scale || 1), cluster: (s.Rc || 140) + 34, claude: 74, post: s.R - 20 })[s.kind];
   const nodeA = id => Math.atan2(L[id].x - L[id].st.cx, L[id].z - L[id].st.cz);
   const at = (s, a, r, o = 0, y = Y_LANE) => [s.cx + Math.sin(a) * r + Math.cos(a) * o, y, s.cz + Math.cos(a) * r - Math.sin(a) * o];
 
@@ -88,6 +90,7 @@ export function createHighway(L, ST, hub) {
       }
     }
     const ringN = new Map([...rings].map(([s, r]) => [s, 1 + Math.max(...r.map(o => o.lane))]));
+    for (const s of ST) if (s.ixp) { const n = Math.max(IXP_LANES, ringN.get(s) || 0); ringN.set(s, n + n % 2); }   // immer da, gerade Spurzahl: Mittelstreifen
     return { list, corr, ringN };
   }
 
@@ -154,6 +157,36 @@ export function createHighway(L, ST, hub) {
     const d = dense(pts, 1.6);
     for (let i = 0; i + 1 < d.pts.length; i += 2) strip(buf, [d.pts[i], d.pts[i + 1]], off, .07, DASH, Y_MARK);
   }
+  /* Autobahnring: Standstreifen, breite weisse Raender, lange weisse Spurstriche, in der Mitte Doppellinie mit Leitplanke */
+  function motorway(buf, pts, n, w, half) {
+    strip(buf.road, pts, 0, half + 1.6, ASPHALT, Y_ROAD);
+    for (const d of [-1, 1]) { strip(buf.mark, pts, d * (half - .2), .2, WHITE, Y_MARK); strip(buf.mark, pts, d * (half + 1.5), .12, EDGE, Y_MARK); strip(buf.mark, pts, d * .32, .09, WHITE, Y_MARK + .02); }
+    strip(buf.mark, pts, 0, .1, RAIL, Y_MARK + .03);
+    const d = dense(pts, 1.4);
+    for (let i = 1; i < n; i++) if (i !== n / 2) for (let k = 0; k + 2 < d.pts.length; k += 5) strip(buf.mark, [d.pts[k], d.pts[k + 1], d.pts[k + 2]], (i - n / 2) * w, .08, WHITE, Y_MARK);
+  }
+  /* Verkehr auf dem Autobahnring (nur Zier): Rechtsverkehr, vorn helle Scheinwerfer, hinten rote Ruecklichter; dazu die Pfosten der Leitplanke */
+  function motorwayCars(s, n) {
+    const R = ringR(s), w = laneW(n), perLane = 5, count = n * perLane, posts = 72;
+    const geo = new THREE.BoxGeometry(.62, .5, 2.1).toNonIndexed(), pos = geo.getAttribute('position'), col = [];
+    for (let i = 0; i < pos.count; i++) col.push(...(pos.getZ(i) > 1 && geo.getAttribute('normal').getZ(i) > .5 ? [2.6, 2.5, 2.1] : geo.getAttribute('normal').getZ(i) < -.5 ? [2.4, .12, .08] : [.2, .25, .38]));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const m = fleet(geo, count + posts), obj = new THREE.Object3D(), white = new Col(1, 1, 1);
+    for (let p = 0; p < posts; p++) { const [x, , z] = at(s, p / posts * TAU, R); obj.position.set(x, Y_LANE + .45, z); obj.rotation.set(0, p / posts * TAU + Math.PI / 2, 0); obj.scale.set(.35, 1.6, .12); obj.updateMatrix(); m.setMatrixAt(count + p, obj.matrix); }
+    for (let i = 0; i < count + posts; i++) m.setColorAt(i, white);
+    obj.scale.set(1, 1, 1);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.userData.noBatch = true;
+    const drive = t => {
+      for (let k = 0; k < count; k++) {
+        const lane = k % n, i = (k / n) | 0, out = lane >= n / 2, r = R + laneAt(lane, n), dir = out ? 1 : -1;      // aussen gegen, innen mit dem Uhrzeigersinn
+        const a = i / perLane * TAU + (hash('car' + k) % 100) / 100 * (TAU / perLane * .5) + dir * t * (14 + (out ? lane - n / 2 : n / 2 - 1 - lane) * 1.6) / r;
+        const [x, , z] = at(s, a, r); obj.position.set(x, Y_LANE + .35, z); obj.rotation.set(0, a + dir * Math.PI / 2, 0); obj.scale.setScalar(Math.min(1, w / LANE)); obj.updateMatrix(); m.setMatrixAt(k, obj.matrix);
+      }
+      m.instanceMatrix.needsUpdate = true;
+    };
+    drive(0);
+    return { mesh: m, drive };
+  }
   /* Fahrbahn entlang einer Mittellinie mit n Spuren */
   function road(buf, pts, users, closedSide = true) {
     const n = lanesOf(users), w = laneW(users), half = n * w / 2 + .5;
@@ -170,6 +203,18 @@ export function createHighway(L, ST, hub) {
   };
   const empty = () => ({ pos: [], col: [], idx: [] });
 
+  /* die durchlaufenden Spuren, ihr Schein und die Schiffe darauf */
+  const flowMat = map => new THREE.MeshBasicMaterial({ vertexColors: true, map, transparent: true, alphaTest: .02, side: THREE.DoubleSide });
+  const underMat = () => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide });
+  const fleet = (geo, n) => new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true }), n);
+  /* je ein winziges Stueck davon: solange noch kein Auftrag unterwegs ist, haelt es die Shader uebersetzt (city3d.js, addSpares) */
+  function spares(dash, shipGeo) {
+    const b = { pos: [0, 0, 0, 1, 0, 0, 0, 0, 1], col: [1, 1, 1, 1, 1, 1, 1, 1, 1], uv: [0, 0, 1, 0, 0, 1], idx: [0, 1, 2] };
+    const tex = dash.clone(); tex.needsUpdate = true;
+    const ships = fleet(shipGeo, 1); ships.setColorAt(0, new Col(1, 1, 1));
+    return [mesh(b, flowMat(tex)), mesh(b, underMat()), ships];
+  }
+
   /* users: [{id, chain:[Knoten…], color:[r,g,b] oder hex, flow: bool, tint: THREE.Color (nur feste Verbindungen)}] */
   let paths = new Map(), chains = new Map();
   function build(group, users, dash, shipGeo) {
@@ -181,6 +226,7 @@ export function createHighway(L, ST, hub) {
     const buf = { road: empty(), mark: empty() };
     for (const [s, n] of ringN) {                      // Kreisverkehr
       const R = ringR(s), pts = Array.from({ length: 97 }, (_, i) => at(s, i / 96 * TAU, R)), w = laneW(n), half = lanesOf(n) * w / 2 + .5;
+      if (s.ixp) { motorway(buf, pts, n, w, half); continue; }
       strip(buf.road, pts, 0, half, ASPHALT, Y_ROAD);
       for (const d of [-1, 1]) strip(buf.mark, pts, d * (half - .1), .11, EDGE, Y_MARK);
       for (let i = 1; i < lanesOf(n); i++) dashes(buf.mark, pts, (i - lanesOf(n) / 2) * w);
@@ -215,10 +261,9 @@ export function createHighway(L, ST, hub) {
     let tex = null, ships = null;
     if (lanes.length) {
       tex = dash.clone(); tex.needsUpdate = true; tex.wrapS = THREE.RepeatWrapping;
-      group.add(mesh(flow, new THREE.MeshBasicMaterial({ vertexColors: true, map: tex, transparent: true, alphaTest: .02, side: THREE.DoubleSide })));
-      const under = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide });
-      const solid = mesh({ pos: flow.pos.slice(), col: flow.col, idx: flow.idx }, under); solid.position.y = -.01; group.add(solid);
-      ships = new THREE.InstancedMesh(shipGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), lanes.reduce((a, l) => a + l.n, 0));
+      group.add(mesh(flow, flowMat(tex)));
+      const solid = mesh({ pos: flow.pos.slice(), col: flow.col, idx: flow.idx }, underMat()); solid.position.y = -.01; group.add(solid);
+      ships = fleet(shipGeo, lanes.reduce((a, l) => a + l.n, 0));
       ships.instanceMatrix.setUsage(THREE.DynamicDrawUsage); ships.frustumCulled = false; ships.userData.noBatch = true; group.add(ships);
       let k = 0; for (const l of lanes) { col.set(l.hex).lerp(new Col(1, 1, 1), .25).multiplyScalar(1.6); for (let i = 0; i < l.n; i++) ships.setColorAt(k++, col); }
     }
@@ -230,9 +275,12 @@ export function createHighway(L, ST, hub) {
       }
       if (dirty) a.needsUpdate = true;
     }
-    const obj = new THREE.Object3D(), look = new THREE.Vector3(); let last = null;
+    const rings = [...ringN].filter(([s]) => s.ixp).map(([s, n]) => motorwayCars(s, n));
+    for (const r of rings) group.add(r.mesh);
+    const obj = new THREE.Object3D(), look = new THREE.Vector3(); let last = null, seen = null;
     return (t, dt) => {
       paint();
+      if (t !== seen) { seen = t; for (const r of rings) r.drive(t); }
       if (!ships) return;
       tex.offset.x -= dt * 1.6; if (t === last) return; last = t;
       let k = 0;
@@ -247,5 +295,5 @@ export function createHighway(L, ST, hub) {
     };
   }
 
-  return { build, center, path: id => paths.get(id), all: () => [...paths].map(([id, pts]) => ({ id, chain: chains.get(id), pts })) };
+  return { build, center, spares, path: id => paths.get(id), all: () => [...paths].map(([id, pts]) => ({ id, chain: chains.get(id), pts })) };
 }

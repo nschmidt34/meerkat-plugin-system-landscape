@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 
-from . import canvas
+from . import canvas, canvasui
 from .canvas import H, W, CanvasError
 from .proxy import Proxy
 
@@ -137,6 +137,7 @@ class ConfWeb:
         self.allowed = wanted is True or wanted is None and sys.platform.startswith("linux")
         self.checked = sys.platform.startswith("linux")      # nur hier laesst sich das Abfangen externer Verweise pruefen
         self.children = set()                      # Sitzungen fremder Rahmen in der Seite
+        self.ask = None                            # offene Rueckfrage der Seite (canvasui.Ask)
         self.exe = canvas.find_browser(cfg) if cfg.get("canvas", True) else None
         self.oplock = threading.RLock()            # Start, Ende, Navigation nacheinander
         self.cond = threading.Condition()
@@ -193,6 +194,7 @@ class ConfWeb:
             if ua:
                 br.call("Emulation.setUserAgentOverride", {"userAgent": ua}, sid)
             br.call("Page.setInterceptFileChooserDialog", {"enabled": True}, sid)       # keine Dateien vom Rechner hochladen
+            br.call("Page.addScriptToEvaluateOnNewDocument", canvasui.script(), sid)    # Auswahllisten und dergleichen ins Bild
             self.probing = True
             try:
                 self._probe(br, sid)          # ohne die Absicherung unten: geprueft werden die Schalter selbst
@@ -310,6 +312,7 @@ class ConfWeb:
         br, proxy, tmp = self.br, self.proxy, self.tmp
         self.br = self.proxy = self.tmp = self.session = self.target = self.context = None
         self.children = set()
+        self.ask = None
         if br:
             try:
                 br.post("Browser.close")
@@ -356,7 +359,7 @@ class ConfWeb:
                     self._revive(br)
                 if self.casting and now - self.polled > STOP_CAST_AFTER:
                     self.casting = False
-                    br.post("Page.stopScreencast", {}, self.session)
+                    br.post("Page.stopScreencast", {}, self.view)
                 if now - max(self.used, self.polled) > IDLE_CLOSE:
                     with self.oplock:
                         if self.br is br:
@@ -368,12 +371,12 @@ class ConfWeb:
     def _revive(self, br):
         """Es schaut jemand zu, aber es kommt kein Bild (beim ersten Versuch des Besitzers so geschehen): Bildfolge neu anfordern und
         fuer den Anfang ein Einzelbild holen."""
-        sid, self.casting, self.cast_at = self.session, True, time.monotonic()
+        sid, self.casting, self.cast_at = self.view, True, time.monotonic()
         br.post("Page.stopScreencast", {}, sid)
         br.post("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": W, "maxHeight": H, "everyNthFrame": 1}, sid)
         data = br.call("Page.captureScreenshot", {"format": "jpeg", "quality": 72}, sid, timeout=4).get("data")
         with self.cond:
-            if data and self.br is br and self.session == sid and self.jpeg is None:
+            if data and self.br is br and self.view == sid and self.jpeg is None:
                 self.jpeg, self.seq = base64.b64decode(data), self.seq + 1
                 self.cond.notify_all()
 
@@ -398,23 +401,40 @@ class ConfWeb:
                 br.post("Page.enable", {}, child)
                 br.post("Page.setInterceptFileChooserDialog", {"enabled": True}, child)
                 br.post("Page.addScriptToEvaluateOnNewDocument", {"source": NO_DIRECT, "runImmediately": True}, child)
+                br.post("Page.addScriptToEvaluateOnNewDocument", canvasui.script(), child)
             if child and p.get("waitingForDebugger"):
                 br.post("Runtime.runIfWaitingForDebugger", {}, child)
         elif m in ("Target.targetDestroyed", "Target.targetCrashed") and self.target and p.get("targetId") == self.target:
             self.session = self.target = None
+            self.ask = None
             with self.cond:
                 self.url = self.title = ""
                 self.jpeg = None
                 self.cond.notify_all()
             threading.Thread(target=self._drop, args=(br,), daemon=True).start()
-        elif m == "Page.screencastFrame" and sid == self.session:
+        elif m == "Page.screencastFrame" and sid == self.view:
             br.post("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, sid)
             data = base64.b64decode(p["data"])
             with self.cond:
                 self.jpeg, self.seq = data, self.seq + 1
                 self.cond.notify_all()
         elif m == "Page.javascriptDialogOpening":
-            br.post("Page.handleJavaScriptDialog", {"accept": p.get("type") == "beforeunload"}, sid)
+            if not self.ask and not self.probing and p.get("type") in canvasui.ASKED and (sid == self.session or sid in self.children):
+                self._ask(br, sid, p)
+            else:
+                br.post("Page.handleJavaScriptDialog", {"accept": p.get("type") == "beforeunload"}, sid)
+        elif m == "Page.javascriptDialogClosed" and self.ask and self.ask.page == sid:
+            ask = self.ask
+            ask.gone()
+            self._restore(br, ask)
+        elif m == "Runtime.bindingCalled" and p.get("name") == canvasui.BINDING and self.ask and self.ask.session == sid:
+            ask = self.ask
+            ask.answer(p.get("payload"))
+            self._restore(br, ask)
+        elif m == "Target.targetDestroyed" and self.ask and p.get("targetId") == self.ask.target:
+            ask = self.ask                                     # die Frageseite ist weg: das gilt als Abbrechen
+            ask.finish(False)
+            self._restore(br, ask)
         elif m in ("Target.targetInfoChanged", "Target.targetCreated"):
             info = p.get("targetInfo") or {}
             tid, url = info.get("targetId"), info.get("url") or ""
@@ -440,6 +460,56 @@ class ConfWeb:
             elif url and not url.startswith("about:blank"):
                 br.post("Target.closeTarget", {"targetId": tid})
 
+    # ------------------------------------------------------------ Rueckfragen der Seite (alert, confirm, prompt)
+    @property
+    def view(self):
+        """Wessen Bild der Raum sieht und wer Maus und Tasten bekommt: die Seite oder ihre Frageseite."""
+        ask = self.ask
+        return ask.session if ask and ask.session else self.session
+
+    def _ask(self, br, sid, params):
+        with self.cond:
+            ask = canvasui.Ask(br, sid, params, self.jpeg, self.context)
+            self.ask = ask
+        br.post("Page.stopScreencast", {}, self.session)
+        threading.Thread(target=self._show_ask, args=(br, ask), name="konferenz-frage", daemon=True).start()
+
+    def _show_ask(self, br, ask):
+        try:
+            ask.show(W, H)
+            with self.cond:
+                if self.ask is ask and not ask.done:
+                    self.casting = False
+                    self.cond.notify_all()
+                    self._cast(br)
+        except Exception:                             # keine Frageseite: abbrechen wie frueher, die Seite laeuft weiter
+            ask.finish(False)
+            self._restore(br, ask)
+
+    def _cast(self, br):
+        self.casting, self.cast_at = True, time.monotonic()
+        br.post("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": W, "maxHeight": H, "everyNthFrame": 1}, self.view)
+
+    def _restore(self, br, ask):
+        with self.cond:
+            if self.ask is not ask:
+                return
+            self.ask = None
+            if ask.picture:
+                self.jpeg, self.seq = ask.picture, self.seq + 1
+            self.cond.notify_all()
+        try:
+            br.post("Page.stopScreencast", {}, self.session)
+            self._cast(br)
+        except CanvasError:
+            pass
+
+    def _dismiss(self, br):
+        ask = self.ask
+        if ask:
+            ask.finish(False)
+            self._restore(br, ask)
+
     def _take(self, url, title):
         """Adresse und Titel fuer den Raum; Fehlerseiten und about:blank aendern die Adresse nicht."""
         url = url[:4096] if url.startswith(("http://", "https://")) else self.url
@@ -457,6 +527,7 @@ class ConfWeb:
         canvas.check_url(url, self.card_port)
         with self.oplock:
             br = self._start()
+            self._dismiss(br)
             self.used = time.monotonic()
             self.url, self.title = url, ""
             with self.cond:
@@ -478,6 +549,7 @@ class ConfWeb:
             raise CanvasError("unbekannte Aktion")
         with self.oplock:
             br = self._need()
+            self._dismiss(br)
             if action == "reload":
                 br.call("Page.reload", session=self.session)
                 return
@@ -493,13 +565,19 @@ class ConfWeb:
         cmds = [canvas.cdp_input(e) for e in allowed if e is not None]
         with self.oplock:
             br = self._need()
+            if self.ask and not self.ask.session:       # die Frageseite entsteht gerade
+                return {}
+            view = self.view
             released = False
             for method, params in cmds:
-                br.post(method, params, self.session)
+                br.post(method, params, view)
                 released |= method == "Input.dispatchMouseEvent" and params["type"] == "mouseReleased"
             if not released:
                 return {}
-            r = br.call("Runtime.evaluate", {"returnByValue": True, "timeout": 1500, "expression": canvas.EDITABLE_JS}, self.session, timeout=4)
+            try:
+                r = br.call("Runtime.evaluate", {"returnByValue": True, "timeout": 1500, "expression": canvas.EDITABLE_JS}, view, timeout=4)
+            except CanvasError:                         # der Klick hat eine Rueckfrage geoeffnet oder beantwortet
+                return {}
         return {"editable": bool((r.get("result") or {}).get("value"))}
 
     def peek(self, since):
@@ -510,10 +588,8 @@ class ConfWeb:
                 return None
             self.polled = time.monotonic()
             if not self.casting:
-                self.casting = True
                 try:
-                    br.post("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": W, "maxHeight": H, "everyNthFrame": 1}, self.session)
-                    self.cast_at = time.monotonic()
+                    self._cast(br)
                 except CanvasError:
                     return None
             if self.jpeg is not None and self.seq != since:

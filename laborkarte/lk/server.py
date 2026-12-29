@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlparse, parse_qs, unquote
 
-from . import __version__
+from . import __version__, comp
 from . import bridge
 from . import pad
 from . import canvas
@@ -34,6 +34,7 @@ def page_stamp(folder=WEB):
 
 
 PAGE = page_stamp()
+MEERKAT_SEEN = 8            # so lange gilt die Meldung "im Meerkat-Reiter zu sehen" ohne Erneuerung
 LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
@@ -55,8 +56,10 @@ class App:
     """Haelt alle Teile zusammen, damit der Handler nichts global braucht."""
 
     def __init__(self, topo, state, bus, claude, cfg):
+        self.components = comp.Components(topo, state, cfg)
         self.topo, self.state, self.bus, self.claude, self.cfg = topo, state, bus, claude, cfg
         self.started = time.time()
+        self.meerkat_at = None                     # zuletzt gemeldet: die Karte im Meerkat-Reiter ist zu sehen
         self.key = cfg.get("_key")
         self.canvases = None                       # setzt serve(), sobald der Port feststeht
         self.bridge = None                         # ebenso
@@ -84,9 +87,19 @@ class App:
                     n["comp"][cid] = "up"
         return nodes, jobs
 
+    def viewer(self, visible):
+        """Die Karte im Meerkat-Reiter ist zu sehen (oder nicht mehr): andere Seiten ohne Fokus zeichnen solange nicht."""
+        was = self.meerkat_visible()
+        self.meerkat_at = time.monotonic() if visible else None
+        if was != bool(visible):
+            self.bus.send({"type": "viewer", "meerkat": bool(visible)})
+
+    def meerkat_visible(self):
+        return self.meerkat_at is not None and time.monotonic() - self.meerkat_at < MEERKAT_SEEN
+
     def tick(self):
         nodes, jobs = self.nodes_now()
-        return {"type": "tick", "t": time.time(), "nodes": nodes, "jobs": jobs, "alerts": self.state.alert_list()}
+        return {"type": "tick", "t": time.time(), "nodes": nodes, "jobs": jobs, "alerts": self.state.alert_list(), "meerkat": self.meerkat_visible()}
 
     def summary(self):
         nodes, jobs = self.nodes_now()
@@ -183,6 +196,9 @@ def make_handler(app):
                 if path.startswith("/api/job/"):
                     d = app.claude.detail(path[len("/api/job/"):])
                     return self._send(200 if d else 404, d or {"error": "unbekannt"}, extra=extra)
+                if path.startswith("/api/comp/"):
+                    d = app.components.detail(path[len("/api/comp/"):])
+                    return self._send(200 if d else 404, d or {"error": "unbekannt"}, extra=extra)
                 if path.startswith("/api/node/"):
                     d = app.node_detail(path[len("/api/node/"):])
                     return self._send(200 if d else 404, d or {"error": "unbekannt"}, extra=extra)
@@ -210,6 +226,8 @@ def make_handler(app):
                     return bridge.handle(self, app.bridge, path, SECURITY_HEADERS)
                 if path == "/api/pad" and app.bridge is not None:      # Einmessung des Gamepads (lk/pad.py)
                     return pad.handle(self, app.bridge.own_port, SECURITY_HEADERS)
+                if path == "/api/viewer":
+                    return self._viewer()
                 if path == "/api/canvas/stream":
                     return stream.handle(self, app, SECURITY_HEADERS)
                 if app.canvases is None or not path.startswith("/api/canvas/"):
@@ -218,6 +236,22 @@ def make_handler(app):
                 return canvas.handle(self, app.canvases, path, SECURITY_HEADERS)
             except (BrokenPipeError, ConnectionResetError):
                 return
+
+        def _viewer(self):
+            own = self.server.server_address[1]
+            if bridge.page_refusal(self.client_address, self.connection.getsockname(), self.headers, own):
+                canvas.discard_body(self)
+                return self._send(403, {"error": "nur von der Karte auf diesem Rechner"})
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n <= 200:
+                    raise ValueError
+                visible = json.loads(self.rfile.read(n))["visible"] is True
+            except (ValueError, KeyError, TypeError):
+                self.close_connection = True
+                return self._send(400, {"error": "Anfrage ungueltig"})
+            app.viewer(visible)
+            return self._send(200, {"ok": True})
 
         def _static(self, path, extra):
             if path in ("", "/"):
@@ -311,10 +345,12 @@ def serve(app, bind, port):
     app.shells = make_shells(app, srv.server_address[1])
     from . import conf                                # erst hier: lk/guest.py baut auf diesem Modul auf
     app.conf = conf.make(app, srv.server_address[1])
+    if app.conf:
+        app.conf.watch()
     if app.cfg.get("bridge", True):
         try:
             app.bridge = bridge.Bridge(app.topo.nodes, lambda: {nid: n["state"] in ("on", "warn") for nid, n in app.state.snapshot_nodes().items()},
-                                       bridge_key(), srv.server_address[1])
+                                       bridge_key(), srv.server_address[1], app.cfg.get("stream_ready"))
         except OSError as e:              # ohne Schluesseldatei laeuft die Karte weiter, nur ohne Knoepfe
             print(f"laborkarte: Bruecke zu Meerkat ist aus, der Schluessel laesst sich nicht anlegen: {e}", flush=True)
     try:

@@ -23,6 +23,16 @@ class Bus:
             except queue.Full:
                 pass
 
+    def send(self, evt):
+        """Nur an die gerade offenen Seiten: nicht Teil des Auftragsflusses."""
+        with self._lock:
+            subs = list(self._subs)
+        for q in subs:
+            try:
+                q.put_nowait(evt)
+            except queue.Full:
+                pass
+
     def subscribe(self):
         q = queue.Queue(maxsize=2000)
         with self._lock:

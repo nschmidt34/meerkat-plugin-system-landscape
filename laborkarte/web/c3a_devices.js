@@ -269,8 +269,7 @@ export const DEV = {
     lamp(A, ctx, 4.8, 4.8, 3, 0xffe2a8);
     A.flush();
     const redM = new THREE.MeshStandardMaterial({ color: 0x200505, emissive: 0xff2a2a, emissiveIntensity: 2.4, roughness: .5 }), bl = new THREE.Mesh(new THREE.SphereGeometry(.7, 14, 10), redM); bl.position.set(0, 25.9, 0); ctx.g.add(bl); const bh = halo(ctx, 0xff3030, 5, 0, 25.9, 0, .6);
-    const rings = [0, 1, 2].map(i => { const m = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .5, depthWrite: false, side: THREE.DoubleSide }); const r = new THREE.Mesh(new THREE.TorusGeometry(1, .06, 6, 48), m); r.position.y = 22; r.rotation.x = Math.PI / 2; r.raycast = () => { }; ctx.g.add(r); return r; });
-    ctx.anims.push((t, dt, rt) => { const lv = clamp(rt.level, 0, 1), on = Math.sin(t * 2.6) > .1; redM.emissiveIntensity = (on ? 2.6 : .2) * lv; bh.material.opacity = (on ? .6 : .05) * lv; rings.forEach((r, i) => { const k = ((t * .6 + i / 3) % 1); r.scale.setScalar(1 + k * 8); r.material.opacity = rt.level > .3 ? (1 - k) * .55 : 0; }); });
+    ctx.anims.push((t, dt, rt) => { const lv = clamp(rt.level, 0, 1), on = Math.sin(t * 2.6) > .1; redM.emissiveIntensity = (on ? 2.6 : .2) * lv; bh.material.opacity = (on ? .6 : .05) * lv; });
     ctx.w = 7; ctx.d = 7; ctx.h = 26;
   },
 

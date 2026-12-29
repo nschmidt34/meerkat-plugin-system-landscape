@@ -58,8 +58,8 @@ class Site(BaseHTTPRequestHandler):
             body, kind = PAGE.encode(), "text/html; charset=utf-8"
         elif name in STUBS:
             body, kind = STUBS[name].encode(), "text/javascript"
-        elif name == "conf.js":
-            with open(os.path.join(ROOT, "web", "conf.js"), "rb") as f:
+        elif name in ("conf.js", "conftour.js", "conftermin.js"):
+            with open(os.path.join(ROOT, "web", name), "rb") as f:
                 body, kind = f.read(), "text/javascript"
         else:
             return self.send_error(404)

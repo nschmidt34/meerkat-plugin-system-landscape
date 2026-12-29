@@ -44,7 +44,9 @@ export function createKino(api) {
   const ready = () => open && up === 1 && dock === 1 && lit === 1;
   const active = () => api.active() && !!scene;
   const eff = () => cur !== 'none' && cur !== 'unknown' ? cur : pending ? 'starting' : 'none';
-  const hold = () => seat && k === 1 && ready() && eff() === 'live';
+  /* nur im Reiter von Meerkat setzt das Plugin das Moonlight-Fenster auf die Leinwand; sonst zeichnet die Seite das Bild auch auf dem Kinoplatz selbst */
+  const inMeerkat = location.hash === '#meerkat' || sessionStorage.getItem('lk.host') === 'meerkat';
+  const hold = () => inMeerkat && seat && k === 1 && ready() && eff() === 'live';
 
   /* ---------------------------------------------------------------- Bedienoberflaeche (liegt nie ueber der Leinwand) */
   const bar = document.createElement('div'); bar.id = 'c3kino-bar'; bar.hidden = true;
@@ -255,13 +257,13 @@ export function createKino(api) {
      und wird als Flaeche der Szene gezeichnet, aus jedem Winkel. */
   const feed = document.createElement('canvas');
   let feedAt = 0, feedSeq = 0, fetching = false, token = null;
-  const watching = () => !(seat && k === 1) && eff() === 'live' && open && api.active() && !document.hidden;
+  const watching = () => !hold() && eff() === 'live' && open && api.active() && !document.hidden;
   async function session() {
     const r = await fetch('/api/canvas/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     token = r.ok ? (await r.json()).token || null : null;
   }
   async function grab() {
-    if (fetching || !watching() || !lastRect) return;
+    if (fetching || !watching() || (inMeerkat && !lastRect)) return;
     fetching = true;
     try {
       if (!token) await session();
@@ -289,7 +291,7 @@ export function createKino(api) {
   function drawScreen(now) {
     const e = eff(), title = (info && info.title) || '', text = (info && info.text) || '';
     /* 'black' nur, wenn Meerkat nichts zu sagen hat: sonst (unter Windows etwa: eigenes Fenster) steht der Grund auf der Leinwand */
-    const mode = e !== 'live' ? e : !seat ? 'away' : !(k === 1 && ready()) ? 'soon' : text ? 'note' : 'black';
+    const mode = e !== 'live' ? e : !seat ? 'away' : !(inMeerkat && k === 1 && ready()) ? 'soon' : text ? 'note' : 'black';
     const live = (mode === 'away' || mode === 'soon') && performance.now() - feedAt < 1500;          // ein frisches Bild des Streams
     const dots = !live && (mode === 'starting' || mode === 'soon') ? Math.floor(now / 400) % 4 : 0;
     const key = live ? 'feed|' + feedSeq : mode + '|' + dots + '|' + title + '|' + text;

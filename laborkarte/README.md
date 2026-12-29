@@ -3,7 +3,9 @@
 A live map of your own infrastructure ("Labor" = lab) together with the Claude Code sessions and agents working on it:
 which machines are on, what runs on them, which agent is busy where, and who sent it there.
 
-![Example view (demo mode, invented data)](docs/example.png)
+![The flat map (demo mode, invented data)](docs/example.png)
+
+![The 3D view as space stations (demo mode, invented data)](docs/example-3d.jpg)
 
 * Python 3 standard library only; the web page uses no external libraries or CDN.
 * Live updates over Server-Sent Events.
@@ -24,6 +26,9 @@ This is a private hobby project made public, not a product. It is not affiliated
 * For installing as a service: `systemd` user services on Linux (any current desktop distribution); the Task Scheduler on
   Windows (no administrator rights needed).
 * A current browser. Optional: Claude Code on the same machine, `ssh`, `ping`, `docker` on the checked hosts.
+* For web pages inside the 3D view and in conferences: Chrome, Chromium or Edge on the computer of the service (not a snap).
+* For the host's calendar in conferences on Windows: the Python package `tzdata`, where a calendar names a time zone without
+  describing it (the local calendar of Thunderbird does). Linux has these data already.
 * Windows was run on Windows 11 only. Checking other machines needs the OpenSSH client (`ssh.exe`) in the path.
 
 ## Try it without any setup
@@ -216,8 +221,15 @@ A larger example with two sites, a printer and a cloud server is in `config/topo
 ## Using the page
 
 `F` fit, `K` screen mode, `T` activity list, `Esc` clear selection. The mouse wheel zooms, dragging with the left or the right
-button pans, card headers can be moved (remembered in the browser). A click on a component opens its page; "Shell
-öffnen" opens a terminal window over the map (on this computer, see below). An open page reloads by itself after an update of the map.
+button pans, card headers can be moved (remembered in the browser). "Shell öffnen" opens a terminal window over the map
+(on this computer, see below). An open page reloads by itself after an update of the map.
+
+A click on a component opens its own page: the text you gave it (`what`), a link to its web page (`link`), who works on it
+and a few values asked from the machine at that moment, with fixed read-only commands: for a `docker` check the image,
+state, start, restarts, CPU and memory; for `systemd` and `systemd-user` the description, state, memory, restarts and
+whether it starts at boot; for `process` the number of processes, CPU, memory and running time. No logs, command lines or
+environment variables are read. Windows computers and the demo are not asked; there the page shows what the running
+monitoring already knows.
 
 ## 3D view
 
@@ -228,26 +240,63 @@ for further zones; a click on a name flies there) and a **city** (every machine 
 Running jobs travel between the places, and a click on a module, a building or a figure opens its details. Two ways to
 look: *Strategy* (`WASD` moves, `Q`/`E` turn, wheel zooms, right button turns and tilts, `F` shows everything) and *Free
 flight* (`V`; the mouse is captured and turns the view, `WASD` flies, `Space`/`E` up, `Ctrl`/`C`/`Q` down, `Shift` faster,
-`Esc` releases the mouse, right click closes the details). The settings have the graphics quality and how much is
-animated, down to nothing. VR is in the code and has not been tried with a headset. The 3D code is vendored (three.js
-r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
+`Esc` releases the mouse, right click closes the details). `M` shows or hides the small map, `L` the name signs, `H` the
+help, `Enter` switches to full screen. The settings have mouse and flight speed, field of view, the time of day, shadows,
+the graphics quality and how much is animated, down to nothing. VR is in the code and has not been tried with a headset.
+The 3D code is vendored (three.js r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
+
+**Loading.** Before the view appears, a short bar says that it is being prepared: shapes, textures and shaders are loaded
+once, so that the first camera flight does not stutter.
+
+**Jump to a part.** `Ctrl+N` or `Ctrl+K` (button "Springen") opens a list as in an editor: type a few letters of a
+station, machine, service or running job and press `Enter`; the camera flies there. Word beginnings count, and the last
+places are on top. (A normal browser tab keeps `Ctrl+N` for itself; there use `Ctrl+K`.)
+
+**Following a job.** A command or a request to Claude sent from the workspace with "Verfolgen" is followed by the camera
+to the machines it touches, also those of the helpers Claude sends out, and back. Turning or zooming yourself takes the
+camera back; "Wieder mitfliegen" hands it over again.
+
+**While the map is looked at in the tab of Meerkat**, a copy of the page open elsewhere and not focused stops drawing
+and keeps its last picture, so that the computer draws the map only once.
 
 **Roads and agents in the space stations.** Connections run as roads with several lanes over the middle of each station; a
 node with the icon `router` stands in that middle. Every running job has a lane of its own, and a helper that sets out
 rides there in a shuttle with a card saying who it is, where it comes from, where it goes and what it is doing. The
 components of a machine carry a name label that opens their details.
 
+**Looks that the topology file decides** (space stations):
+
+* A machine on the ring of a station with more than eight components gets a round platform of its own, next to the station,
+  with the components in a circle.
+* A node or a component with `"logo"` shows that logo as a turning 3D sign: `anthropic`, `bluetooth`, `borgbackup`,
+  `claude`, `cloudflare`, `debian`, `discord`, `docker`, `github`, `gitlab`, `hetzner`, `joplin`, `mailgun`, `raspberrypi`,
+  `relay`, `signal`, `trivy`. A component without a logo can show a sign of `web/icons.js` with `"icon"`.
+* A node with `"ixp": true` in the middle of a station (an exchange point, say) gets a motorway ring around it with a sign
+  that carries its name.
+* An edge with `"medium": "coax"` is drawn as a coaxial cable.
+
 **Web pages in the scene.** A web link opened from the 3D view is shown as a screen inside the scene. For that the
 service starts a headless Chrome or Edge of this computer (not a snap) with a profile of its own, loads the page in it,
 streams its picture to the map and passes clicks and keys back; it ends the browser again when no screen is open. The
 endpoints for this answer only requests from this computer, on Linux only from a browser of the same user (**on Windows the
-service cannot check that**: another user of the computer can use them). Pages opened this way are loaded without your sign-ins.
+service cannot check that**: another user of the computer can use them). Pages opened this way are loaded without the
+sign-ins of your own browser.
+
+What a headless browser would not show is drawn into the picture: questions of the page (`alert`, `confirm`, `prompt`;
+they wait for your answer), lists of `select` fields and suggestion lists, pickers for date, time and colour, and tooltips.
+
+What you sign into on these screens stays signed in: the cookies that would end with the browser are kept in a file in
+that browser profile, readable by your user only, and set again at the next start. `"canvas_keep_logins": false` turns
+this off. A device of yours with a self-signed certificate can be named in `canvas_trust_spki` (a list of the SHA-256
+values of its public key, base64); only for those keys the browser of the screens shows no warning.
 
 **Buttons on the map (with Meerkat).** If the System-Landscape-Plugin runs in Meerkat on this computer and its setting
 "Die Karte darf Aktionen ausführen" is on, the panel of a machine gets buttons: wake, shut down, restart, a shell, your
 menu entries and streams, as far as Meerkat and its plugins offer them for that machine. In the space station setting a
 stream is shown on the screen of a cinema ship; seen from the side, the picture of the stream is part of the scene (Linux
-with X11 or XWayland, and Windows). Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
+with X11 or XWayland, and Windows). If a stream started from the page ends again within 40 seconds, it is started once
+more; `stream_ready` in `config.json` lets the service wait for a machine that answers before it can deliver a picture.
+Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
 
 ## Gamepad (3D view)
 
@@ -336,13 +385,27 @@ with a shared screen: a whiteboard with four pages (drawing, notes, pasted image
 windows. There is a short text chat and no audio. Up to 16 guests. The interface is German; the design and the wire
 format are in [docs/CONFERENCE.md](docs/CONFERENCE.md).
 
+* **Guided tour.** Anybody can offer one; the others are asked and, if they say yes, their camera follows the guide until
+  they leave it. It moves the camera and the seat only.
+* **Appointments.** The host creates them in the card and gets a calendar file (`.ics`) or a prefilled "new event" form of
+  Outlook on the web; the card itself sends nothing. While an appointment is pending the invite link stays the same, also
+  after a restart. **The card opens the conference by itself two minutes before** (guests still have to be let in) and
+  closes a conference it opened once the appointment is over and nobody is there. One minute before the start a countdown
+  runs for everybody, and at the start all are beamed to the table. With `countdown_weapons` (off unless you set it) the
+  countdown also switches on harmless paint "weapons" (button "Ohne Waffen").
+* **Your calendar.** The card can read it, and only read it: a subscription link (`https`/`webcal`), an `.ics` file, or the
+  local calendar of Thunderbird. Events that contain the invite link count as appointments; then the link stays the same
+  for good. On the screen of the room the host can show a week view: conference appointments with title, everything else
+  only as busy times. Guests who may act can propose a follow-up time there, the host confirms it.
+  Tried with made-up calendars only, not with a real Outlook or Thunderbird one.
+
 Guests do not use the card's port. While a session runs, and only then, the service listens on a second port (8795) with
 its own short list of routes. A firewall on your computer may have to let that port in.
 
 `config.json`, all keys optional; `"conference": false` switches the feature off:
 
 ```json
-{"conference": {"port": 8795, "bind": "0.0.0.0", "public_url": "", "relay": null, "block": [], "web": null}}
+{"conference": {"port": 8795, "bind": "0.0.0.0", "public_url": "", "relay": null, "block": [], "web": null, "countdown_weapons": false}}
 ```
 
 | Key | Meaning |
@@ -351,6 +414,7 @@ its own short list of routes. A firewall on your computer may have to let that p
 | `public_url` | Address under which guests from outside reach that port; gives a second link. `https://` only |
 | `relay` | `{"ssh": "<host from ~/.ssh/config>", "remote": "<address>:<port>"}`: while a session runs, the service keeps `ssh -N -R <remote>:127.0.0.1:<port>` open to your own server. `remote` must be a loopback or private address there |
 | `block` | Further addresses or networks the conference browser must not reach, for example your fixed internet address |
+| `countdown_weapons` | `true` switches the harmless paint "weapons" on for everybody during the countdown before an appointment. Default `false` |
 | `web` | The shared browser. Unset: on under Linux, off under Windows and macOS (see below); `true`/`false` to force |
 
 **Guests from the internet** need a server of your own that does TLS and passes requests to the forwarded port. With
@@ -376,6 +440,8 @@ network can read the invite code, the guest's cookie and everything shown. Use t
 
 **What protects you.**
 
+* The guest port is closed while no session runs. Note that the card starts one by itself for an appointment you made or
+  that your calendar holds.
 * The invite code alone does not let anyone in; you admit each guest. Someone you turn down or remove stays out (their
   cookie and address); "Neuer Link" replaces the code, lifts those bans and keeps everyone who is already in. "Sitzung
   beenden" invalidates the link and every cookie and closes the port.
@@ -415,7 +481,7 @@ network can read the invite code, the guest's cookie and everything shown. Use t
 | `world`, `sworld` | Nominal canvas size (technical and simple view) |
 | `zones` | Areas: `id`, `label`, `plain`, `rect`, `color`; `under` puts a zone below another (second site) |
 | `nodes` | Cards, see below |
-| `edges` | `a`, `b`, `type` (`link` = network, used for routes; `service`; `run`), `label`, `plain`, `bus`, `sbus`, `drop` |
+| `edges` | `a`, `b`, `type` (`link` = network, used for routes; `service`; `run`), `label`, `plain`, `bus`, `sbus`, `drop`, `medium` (`"coax"`, 3D only) |
 | `matches` | Per node id, regular expressions that recognise this machine in a shell command |
 | `command_words` | Your own commands that reach other machines (added to `ssh`, `scp`, `curl`, `git`, ...) |
 | `tool_targets` | Which node a Claude Code tool talks to, e.g. `"WebFetch": ["internet"]` |
@@ -424,7 +490,8 @@ network can read the invite code, the guest's cookie and everything shown. Use t
 `spos` (only column and order matter), `color`, `icon` (a name from `web/icons.js`), `friendly` (`name`, `what`,
 `short` for the simple view), `role`, `links`, `may_be_off`, `always_on`, `small`, `wide`, `probe`, `components`, and for
 the [bridge](docs/BRIDGE.md) `meerkat` (name or address of this machine in Meerkat, where the map would not find it by
-itself) and `cinema` (the cinema ship belongs to this node and is always there).
+itself) and `cinema` (the cinema ship belongs to this node and is always there), and for the 3D view `logo` and `ixp`
+(see [3D view](#3d-view)).
 
 **Probes** (`probe.type`):
 
@@ -444,7 +511,8 @@ SSH uses key authentication in batch mode; connect once by hand first so the hos
 **Components** of a node: `id` (letters, digits, `_ . -`), `label`, `note`, `check` (`type`: `systemd`,
 `systemd-user`, `process`, `docker`, `timer`, `self`, `none`, plus `name`), `match` (patterns in commands), `probe` (`url`,
 `expect`), `optional`, `group`, `pl` (plain name), `sg` (group in the simple view; `Dienste` and `Bauteile` are not
-shown as groups on the card), `backup` (show the last run next to the group), `link`.
+shown as groups on the card), `backup` (show the last run next to the group), `link`, `what` (a sentence for the page
+of the component), `logo`, `icon`.
 
 `self` is the Laborkarte itself: the component is up while the card delivers values for its own computer (a `local`
 probe), on every system alike; the start topology uses it for `nb.laborkarte`. On a Windows computer the `local` node can
@@ -457,7 +525,8 @@ checks show no state there.
 `claude_projects`, `allowed_hosts`, `key_file`, `ssh_agent`, `printer_status_file`, `sources`, `bridge` (default `true`;
 `false` removes the [bridge](docs/BRIDGE.md)), `shell` and `workspace` (default `true`, Linux and Windows, see
 [Shell in the scene and 3D workspace](#shell-in-the-scene-and-3d-workspace)), `conference` (see
-[Conference mode](#conference-mode)).
+[Conference mode](#conference-mode)), `canvas_keep_logins` and `canvas_trust_spki` (see [3D view](#3d-view)),
+`stream_ready` (see [docs/BRIDGE.md](docs/BRIDGE.md)).
 
 `sources` maps a name to a command given as a list (run without a shell, as your user):
 
@@ -485,6 +554,9 @@ By itself it only reads; what the buttons of the map do is done by Meerkat, see 
 what you type into a shell or the 3D workspace runs only after you have confirmed the security question. It writes the
 access key file (LAN mode), the key of the bridge (`~/.config/laborkarte/bridge.key`), your answer to that question (`shell-consent`), the log file on
 Windows, and temporary files and SSH control sockets in `$XDG_RUNTIME_DIR` (Windows: the folder `laborkarte-run` in your temporary folder, without SSH control sockets).
+With appointments it writes `termine.json` (with the invite code) and, if you enter a calendar, `kalender.json` (with its
+link), both readable by you only, next to `shell-consent`; the web screens keep their sign-ins in their browser profile.
+A calendar you entered is fetched every three minutes.
 
 ## Privacy and security
 
@@ -550,11 +622,11 @@ topology uses all of them; keep them if you want to use the plugin:
 
     python3 -m unittest discover -s tests
 
-(`python -m unittest discover -s tests` on Windows.) A few tests ask Windows itself and are skipped elsewhere; one needs `bash` and is skipped on Windows.
-The tests of the conference browser start a real Chrome, Chromium or Edge and are skipped without one; `LK_TEST_BROWSER`
-names another program to use (in a container a script that adds `--no-sandbox`).
-
-( on Windows.) A few tests ask Windows itself and are skipped elsewhere; one needs  and is skipped on Windows.
+(`python -m unittest discover -s tests` on Windows.) A few tests ask Windows itself and are skipped elsewhere; one needs
+`bash` and is skipped on Windows. The tests with a real browser start a Chrome, Chromium or Edge and are skipped without
+one; `LK_TEST_BROWSER` names another program to use (in a container a script that adds `--no-sandbox`). One test of the
+keys in the 3D workspace needs the Python package `playwright` on Linux, and the calendar tests with named time zones need
+time zone data (`tzdata` on Windows); without these they are skipped.
 
 ## License
 

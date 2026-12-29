@@ -62,6 +62,30 @@ class ServerTests(unittest.TestCase):
             self.assertGreater(len(body), 100, path)
         self.assertIn(b"view3d.js", self.get("/")[1])
 
+    def post(self, path, body, headers):
+        c = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(c.close)
+        c.request("POST", path, body, headers)
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def test_meerkat_tab_is_announced_to_other_pages(self):
+        own = {"X-LK-Page": "1", "Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json"}
+        self.addCleanup(self.app.viewer, False)
+        q = self.app.bus.subscribe()
+        self.addCleanup(self.app.bus.unsubscribe, q)
+        before = len(self.app.bus.recent)
+        self.assertFalse(self.app.tick()["meerkat"])
+        self.assertEqual(self.post("/api/viewer", '{"visible":true}', {"Content-Type": "application/json"})[0], 403)
+        self.assertFalse(self.app.tick()["meerkat"])
+        self.assertEqual(self.post("/api/viewer", '{"visible":true}', own)[0], 200)
+        self.assertTrue(self.app.tick()["meerkat"])
+        self.assertEqual(q.get(timeout=1), {"type": "viewer", "meerkat": True})
+        self.assertEqual(len(self.app.bus.recent), before)          # nicht im Auftragsfluss
+        self.app.meerkat_at -= 60                                    # Browser weg, ohne sich abzumelden
+        self.assertFalse(self.app.tick()["meerkat"])
+        self.assertEqual(self.post("/api/viewer", 'x', own)[0], 400)
+
     def test_no_files_outside_web(self):
         for path in ("/../lk/main.py", "/%2e%2e/lk/main.py", "/..%2fREADME.md"):
             self.assertEqual(self.get(path)[0].status, 404, path)

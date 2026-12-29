@@ -24,7 +24,7 @@ export function createHud(c) {
     const body = show('menu', 'Konferenz');
     parts = c.sections();
     more = btn('Chat, Fenster und Pause im Bedienfeld', () => { close(); c.openPanel(); }, 'klein mehr');
-    body.append(parts.start, parts.lobby, parts.links, parts.people, parts.me, parts.stop, more);
+    body.append(parts.start, parts.lobby, parts.links, parts.people, parts.me, parts.stop, parts.termine, more);
     active = st.active; render(); c.refresh();
     focus(st.active ? '.konf-link button' : '.konf-h button');      // ohne Sitzung: Enter allein bricht ab
   }

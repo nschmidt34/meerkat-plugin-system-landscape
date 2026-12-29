@@ -33,8 +33,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 .node:hover{border-color:color-mix(in srgb,var(--c) 55%,var(--line))}
 .node.sel{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 12px 48px #000a}
 .node.small{width:204px}
-.node.pulse{animation:pulse .9s ease-out}
-@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--pc,var(--c)) 80%,transparent),0 9.6px 36px #0008}100%{box-shadow:0 0 0 26.4px transparent,0 9.6px 36px #0008}}
 .node.st-off{opacity:.62} .node.st-down{border-color:#7f2d36;box-shadow:0 0 26.4px #f8717133,0 9.6px 36px #0008} .node.st-warn{border-color:#8a6a1e}
 .n-head{display:flex;align-items:center;gap:12px;padding:13.2px 14.4px 9.6px 19.2px}
 .n-ico{width:40.8px;height:40.8px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 16%,#0b1220);color:var(--c);flex:none}

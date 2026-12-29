@@ -4,6 +4,8 @@
    die Bedienung des Gastgebers mitten in der Szene in confhud.js. */
 import { createBoard } from './confboard.js';
 import { createHud } from './confhud.js';
+import { createTour } from './conftour.js';
+import { createTermin } from './conftermin.js';
 import { showTrail, hideTrail, running } from './wstrace.js';
 
 export const GUEST = !!document.querySelector('meta[name=lk-guest]');
@@ -18,6 +20,7 @@ export const st = {
   available: false, active: false, token: null, links: null, relay: null,
   rev: -1, me: null, people: [], view: { surface: 'board', page: 0, window: null, by: null }, web: { url: '', open: false },
   items: new Map(), chat: [], lobby: [], paused: false, locked: false, hostWs: null, windows: [], closed: [], ended: '', seat: null,
+  tour: null, termine: [], soon: null,
 };
 export const prefs = { follow: true, forAll: GUEST ? false : saved('lk.konf.forall', true) };
 export const setFollow = v => { prefs.follow = !!v; emit(); if (scene && scene.ws) scene.ws.guestSync(); };
@@ -31,6 +34,11 @@ export const others = () => st.people.filter(p => !st.me || p.id !== st.me.id);
 export const hostPerson = () => st.people.find(p => p.host) || null;
 /* Zeichnen, Umschalten und der Browser brauchen einen Platz; der Gastgeber darf immer, gesperrt nur er */
 export const mayAct = () => !!st.me && (st.me.host || (!st.locked && !st.paused && st.seat != null));
+
+/* die Buehne in der Szene (c3konf.js): Aufstellung und Waffen zum Warm-up */
+let stage = null;
+export const setStage = s => { stage = s; };
+export const tourGuide = () => tour.guide();
 
 /* ------------------------------------------------------------ Verbindung zur 3D-Szene (city3d.js meldet sich an) */
 let scene = null;                     // { pose(), trace, ws, cam(mode), label(id), flyRoom(), ensureRoom(), holoTyping() }
@@ -87,9 +95,10 @@ async function loop(no) {
   let errors = 0;
   while (no === gen) {
     const hot = board.pointer() || others().some(p => p.pointer);             // Laserzeiger: fluessig statt wartend
-    const wait = st.rev < 0 || hot ? 0 : st.people.length > 1 ? .4 : 1.5;
-    const at = where();
-    const body = { rev: st.rev, wait, page: PAGE, front: document.hasFocus(), pos: view3d() ? scene.pose() : null, pointer: board.pointer(), at, ws: GUEST ? (at === 'workspace' ? { open: true } : null) : hostWsState() };
+    const lead = tour.guiding() && st.tour.count > 0;                          // jemand folgt mir: die Lage oft melden
+    const wait = st.rev < 0 || hot || lead ? 0 : st.people.length > 1 ? .4 : 1.5;
+    const at = where(), pos = view3d() && !(tour.guiding() && !scene.inStation()) ? scene.pose() : null;      // gefuehrt wird nur in der Raumstation
+    const body = { rev: st.rev, wait, page: PAGE, front: document.hasFocus(), pos, pointer: board.pointer(), at, follow: tour.followed(), ws: GUEST ? (at === 'workspace' ? { open: true } : null) : hostWsState() };
     again = false;
     try {
       abort = new AbortController();
@@ -105,7 +114,7 @@ async function loop(no) {
       await sleep(Math.min(3000, 400 * errors));
       continue;
     }
-    await sleep(hot ? 90 : 70);
+    await sleep(lead ? 130 : hot ? 90 : 70);
   }
 }
 /* Fehler beim Holen: true, wenn die Sitzung fuer uns vorbei ist */
@@ -135,7 +144,9 @@ function apply(r) {
   }
   if (st.chat.length > 200) st.chat.splice(0, st.chat.length - 200);
   st.rev = r.rev; st.me = r.me || st.me; st.people = r.people || []; st.lobby = r.lobby || [];
-  st.paused = !!r.paused; st.locked = !!r.locked; st.hostWs = r.host_ws || null;
+  st.paused = !!r.paused; st.locked = !!r.locked; st.hostWs = r.host_ws || null; st.tour = r.tour || null;
+  st.cal = r.cal || null;
+  termin.update(r.termin);
   if (r.view) st.view = r.view;
   if (r.web) st.web = r.web;
   if (!seatBusy && st.me) st.seat = st.me.seat ?? null;
@@ -143,6 +154,7 @@ function apply(r) {
   if (before || r.full) for (const m of fresh) if (st.me && m.by !== st.me.id && st.seat == null && panel.hidden) toast(m.name + ': ' + m.text, 'chat');
   emit();
   follow();
+  tour.sync();
   if (shotSink && st.me) shotSink(r.shots || []);
 }
 /* fuer c3shoot.js: eingehende Schuesse, und ob jemand gerade in der Szene ist (nicht im Arbeitsplatz, tippt nicht in eine Leinwand) */
@@ -164,6 +176,16 @@ export async function sit(n) {
   try { await act('seat', { seat: n }); }
   catch (e) { st.seat = old; toast(e.message, 'err'); emit(); }
   seatBusy = false;
+}
+/* irgendein freier Platz, vom Dienst in einem Zug vergeben (beim Beamen fragen alle gleichzeitig) -> Platz oder null */
+export async function sitAny() {
+  if (st.seat != null) return st.seat;
+  if (seatBusy || !st.active) return null;
+  seatBusy = true;
+  try { st.seat = (await act('seat', { seat: 'any' })).seat ?? null; emit(); }
+  catch (e) { toast(e.message, 'err'); }
+  seatBusy = false;
+  return st.seat;
 }
 export async function stand() {
   if (st.seat == null || seatBusy) return;
@@ -228,7 +250,8 @@ function follow() {
   const h = guestWorkspace.host(), t = h && h.trace;
   if (t && t.n !== traceSeen) {
     traceSeen = t.n; flying = null;
-    if (prefs.follow && st.seat == null) flyAlong(t); else offer(t);
+    if (tour.following()) { }                           // wer einer Fuehrung folgt, bleibt bei ihr
+    else if (prefs.follow && st.seat == null) flyAlong(t); else offer(t);
   }
   if (!t) {
     traceSeen = null;                     // kommt dieselbe Verfolgung wieder (Pause, zweite Seite des Gastgebers), fliegt der Gast wieder mit
@@ -250,7 +273,7 @@ export function toast(text, kind = '', actions = [], ms = 6000) {
   for (const [label, fn] of actions) t.appendChild(btn(label, fn));
   toasts.appendChild(t);
   if (ms) setTimeout(() => t.remove(), ms);
-  while (toasts.children.length > 4) (toasts.querySelector('.konf-toast:not(.lobby)') || toasts.firstChild).remove();
+  while (toasts.children.length > 4) (toasts.querySelector('.konf-toast:not(.lobby):not(.frage)') || toasts.firstChild).remove();
   return t;
 }
 
@@ -330,7 +353,7 @@ function part(box, key, build) { if (box.dataset.sig !== key) { box.dataset.sig 
 let parts = null, ending = 0, renewing = 0, starting = false, startError = '';
 /* die Abschnitte von Bedienfeld und Fenster in der Szene (confhud.js zeigt nur einen Teil davon) */
 function sections() {
-  const p = { start: el('section'), links: el('section'), lobby: el('section'), me: el('section'), people: el('section'), opts: el('section'), wins: el('section'), chat: el('section'), stop: el('section') };
+  const p = { start: el('section'), links: el('section'), lobby: el('section'), me: el('section'), people: el('section'), opts: el('section'), wins: el('section'), chat: el('section'), stop: el('section'), termine: el('section') };
   p.chatView = chatView();
   p.chat.append(el('h4', null, 'Chat'), p.chatView);
   return p;
@@ -341,7 +364,7 @@ function frame() {
   const body = el('div', 'konf-b');
   panel.append(head, body);
   parts = sections();
-  body.append(parts.start, parts.lobby, parts.me, parts.links, parts.people, parts.wins, parts.opts, parts.chat, parts.stop);
+  body.append(parts.start, parts.lobby, parts.me, parts.links, parts.people, parts.wins, parts.opts, parts.chat, parts.stop, parts.termine);
 }
 function render() {
   renderPill();
@@ -353,18 +376,21 @@ function fill(parts) {
   const on = st.active;
   for (const k of ['links', 'lobby', 'me', 'people', 'opts', 'wins', 'chat', 'stop']) parts[k].hidden = !on;
   parts.start.hidden = on;
+  parts.termine.hidden = GUEST;                           // Termine gehen auch ohne laufende Sitzung
+  if (!GUEST) termin.fill(parts.termine);
   if (!on) return part(parts.start, 'start|' + startError + starting, startForm);
   parts.start.dataset.sig = '';
   const owner = !GUEST;                                  // nicht "host": so heisst unten die Anfrage an den Dienst
   parts.links.hidden = parts.lobby.hidden = parts.opts.hidden = parts.wins.hidden = parts.stop.hidden = !owner;
   parts.me.hidden = false;
 
-  part(parts.me, ['me', GUEST, st.paused, st.seat != null, prefs.follow, guestWorkspace.hostName()].join('|'), box => {
+  part(parts.me, ['me', GUEST, st.paused, st.seat != null, prefs.follow, guestWorkspace.hostName(), tour.key()].join('|'), box => {
     if (GUEST) box.appendChild(el('p', 'konf-lead', 'Du bist zu Gast bei ' + guestWorkspace.hostName() + '. Du kannst dich umsehen und im Konferenzraum mitarbeiten; an den Rechnern ändern kannst du nichts.'));
     if (GUEST && st.paused) box.appendChild(el('p', 'konf-warn', 'Die Übertragung ist gerade pausiert.'));
     const row = el('div', 'konf-btns');
     row.append(btn(st.seat != null ? 'Aufstehen' : 'Platz nehmen', () => { st.seat != null ? stand() : takeSeat(); }, 'haupt'), btn('Zum Konferenzraum', flyRoom));
     if (GUEST) row.append(btn('Arbeitsplatz ansehen', async () => { if (await ensure3d()) { close(); await stand(); scene.ws.enter(); } }));
+    row.append(...tour.buttons());
     box.appendChild(row);
     if (GUEST) {
       const lab = el('label', 'konf-chk'), c = el('input'); c.type = 'checkbox'; c.checked = prefs.follow;
@@ -381,7 +407,7 @@ function fill(parts) {
 
   const l = st.links || {}, links = [['Im Heimnetz', l.lan], ['Von außerhalb (Internet)', l.public]].filter(q => q[1] && q[1].length);
   const relay = st.relay || {};
-  part(parts.links, 'l|' + JSON.stringify([links, relay.state, relay.error, renewing > performance.now()]), box => {
+  part(parts.links, 'l|' + JSON.stringify([links, relay.state, relay.error, renewing > performance.now(), st.termine.length > 0]), box => {
     box.appendChild(el('h4', null, 'Einladungslink'));
     if (!links.length) box.appendChild(el('p', 'leer', 'Noch kein Link.'));
     for (const [name, value] of links) for (const url of [].concat(value)) {
@@ -400,7 +426,7 @@ function fill(parts) {
       if (!sure) { renewing = performance.now() + 4000; emit(); setTimeout(emit, 4100); return; }
       renewing = 0; host('newlink', {}, true).then(session).then(emit).catch(e => toast(e.message, 'err'));
     }, 'klein'));
-    box.appendChild(el('p', 'leer', 'Ein neuer Link hebt auch auf, dass Ausgeloggte und Abgelehnte draußen bleiben. Wer schon drin ist, bleibt.'));
+    box.appendChild(el('p', 'leer', 'Ein neuer Link hebt auch auf, dass Ausgeloggte und Abgelehnte draußen bleiben. Wer schon drin ist, bleibt.' + (st.termine.length || st.invite ? ' Die Links in schon abgelegten Terminen gelten dann nicht mehr.' : '')));
   });
   part(parts.lobby, 'w|' + st.lobby.map(q => q.id + q.name).join(';'), box => {
     if (!st.lobby.length) return;
@@ -510,11 +536,26 @@ async function session() {
   let d = null;
   try { d = await host('session', {}); } catch (e) { if (e.status !== 403 && e.status !== 404) return; }      // Dienst kurz weg: Stand behalten
   st.available = !!(d && d.available);
-  if (d) { st.token = d.token; st.links = d.links || null; st.relay = d.relay || null; }
+  if (d) { st.token = d.token; st.links = d.links || null; st.relay = d.relay || null; st.termine = d.termine || []; st.soon = d.soon || null; st.kalender = d.kalender || null; st.invite = d.link || null; }
   if (st.available) addButtons();
+  calendarTrouble();
   const on = !!(d && d.active);
-  if (on && !st.active) begin(); else if (!on && st.active) halt();
+  if (on && !st.active) { begin(); if (d.auto) opened(d.auto); } else if (!on && st.active) halt();
   emit();
+}
+/* der eingetragene Kalender laesst sich nicht lesen: einmal laut sagen, sonst wuerden Termine still ausbleiben */
+let trouble = '';
+function calendarTrouble() {
+  const error = st.kalender && st.kalender.error || '';
+  if (error && error !== trouble) {
+    const box = toast(`Dein Kalender ließ sich nicht lesen: ${error}. ${st.kalender.read_at ? 'Es gilt der letzte gelesene Stand.' : 'Aus ihm öffnet sich nichts.'}`, 'err', [['In Ordnung', () => box.remove()]], 0);
+  }
+  trouble = error;
+}
+/* die Karte hat zu einem Termin selbst geoeffnet: die Warnung des Startfensters kam dann nie, also hier */
+function opened(title) {
+  const box = toast(`Die Karte hat die Konferenz für „${title}“ geöffnet. Gäste sehen, was du siehst – rein kommt nur, wen du reinlässt.`, 'offer',
+    [['In Ordnung', () => box.remove()], ['Beenden', () => { box.remove(); stop(); }]], 0);
 }
 async function start(name) {
   localStorage.setItem('lk.konf.name', JSON.stringify(name));
@@ -535,6 +576,7 @@ function begin() {
 function halt() {
   gen++; if (abort) abort.abort();
   st.active = false; st.seat = null; st.people = []; st.lobby = []; st.windows = []; st.closed = []; st.hostWs = null; st.items = new Map(); st.chat = [];
+  st.tour = null; tour.reset(); termin.update(null);
   document.body.classList.remove('lk-paused'); emit();
 }
 function end(why) {                                        // nur Gaeste: die Sitzung ist fuer uns vorbei
@@ -548,12 +590,23 @@ function end(why) {                                        // nur Gaeste: die Si
   box.appendChild(card); document.body.appendChild(box);
 }
 
+/* die Kalenderdatei: wie host(), aber der Inhalt ist kein JSON */
+async function hostFile(op, body) {
+  const r = await fetch('/api/conf/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LK-Page': '1', 'X-LK-Conf': st.token || '' }, body: JSON.stringify(body) });
+  if (!r.ok) await fail(r);
+  return r.blob();
+}
+
 /* ------------------------------------------------------------ Start */
+const tour = createTour({ st, GUEST, el, btn, toast, person, act, poke, close: () => close(), ensure3d, stand, sitAny, scene: () => scene });
+const termin = createTermin({ st, GUEST, el, btn, toast, hostName: () => saved('lk.konf.name', 'Gastgeber'), open: () => open(), close: () => close(), ensure3d, sitAny, takeSeat, host, hostFile, session, scene: () => scene,
+  stage: () => stage, leaveTour: () => tour.leave(), over: () => !!st.ended });
 /* vor der Leinwand: die Tasten des Gastgebers (G, J, N) muessen als erste dran sein */
 const hud = createHud({ st, GUEST, el, btn, toast, person, sections, fill, admit: (pid, ok) => admit(pid, ok), kick: pid => act('kick', { pid }),
   kickNote: 'Die Verbindung wird sofort getrennt. Wieder rein kommt diese Person erst, wenn du einen neuen Link erzeugst.', openPanel: () => open(), refresh: () => { session(); refreshWindows(true); },
   knocking: () => lobbyBox && lobbyBox.isConnected ? lobbyShown : null, view3d, inWorkspace: () => !!scene && scene.ws.isOpen(), holoTyping: () => !!scene && scene.holoTyping() });
 export const board = createBoard({ st, prefs, room, act, upload, picture, frames, subscribe, emit, mayAct, others, person, poke, toast, stand, refreshWindows, chatView, peopleRow, hostName: () => guestWorkspace.hostName(), GUEST,
+  calendarFile: k => termin.download(k), planLink: (k, label, which, cls) => termin.planLink(k, label, which, cls),
   pillSlot: at => { seatSlot = at; renderPill(); },
   setForAll: v => { prefs.forAll = !!v; if (!GUEST) localStorage.setItem('lk.konf.forall', JSON.stringify(prefs.forAll)); emit(); } });
 document.body.append(panel, pill);
@@ -565,6 +618,7 @@ subscribe(() => { render(); lobbyNotice(); });
 if (GUEST) { st.available = true; st.active = true; addButtons(); loop(++gen); }
 else {
   session();
-  setInterval(() => { if (st.available && !document.hidden && (st.active ? !panel.hidden : true)) session(); }, 5000);
+  let beat = 0;
+  setInterval(() => { if (st.available && !document.hidden && (!st.active || !panel.hidden || ++beat % 6 === 0)) session(); }, 5000);
 }
-window.lkConf = { st, prefs, open, close, sit, stand, board, takeSeat, flyRoom, setFollow };
+window.lkConf = { st, prefs, open, close, sit, stand, board, takeSeat, flyRoom, setFollow, tour };

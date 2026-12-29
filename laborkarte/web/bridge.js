@@ -32,6 +32,7 @@
   L.state = () => st;
   L.subscribe = f => { subs.add(f); f(st); return () => subs.delete(f); };
   L.call = async (op, body = {}) => {
+    if (op === 'stream-stop') early = null;                      // bewusst beendet: nicht neu starten
     if (!st) throw new Error('Meerkat antwortet nicht');
     return post('call', { op, ...body }, { 'X-LK-Token': st.token });
   };
@@ -85,14 +86,29 @@
       run(node, flow);
     });
   }
+  /* Der erste Stream nach dem Hochfahren bleibt manchmal ohne Bild: Moonlight gibt dann nach rund 20 s auf. Endet ein hier gestarteter Stream
+     so frueh, ohne dass jemand „Stream beenden“ gedrueckt hat, wird er genau einmal neu gestartet. */
+  const EARLY = 40000;
+  let early = null;                   // {node, flow, since, seen, gone}
+  L.subscribe(s => {
+    if (!early || !s) return;
+    const now = Date.now(), e = early;
+    if (s.screen.state !== 'none') { e.seen = true; e.gone = 0; if (now - e.since > EARLY) early = null; return; }
+    if (e.seen) e.gone ||= now;
+    if ((e.gone || now) - e.since > EARLY) { early = null; return; }
+    if (!e.gone || now - e.gone < 1500) return;
+    early = null;
+    run(e.node, e.flow, true);
+  });
   /* Wecken, Neustart in ein anderes System oder ein eigener Befehl (up) bzw. Herunterfahren: danach richtet sich, ob das Kino da ist (c3kino.js) */
   L.booted = {};
   function boot(node, up) { L.booted[node] = up; window.dispatchEvent(new CustomEvent('lk:boot', { detail: { node, up } })); }
-  function run(node, flow) {
+  function run(node, flow, again) {
     step(node, { ...flow, text: flow.title.replace(' …', '') + ' läuft …' }, async () => {
       const r = await L.call('run', { node, action: flow.action, choice: flow.choice });
       set(node, { phase: 'done', ok: r.ok, text: [r.message, r.details].filter(Boolean).join(' – ') || (r.ok ? 'Erledigt.' : 'Hat nicht geklappt.') });
       if (r.ok && ['wake', 'restart-into', 'shutdown'].includes(kind(flow.action))) boot(node, kind(flow.action) !== 'shutdown');
+      if (r.ok && kind(flow.action) === 'stream-window') early = again ? null : { node, flow, since: Date.now(), seen: false, gone: 0 };
       if (r.ok && kind(flow.action) === 'stream-window') window.dispatchEvent(new CustomEvent('lk:stream', { detail: { node, title: flow.choice ? flow.choice.title : '' } }));
       refresh();
     });
