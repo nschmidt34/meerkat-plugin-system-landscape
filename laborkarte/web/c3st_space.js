@@ -1,5 +1,5 @@
-/* Laborkarte 3D – Weltraum fuer das Setting "Raumstation": Sterne und Nebel, Sonne, ein grosser Planet mit Wolken, Stadtlichtern auf der Nachtseite
-   und Atmosphaere. Alles Teure (Rauschen) wird einmal in Texturen gerechnet; im Bild kostet der Planet nur ein paar Texturzugriffe. */
+/* Laborkarte 3D – Weltraum fuer das Setting "Raumstation": Sterne und Nebel, Sonne, die Erde (Karten der NASA, erde/CREDITS.md) mit Wolken, Staedtelichtern
+   und Atmosphaere, weit gegenueber der Mond. Alles Teure (Rauschen) wird einmal in Texturen gerechnet; im Bild kostet der Planet nur ein paar Texturzugriffe. */
 import * as THREE from './vendor/three.module.min.js';
 import { SKY, clamp } from './c3kit.js';
 
@@ -13,40 +13,16 @@ float fb(vec3 p){ float v = 0., a = .5; for(int i=0;i<6;i++){ v += a*n3(p); p = 
 
 const BAKE_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const SURF_FS = `
+uniform sampler2D uDay;
 varying vec2 vUv; ${NOISE}
 void main(){
   float lon = vUv.x*6.2831853, lat = (vUv.y-.5)*3.14159265;
   vec3 p = vec3(cos(lat)*cos(lon), sin(lat), cos(lat)*sin(lon));
   vec3 w = vec3(fb(p*2.1+5.), fb(p*2.1+9.), fb(p*2.1+13.)) - .5;
-  float h = fb(p*1.75 + w*1.5) - .505;
   float det = fb(p*9.);
-  float land = smoothstep(.0, .012, h);
-  float al = abs(p.y);
-  vec3 sea = mix(vec3(.010,.050,.150), vec3(.030,.190,.330), smoothstep(-.09,0.,h));
-  vec3 green = mix(vec3(.055,.135,.045), vec3(.16,.21,.07), det);
-  vec3 sand = mix(vec3(.38,.28,.14), vec3(.52,.40,.22), det);
-  float dry = smoothstep(.42,.6, fb(p*3.3+21.)) * smoothstep(.65,.25,al);
-  vec3 g = mix(green, sand, dry);
-  g = mix(g, vec3(.25,.22,.19), smoothstep(.09,.17,h)); g = mix(g, vec3(.8,.82,.86), smoothstep(.17,.23,h));
-  vec3 c = mix(sea, g, land);
-  c = mix(c, vec3(.82,.88,.95), smoothstep(.80,.88, al + (det-.5)*.25));
   vec3 q = p*2.6 + w*2.2;
-  float cl = smoothstep(.47,.74, fb(q + vec3(0, p.y*2.2, 0)) + (det-.5)*.18);
-  gl_FragColor = vec4(pow(max(c, vec3(0.)), vec3(1./2.2)), cl);
-}`;
-const LIGHT_FS = `
-varying vec2 vUv; ${NOISE}
-void main(){
-  float lon = vUv.x*6.2831853, lat = (vUv.y-.5)*3.14159265;
-  vec3 p = vec3(cos(lat)*cos(lon), sin(lat), cos(lat)*sin(lon));
-  vec3 w = vec3(fb(p*2.1+5.), fb(p*2.1+9.), fb(p*2.1+13.)) - .5;
-  float h = fb(p*1.75 + w*1.5) - .505;
-  float land = smoothstep(.0, .012, h) * (1. - smoothstep(.7,.82,abs(p.y)));
-  float coast = 1. - smoothstep(.0,.07,h);
-  float pop = smoothstep(.5,.68, fb(p*5.5+31.)) * (.35 + .65*coast);
-  float grain = smoothstep(.55,.8, n3(p*140.)) + .8*smoothstep(.62,.85, n3(p*330.));
-  float l = land * pop * (grain + .12);
-  gl_FragColor = vec4(vec3(l), 1.);
+  float cl = smoothstep(.50,.80, fb(q + vec3(0, p.y*2.2, 0)) + (det-.5)*.18);      // Wolken rechnen wir selbst, sie liegen in alpha
+  gl_FragColor = vec4(texture2D(uDay, vUv).rgb, cl);
 }`;
 const BG_FS = `
 varying vec3 vDir; uniform vec3 uSun; uniform float uSunVis; ${NOISE}
@@ -72,7 +48,7 @@ uniform sampler2D uMap, uLights; uniform vec3 uSun, uSunCol; uniform float uSpin
 varying vec3 vN, vW; varying vec3 vO;
 void main(){
   vec3 p = normalize(vO);
-  float u = atan(p.z, abs(p.x) + abs(p.z) < 1e-6 ? 1e-6 : p.x) * .15915494, v = asin(clamp(p.y,-1.,1.)) * .31830989 + .5;
+  float u = -atan(p.z, abs(p.x) + abs(p.z) < 1e-6 ? 1e-6 : p.x) * .15915494, v = asin(clamp(p.y,-1.,1.)) * .31830989 + .5;
   float u2 = fract(u + .5) - .5;
   float uu = fwidth(u) <= fwidth(u2) + 1e-6 ? u : u2;                 // ohne Naht am Datumswechsel
   vec4 t = texture2D(uMap, vec2(uu + uSpin, v));
@@ -82,10 +58,11 @@ void main(){
   float nl = dot(N, uSun);
   float day = smoothstep(-.12, .22, nl);
   vec3 c = base * (max(nl,0.)*1.35 + .012) * uSunCol;
-  float water = smoothstep(.04,.0, base.r - .035);
+  float water = smoothstep(.02,.10, t.b - max(t.r, t.g*.92));
   c += uSunCol * water * pow(max(dot(reflect(-uSun,N),V),0.), 60.) * 1.6 * (1.-cl);
-  c = mix(c, uSunCol*(max(nl,0.)*1.25 + .01), cl*.92);
-  float L = texture2D(uLights, vec2(uu + uSpin, v)).r;
+  c += base * vec3(.34,.50,.95) * (1.-day) * .20 + vec3(.0015,.004,.012) * water * (1.-day);      // Mondschein: die Landmassen bleiben auch nachts zu erkennen
+  c = mix(c, uSunCol*(max(nl,0.)*1.25 + .01) + vec3(.010,.015,.028)*(1.-day), cl*mix(.45,.82,day));
+  float L = pow(texture2D(uLights, vec2(uu + uSpin, v)).r, .85) * 1.15;
   c += vec3(1.,.66,.28) * L * 2.6 * (1.-day) * (1.-cl*.8);
   float dusk = exp(-(nl*5.5)*(nl*5.5));
   c += vec3(.55,.16,.04) * dusk * (.10 + .5*cl);
@@ -112,12 +89,30 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-const R = 1750, POS = new V3(-560, -2500, -1500);
+const MOND_VS = `
+varying vec2 vUv; varying vec3 vN;
+void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position,1.); }`;
+const MOND_FS = `
+uniform sampler2D uMap; uniform vec3 uSun, uSunCol;
+varying vec2 vUv; varying vec3 vN;
+void main(){
+  vec3 t = pow(texture2D(uMap, vUv).rgb, vec3(2.2));
+  float nl = dot(normalize(vN), uSun);
+  vec3 c = t * uSunCol * (max(nl,0.)*.9 + smoothstep(-.05,.25,nl)*.8) + t * vec3(.16,.22,.36);      // Nachtseite im Erdschein
+  gl_FragColor = vec4(c, 1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
 
-function bake(renderer, w, h, fs) {
-  const rt = new THREE.WebGLRenderTarget(w, h, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
-  rt.texture.wrapS = THREE.RepeatWrapping; rt.texture.anisotropy = 4;
-  const sc = new THREE.Scene(), m = new THREE.ShaderMaterial({ vertexShader: BAKE_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
+const R = 1750, POS = new V3(-560, -2500, -1500);
+const MOND_R = 230, MOND_POS = new V3(.30, -.09, .95).normalize().multiplyScalar(5200);       // gegenueber der Erde, weit draussen
+const EUROPA = .675;                                                          // so weit gedreht, liegt anfangs Europa zur Kamera des Ueberblicks
+const bild = (name, fertig) => new THREE.TextureLoader().load(new URL('./erde/' + name, import.meta.url).href, t => { t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; fertig(t); },
+  undefined, () => console.warn('Laborkarte: Bild fehlt: erde/' + name));
+const einfarbig = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); t.needsUpdate = true; return t; };
+
+function bake(renderer, rt, fs, uniforms) {
+  const sc = new THREE.Scene(), m = new THREE.ShaderMaterial({ uniforms, vertexShader: BAKE_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
   const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; sc.add(q);
   const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(sc, new THREE.Camera()); renderer.setRenderTarget(old);
   m.dispose(); q.geometry.dispose(); return rt;
@@ -136,13 +131,22 @@ export function createSpace({ renderer, scene, camera, sun, hemi, ambient, cfg }
   const group = new THREE.Group(); group.name = 'weltraum'; group.visible = false; scene.add(group);
 
   function make() {
-    const surf = bake(renderer, 2048, 1024, SURF_FS), lights = bake(renderer, 2048, 1024, LIGHT_FS);
-    const u = { uMap: { value: surf.texture }, uLights: { value: lights.texture }, uSun: { value: new V3() }, uSunCol: { value: new Col(1, 1, 1) }, uSpin: { value: 0 }, uCloud: { value: 0 } };
+    const surf = new THREE.WebGLRenderTarget(4096, 2048, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    surf.texture.wrapS = THREE.RepeatWrapping; surf.texture.anisotropy = 8;
+    const du = { uDay: { value: einfarbig(10, 26, 62) } };                    // bis die Karte geladen ist: nur Meer
+    bake(renderer, surf, SURF_FS, du);
+    const u = { uMap: { value: surf.texture }, uLights: { value: einfarbig(0, 0, 0) }, uSun: { value: new V3() }, uSunCol: { value: new Col(1, 1, 1) }, uSpin: { value: EUROPA }, uCloud: { value: 0 } };
+    bild('tag.jpg', t => { du.uDay.value = t; bake(renderer, surf, SURF_FS, du); t.dispose(); });
+    bild('nacht.jpg', t => { u.uLights.value = t; });
     const planet = new THREE.Mesh(new THREE.SphereGeometry(R, 128, 72), new THREE.ShaderMaterial({ uniforms: u, vertexShader: PLANET_VS, fragmentShader: PLANET_FS, fog: false }));
     planet.position.copy(POS); planet.rotation.z = .38; planet.renderOrder = 9000; group.add(planet);
     const au = { uSun: u.uSun, uR: { value: R }, uC: { value: POS } };
     const atmo = new THREE.Mesh(new THREE.SphereGeometry(R * 1.08, 96, 54), new THREE.ShaderMaterial({ uniforms: au, vertexShader: PLANET_VS, fragmentShader: ATMO_FS, side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     atmo.position.copy(POS); atmo.renderOrder = 9001; group.add(atmo);
+    const mu = { uMap: { value: einfarbig(120, 120, 118) }, uSun: u.uSun, uSunCol: u.uSunCol };
+    const mond = new THREE.Mesh(new THREE.SphereGeometry(MOND_R, 64, 40), new THREE.ShaderMaterial({ uniforms: mu, vertexShader: MOND_VS, fragmentShader: MOND_FS, fog: false }));
+    mond.position.copy(MOND_POS); mond.lookAt(0, 0, 0); mond.rotateY(-Math.PI / 2); mond.renderOrder = 9000; group.add(mond);      // die vertraute Seite zeigt zu uns
+    bild('mond.jpg', t => { mu.uMap.value = t; });
     /* Sterne */
     const N = 4200, p = new Float32Array(N * 3), c = new Float32Array(N * 3), v = new V3();
     let s = 12345; const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -201,7 +205,7 @@ export function createSpace({ renderer, scene, camera, sun, hemi, ambient, cfg }
       const mode = cfg.tod || 'night', k = mode + (mode === 'auto' ? Math.floor(Date.now() / 600000) : '');
       if (k !== key) { key = k; retune(mode); }
       SKY.sun.copy(made.sun);
-      made.u.uSpin.value = t * .0038; made.u.uCloud.value = t * .0047 + .31;
+      made.u.uSpin.value = EUROPA - t / 2400; made.u.uCloud.value = .31 - t / 1800;       // eine Umdrehung in 40 Minuten, die Wolken etwas schneller
       made.stars.position.copy(camera.position);
       if (scene.fog) scene.fog.density = 0;
       renderer.toneMappingExposure = 1.02;

@@ -220,9 +220,15 @@ A larger example with two sites, a printer and a cloud server is in `config/topo
 
 ## Using the page
 
-`F` fit, `K` screen mode, `T` activity list, `Esc` clear selection. The mouse wheel zooms, dragging with the left or the right
-button pans, card headers can be moved (remembered in the browser). "Shell öffnen" opens a terminal window over the map
-(on this computer, see below). An open page reloads by itself after an update of the map.
+`Ü` fit, `G` screen mode, `T` activity list, `I` alerts, `Esc` clear selection; the buttons show their keys. The mouse
+wheel zooms, dragging with the left or the right button pans, card headers can be moved (remembered in the browser). In
+screen mode the bars are hidden; moving the mouse shows the button that leaves it. "Shell öffnen" opens a terminal window over the map
+(on this computer, see below). An open page reloads by itself after an update of the map, and connects again after an
+error of a proxy in between.
+
+Where the map is opened on the computer of the service, the service also keeps the settings of the page (view, camera,
+windows, gamepad layout) in `oberflaeche.json` next to your `config.json`, so that another browser profile, such as the one
+of the full screen, starts with them.
 
 A click on a component opens its own page: the text you gave it (`what`), a link to its web page (`link`), who works on it
 and a few values asked from the machine at that moment, with fixed read-only commands: for a `docker` check the image,
@@ -234,23 +240,34 @@ monitoring already knows.
 ## 3D view
 
 The `2D | 3D` switch at the top right (keys `2` and `3`, or the address parameter `?view=3d`) turns the map into a 3D
-scene. There are two settings, switched in the bar or in the settings and remembered in the browser: **space stations**
-in orbit (the default: one station for Claude Code, one for the computers at home, one for internet services, outposts
-for further zones; a click on a name flies there) and a **city** (every machine is a building, every line a street).
-Running jobs travel between the places, and a click on a module, a building or a figure opens its details. Two ways to
-look: *Strategy* (`WASD` moves, `Q`/`E` turn, wheel zooms, right button turns and tilts, `F` shows everything) and *Free
-flight* (`V`; the mouse is captured and turns the view, `WASD` flies, `Space`/`E` up, `Ctrl`/`C`/`Q` down, `Shift` faster,
-`Esc` releases the mouse, right click closes the details). `M` shows or hides the small map, `L` the name signs, `H` the
-help, `Enter` switches to full screen. The settings have mouse and flight speed, field of view, the time of day, shadows,
-the graphics quality and how much is animated, down to nothing. VR is in the code and has not been tried with a headset.
-The 3D code is vendored (three.js r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
+scene of **space stations** in orbit: one for Claude Code, one for the computers at home, one for internet services,
+outposts for further zones; a click on a name flies there. Below them turns the Earth, with the Moon opposite (pictures by
+NASA, `web/erde/CREDITS.md`). The city setting of earlier versions is gone.
+
+Running jobs travel between the places, and a click on a module, a name or an agent opens its details. Agents carry their
+name only; where several stand close together they share one sign. Two ways to look, switched with `F`: *Strategy* (`WASD`
+moves, `Q`/`E` turn, wheel zooms, right button turns and tilts, `Ü` shows everything) and *Free flight* (the mouse is
+captured and turns the view, `WASD` flies, `Space`/`E` up, `Ctrl`/`C`/`Q` down, `Shift` faster, `Esc` releases the mouse,
+right click closes the details). Flying starts at the pace of the zoom you came from and gets finer close to a machine.
+`V` or `Enter` switches to full screen, `M` shows or hides the small map, `L` the name signs, `H` the help, `O` the
+settings. The small map and the activity list are windows: drag them by their head, resize them at the corner, close them,
+or choose corner and size in the settings. The settings also have mouse and flight speed, field of view, the time of day,
+shadows, the graphics quality and how much is animated, down to nothing. VR is in the code and has not been tried with a
+headset. The 3D code is vendored (three.js r170, MIT, `web/vendor/`), nothing is loaded from elsewhere.
+
+**Fly-through** (button "Rundflug", key `P`): a calm flight over every station, machine and service, again and again, with
+the controls hidden. A click, a key or a gamepad button ends it.
+
+**Look around** (the small round button above the router, the internet node, Claude Code and each outpost): the camera
+goes straight above that place and circles slowly; `A`/`D` change to the next place. The same button, `Esc`, right click
+or `B` on the gamepad go back.
 
 **Loading.** Before the view appears, a short bar says that it is being prepared: shapes, textures and shaders are loaded
 once, so that the first camera flight does not stutter.
 
-**Jump to a part.** `Ctrl+N` or `Ctrl+K` (button "Springen") opens a list as in an editor: type a few letters of a
+**Jump to a part.** `X` (button "Springen") opens a list as in an editor: type a few letters of a
 station, machine, service or running job and press `Enter`; the camera flies there. Word beginnings count, and the last
-places are on top. (A normal browser tab keeps `Ctrl+N` for itself; there use `Ctrl+K`.)
+places are on top.
 
 **Following a job.** A command or a request to Claude sent from the workspace with "Verfolgen" is followed by the camera
 to the machines it touches, also those of the helpers Claude sends out, and back. Turning or zooming yourself takes the
@@ -259,20 +276,21 @@ camera back; "Wieder mitfliegen" hands it over again.
 **While the map is looked at in the tab of Meerkat**, a copy of the page open elsewhere and not focused stops drawing
 and keeps its last picture, so that the computer draws the map only once.
 
-**Roads and agents in the space stations.** Connections run as roads with several lanes over the middle of each station; a
+**Roads and agents.** Connections run as roads with several lanes over the middle of each station; a
 node with the icon `router` stands in that middle. Every running job has a lane of its own, and a helper that sets out
-rides there in a shuttle with a card saying who it is, where it comes from, where it goes and what it is doing. The
-components of a machine carry a name label that opens their details.
+rides there in a shuttle and ends up at the component it works on. The components of a machine carry a name label that
+opens their details.
 
-**Looks that the topology file decides** (space stations):
+**Looks that the topology file decides:**
 
 * A machine on the ring of a station with more than eight components gets a round platform of its own, next to the station,
   with the components in a circle.
 * A node or a component with `"logo"` shows that logo as a turning 3D sign: `anthropic`, `bluetooth`, `borgbackup`,
   `claude`, `cloudflare`, `debian`, `discord`, `docker`, `github`, `gitlab`, `hetzner`, `joplin`, `mailgun`, `raspberrypi`,
   `relay`, `signal`, `trivy`. A component without a logo can show a sign of `web/icons.js` with `"icon"`.
-* A node with `"ixp": true` in the middle of a station (an exchange point, say) gets a motorway ring around it with a sign
-  that carries its name.
+* A node with `"ixp": true` in the middle of a station (an exchange point, say) is drawn as a motorway junction with exit
+  signs that carry the names of the other nodes there, and their `"ort"` (a place) where you give one. Its traffic follows
+  the jobs, transfers and network rates the map knows of.
 * An edge with `"medium": "coax"` is drawn as a coaxial cable.
 
 **Web pages in the scene.** A web link opened from the 3D view is shown as a screen inside the scene. For that the
@@ -303,15 +321,15 @@ Who may use this and how it works: [docs/BRIDGE.md](docs/BRIDGE.md).
 An Xbox controller or another pad the browser knows can steer the 3D view, over USB or Bluetooth. Click into the map once
 and press a button on the pad.
 
-| Pad | In the city |
+| Pad | In the 3D view |
 |---|---|
 | Left stick | move |
-| Right stick | look around, like the mouse (leaves the city view for free flight, Y goes back) |
-| RT / LT | forward / back, the further you pull the faster (city view: zoom) |
+| Right stick | look around, like the mouse (leaves the strategy view for free flight, Y goes back) |
+| RT / LT | forward / back, the further you pull the faster (strategy view: zoom) |
 | LB / RB | down / up |
 | A | select what is at the dot in the middle, or press the chosen button |
 | D-pad | choose a button on the information panel (for example Wake) |
-| B / Y / Start / Back / X | close / city or free flight / overview / map / name signs |
+| B / Y / Start / Back / X | close / strategy or free flight / overview / map / name signs |
 | Conference shooter | RT fires, X changes the weapon |
 
 3D workspace: left stick or D-pad turn the ring, A confirms, B goes back. Inside a window the D-pad sends the arrow keys, A is
@@ -353,16 +371,20 @@ and a list of accepted browsers would lock out some and be easy to get around. A
 (the Docker default) does not reach the shells, because they only answer over loopback. If you run programs you do not
 trust with your account, set both to `false`.
 
-* **`shell`: a terminal in the city.** In the 3D view the panel of a machine gets "Shell öffnen", which puts a terminal as
+* **`shell`: a terminal in the scene.** In the 3D view the panel of a machine gets "Shell öffnen", which puts a terminal as
   a screen into the scene: a shell on this computer for the node with a `local` probe, `ssh` for a node with an `ssh` probe
   (its `alias`; a node may name another one in `shell`). Nothing is woken (no `ProxyCommand`, unless the probe has
   `proxy: true`). Without this switch the button appears only with the bridge and lets Meerkat open your terminal program.
-* **`workspace`: the 3D workspace.** A button "Arbeitsplatz" (key `Q`, or the ring above your computer) puts you in a circle
+* **`workspace`: the 3D workspace.** A button "Arbeitsplatz" (key `B`, or the ring above your computer) puts you in a circle
   of screens: Claude Code (only if `claude` is installed here, otherwise that row is missing), command lines of this
   computer, and browser windows (the screens of "Web pages in the scene"). `A`/`D` turn, `W`/`S` change the row, `Enter`
   confirms, right click goes back. With "Verfolgen" (`T`) the camera follows a command or a request to Claude across the
   map and returns with the answer. A `claude-settings.json` next to your `config.json` is passed to the Claude windows.
-  Closing the page ends the terminals after 15 minutes (the ones in the city after 90 seconds).
+  Closing the page ends the terminals after 15 minutes (the ones in the scene after 90 seconds).
+* **Claude Code sessions from your own terminals** (Linux, needs `screen`): a session started as
+  `screen -S claude-work claude` (any name that begins with `claude-`) appears on a free Claude place of the workspace,
+  in the size of its terminal window. Both show the same session and both can type into it. Leaving the workspace only
+  detaches; the session goes on in your terminal.
 
 Both need Linux or Windows 10 1809 or newer (not offered on macOS: the service cannot tell there who is on the other
 end). On Windows the command line is PowerShell (`pwsh` if installed, else Windows PowerShell), `ssh` is the OpenSSH
@@ -376,7 +398,7 @@ workspace and `ssh` to another machine**. See "Privacy and security" for who can
 > command, every answer, and any password or private text that is on one of those screens. They can only watch, never type
 > into your windows. Hide a window or pause before you show something that is not for them.
 
-You start a session from the card (or right in the 3D scene: key G or the button "Konferenz"; the conference platform
+You start a session from the card (or right in the 3D scene: key K or the button "Konferenz"; the conference platform
 appears only while a session runs),
 send the invite link, let each guest in from the waiting room (J or N) and can throw anyone out again (click their
 figure). Guests look around
@@ -485,13 +507,27 @@ network can read the invite code, the guest's cookie and everything shown. Use t
 | `matches` | Per node id, regular expressions that recognise this machine in a shell command |
 | `command_words` | Your own commands that reach other machines (added to `ssh`, `scp`, `curl`, `git`, ...) |
 | `tool_targets` | Which node a Claude Code tool talks to, e.g. `"WebFetch": ["internet"]` |
+| `transfers` | Backups and other transfers the map shows while they run, see below |
 
 **Nodes:** `id`, `kind` (`claude`, `host`, `device`, `network`, `cloud`, `remote`), `label`, `sub`, `zone`, `pos` and
 `spos` (only column and order matter), `color`, `icon` (a name from `web/icons.js`), `friendly` (`name`, `what`,
 `short` for the simple view), `role`, `links`, `may_be_off`, `always_on`, `small`, `wide`, `probe`, `components`, and for
 the [bridge](docs/BRIDGE.md) `meerkat` (name or address of this machine in Meerkat, where the map would not find it by
-itself) and `cinema` (the cinema ship belongs to this node and is always there), and for the 3D view `logo` and `ixp`
-(see [3D view](#3d-view)).
+itself) and `cinema` (the cinema ship belongs to this node and is always there), for the 3D view `logo`, `ixp` and `ort`
+(see [3D view](#3d-view)), and `aus_absicht`: names of Docker containers that are switched off on purpose and are not
+listed while they are not running.
+
+**Transfers** are found by their process on an `ssh` or Linux `local` machine; while one runs, and 90 seconds after, a
+line appears in the activity list and, in 3D, a lane along its way:
+
+```json
+{"transfers": [
+  {"id": "backup", "on": "vm", "match": "borg (create|prune)", "chain": ["vm", "internet"], "label": "Backup"}
+]}
+```
+
+`on` is the node to look at, `match` an extended regular expression for the command line (it must begin with a letter or
+digit), `chain` the nodes the data passes, `label` the text of the activity list.
 
 **Probes** (`probe.type`):
 
@@ -554,6 +590,9 @@ By itself it only reads; what the buttons of the map do is done by Meerkat, see 
 what you type into a shell or the 3D workspace runs only after you have confirmed the security question. It writes the
 access key file (LAN mode), the key of the bridge (`~/.config/laborkarte/bridge.key`), your answer to that question (`shell-consent`), the log file on
 Windows, and temporary files and SSH control sockets in `$XDG_RUNTIME_DIR` (Windows: the folder `laborkarte-run` in your temporary folder, without SSH control sockets).
+It also writes `oberflaeche.json` (settings of the page). With the 3D workspace on Linux it reads
+`~/.claude/sessions/*.json` and, for the processes named there, their environment (only the name of the `screen` session
+is taken from it) and terminal size, to find the Claude Code sessions that run in a `screen`.
 With appointments it writes `termine.json` (with the invite code) and, if you enter a calendar, `kalender.json` (with its
 link), both readable by you only, next to `shell-consent`; the web screens keep their sign-ins in their browser profile.
 A calendar you entered is fetched every three minutes.

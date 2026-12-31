@@ -61,7 +61,7 @@ function build() {
     d.title = `${['Claude', 'Kommandozeile', 'Browser'][r]} ${c + 1}`;
     d.el = el('div', `ws-desk ws-${d.kind}${node ? '' : ' ws-none'}`);
     const bar = el('div', 'ws-bar'); bar.append(el('i'), el('b', null, d.title), el('span'));
-    d.state = bar.lastChild;
+    d.state = bar.lastChild; d.name = bar.children[1];
     if (!guest) {
       const box = el('label', 'ws-track'), check = el('input'); check.type = 'checkbox';
       box.title = 'Auftrag nach dem Abschicken auf der Karte begleiten und mit dem Ergebnis zurückkehren (Taste T)';
@@ -137,19 +137,20 @@ function idle(d) {
   g.textAlign = 'left';
 }
 function draw(d) {
-  const g = d.g, cols = d.cols || 118, lines = d.lines || 34, cw = (CW - 32) / cols, lh = (CH - 24) / lines;
+  const g = d.g, cols = d.cols || 118, lines = d.lines || 34;                  // Konsolenfenster haben eigene Masse: Schrift passend, mittig
+  const cw = Math.min((CW - 32) / cols, (CH - 24) / lines * .5), lh = Math.min((CH - 24) / lines, cw * 2.2), px0 = (CW - cols * cw) / 2, font = Math.floor(Math.min(cw / .602, lh * .82));
   g.fillStyle = '#0a101c'; g.fillRect(0, 0, CW, CH); g.textBaseline = 'middle'; g.textAlign = 'left';
   d.rows.forEach((runs, y) => {
     let x = 0;
     for (const [text, fg, bg, bold] of runs) {
-      const chars = [...text], px = 16 + x * cw, py = 12 + y * lh;
+      const chars = [...text], px = px0 + x * cw, py = 12 + y * lh;
       if (bg) { g.fillStyle = bg; g.fillRect(px, py, chars.length * cw + .5, lh + .5); }
-      g.fillStyle = fg || '#d5deee'; g.font = `${bold ? 'bold ' : ''}22px "DejaVu Sans Mono", "Hack", ui-monospace, monospace`;
+      g.fillStyle = fg || '#d5deee'; g.font = `${bold ? 'bold ' : ''}${font}px "DejaVu Sans Mono", "Hack", ui-monospace, monospace`;
       chars.forEach((ch, i) => { if (ch !== ' ') g.fillText(ch, px + i * cw, py + lh / 2 + 1); });
       x += chars.length;
     }
   });
-  if (d.cursor && d.alive) { g.fillStyle = '#6ee7a8'; g.globalAlpha = .7; g.fillRect(16 + d.cursor[0] * cw, 12 + d.cursor[1] * lh, cw, lh); g.globalAlpha = 1; }
+  if (d.cursor && d.alive) { g.fillStyle = '#6ee7a8'; g.globalAlpha = .7; g.fillRect(px0 + d.cursor[0] * cw, 12 + d.cursor[1] * lh, cw, lh); g.globalAlpha = 1; }
 }
 
 /* ------------------------------------------------------------ Blick: man steht in der Mitte und dreht sich */
@@ -204,6 +205,28 @@ async function start(d) {
 }
 function adopt(d, r) { d.id = r.id; d.cols = r.cols; d.lines = r.rows; d.claude = r.claude_session || null; d.alive = true; d.seq = 0; d.back = 0; d.node = r.node; }
 
+/* ------------------------------------------------------------ Sitzungen aus Konsolenfenstern (gemeinsames Terminal, lk/geteilt.py) */
+let joinTimer = 0;
+async function join() {
+  clearTimeout(joinTimer);
+  if (guest || !open) return;
+  try {
+    const { places } = await call('join', {});
+    if (!open) { call('release', {}).catch(() => { }); return; }
+    const da = new Set();
+    let neu = false;
+    for (const s of places) {
+      const d = desks[0][s.slot]; if (!d) continue;
+      da.add(d); d.join = true; d.name.textContent = d.title = s.titel;
+      if (d.id !== s.id) { d.rows = null; adopt(d, s); neu = true; }
+    }
+    for (const d of desks[0]) if (d && d.join && !da.has(d)) unjoin(d);
+    if (neu) { place(); poll(true); }
+  } catch (e) { /* Dienst kurz weg: beim naechsten Mal */ }
+  if (open) joinTimer = setTimeout(join, 3000);
+}
+function unjoin(d) { d.join = false; d.id = null; d.alive = false; d.rows = null; d.title = `Claude ${d.col + 1}`; d.name.textContent = d.title; idle(d); }
+
 /* ------------------------------------------------------------ Bild holen: das Fenster vorn wartet auf Neues, die anderen werden gelegentlich nachgesehen */
 let pollNo = 0;
 async function fetchScreen(d, wait) {
@@ -212,6 +235,7 @@ async function fetchScreen(d, wait) {
   const ac = d.abort = new AbortController();
   try {
     const r = guest ? await guest.screen(d.id, d.rows ? d.seq : 0, wait, ac.signal) : await call('screen', { id: d.id, seq: d.back !== d.shown ? 0 : d.seq, wait, back: d.back }, ac.signal);
+    if (r.seq === undefined) return;                           // waehrend des Lesens abgebrochen: die leere Antwort sagt nichts
     d.seq = r.seq; d.alive = r.alive;
     if (r.rows) { d.rows = r.rows; d.cursor = r.cursor; if (!guest) d.back = d.shown = r.back || 0; draw(d); }
   } catch (e) { if (e.status === 404) { d.id = null; d.alive = false; idle(d); } }
@@ -359,12 +383,15 @@ export async function enter(at) {
   typing = false; root.hidden = false; root.classList.remove('in'); host.dropKeys(); if (!guest) web.pump();
   if (document.pointerLockElement) document.exitPointerLock();
   place(); void root.offsetWidth; root.classList.add('in'); input.focus(); poll(true);
+  join();
   if (guest) { guestSync(); guest.refresh(); guest.poke(); }
 }
 export function leave() {
   if (!open) return;
   open = false; typing = false; root.classList.remove('in'); if (dot) dot.hidden = true; at = null;
   setTimeout(() => { if (!open) root.hidden = true; }, 450);
+  clearTimeout(joinTimer);
+  if (!guest && desks[0].some(d => d && d.join)) { desks[0].forEach(d => d && d.join && unjoin(d)); call('release', {}).catch(() => { }); }
   input.blur(); poll(false);
   if (lastInput && (lastInput.session || lastInput.kind === 'shell')) { trace(lastInput); lastInput = null; }
   if (changed) changed();

@@ -19,7 +19,7 @@ const WIN = [2.3, 1.75, .95], AMBER = [2.4, 1.3, .38], RED = [2.0, .22, .2], LAM
 /* Anflug von hinten oben, am Ende genau laengs (+x); Abflug nach vorn und hoch. Werte relativ zum Liegeplatz. */
 const ARRIVE = [new V3(-500, 330, -650), new V3(-280, 8, -4), new V3()], LEAVE = [new V3(), new V3(300, 0, 0), new V3(900, 260, -420)];
 const smooth = v => { const u = clamp(v, 0, 1); return u * u * (3 - 2 * u); };
-const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'PageUp', 'PageDown', 'Space', 'ControlLeft', 'ControlRight', 'KeyC', 'KeyV', 'KeyF', 'Home', 'KeyK']);
+const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'PageUp', 'PageDown', 'Space', 'ControlLeft', 'ControlRight', 'KeyC', 'KeyV', 'KeyF', 'Home', 'KeyK', 'KeyG', 'BracketLeft']);
 /* was ueber der Leinwand liegen koennte, ohne dass das Kino es ausblendet: dann lieber das Fenster kurz verstecken */
 const OVER = ['#alerts:not(.closed)', '#banner:not([hidden])', '#panel:not(.closed)', '.banner3d', '#c3set:not([hidden])', '#c3kino-pick:not([hidden])'];
 
@@ -199,7 +199,7 @@ export function createKino(api) {
 
   /* ---------------------------------------------------------------- Tastatur und Maus auf dem Kinoplatz */
   window.addEventListener('keydown', e => {
-    if (!api.active()) return;
+    if (!api.active() || (e.target && e.target.matches && e.target.matches('textarea,input[type=text]'))) return;      // wer tippt, bleibt sitzen
     if (!pick.hidden && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closePick(); return; }
     if (!seat) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); leave(); return; }

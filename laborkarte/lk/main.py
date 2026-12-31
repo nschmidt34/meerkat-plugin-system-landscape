@@ -125,7 +125,7 @@ def main():
     cfg["_key"] = ensure_key(cfg.get("key_file") or default_key()) if cfg["bind"] not in ("127.0.0.1", "localhost") else None
     for nid, n in topo.nodes.items():
         if n.get("probe", {}).get("type") in ("local", "ssh"):
-            HostMonitor(nid, n, state, cfg).start()
+            HostMonitor(nid, n, state, cfg, [t for t in topo.transfers if t.get("on") == nid]).start()
     ProbeRunner(topo, state, cfg).start()
     claude.start()
     app = App(topo, state, bus, claude, cfg)

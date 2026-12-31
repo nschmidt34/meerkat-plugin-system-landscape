@@ -8,7 +8,7 @@
     if (busy) return; busy = true;
     try {
       if (v === '3d') {
-        const toast = document.createElement('div'); toast.className = 'banner3d'; const ls = localStorage.getItem('lk.3d') || ''; toast.textContent = /"setV":2/.test(ls) && /"setting":"city"/.test(ls) ? 'Stadt wird gebaut …' : 'Station wird gebaut …'; toast.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:60;padding:8px 18px;border-radius:999px;background:#12305a;border:1px solid #3b6fc4'; document.body.appendChild(toast);
+        const toast = document.createElement('div'); toast.className = 'banner3d'; toast.textContent = 'Station wird gebaut …'; toast.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:60;padding:8px 18px;border-radius:999px;background:#12305a;border:1px solid #3b6fc4'; document.body.appendChild(toast);
         try {
           for (let i = 0; i < 100 && !(typeof S !== "undefined" && S.topo && S.N && Object.keys(S.N).length); i++) await new Promise(r => setTimeout(r, 100));
           mod = mod || await import('./city3d.js');
@@ -20,6 +20,7 @@
       mark(v); if (persist) localStorage.setItem('lk.view', v);
     } finally { busy = false; }
   }
+  window.lkZeige3d = () => setView('3d', false);           // die Karte braucht selbst die 3D-Ansicht (conf.js): die gemerkte Wahl bleibt
   document.addEventListener('click', e => { const b = e.target.closest('#vmode button'); if (b) setView(b.dataset.v); });
   document.addEventListener('keydown', e => { if (e.target.matches && e.target.matches('input,textarea')) return; if ((e.key === '3' || e.key === '2') && !e.ctrlKey && !e.altKey && !e.metaKey) setView(e.key === '3' ? '3d' : '2d'); });
   const q = new URLSearchParams(location.search).get('view'), start = q || localStorage.getItem('lk.view') || (document.querySelector('meta[name=lk-guest]') ? '3d' : '2d');      // Gaeste einer Konferenz kommen in die Szene

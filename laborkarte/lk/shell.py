@@ -22,7 +22,7 @@ import threading
 import time
 import uuid
 
-from . import canvas, vt
+from . import canvas, geteilt, vt
 from .canvas import same_user
 from .paths import config_dir
 
@@ -40,6 +40,7 @@ WRITE_S = 5                 # so lange wartet eine Eingabe, wenn das Programm ni
 # 3D-Arbeitsplatz (web/workspace.js): feste Plaetze im Rundkreis, groessere Fenster, sie ueberleben eine Weile ohne Seite
 WS_COLS, WS_ROWS = 118, 34
 WS_SLOTS = 12
+WS_CLAUDE = 6               # die Plaetze 0..5 sind die Claude-Reihe
 WS_IDLE_S = 15 * 60
 CONSENT = "zugestimmt-1"    # erstes Wort der Datei; neue Zahl, wenn die Abfrage noch einmal gestellt werden muss
 
@@ -212,7 +213,7 @@ class Shells:
     def listing(self):
         """Alle laufenden Terminals: (Kennung, Angaben, Spalten, Zeilen), fuer die Konferenz."""
         with self.lock:
-            return [(sid, dict(s.meta), s.cols, s.rows) for sid, s in self.open_sessions.items() if s.alive]
+            return [(sid, dict(s.meta), s.cols, s.rows) for sid, s in self.open_sessions.items() if s.alive and "screen" not in s.meta]
 
     def open(self, node, kind=None, slot=None):
         if slot is None and not self.scene:
@@ -280,6 +281,50 @@ class Shells:
         if dead:
             dead.close()
         return dict(meta, id=sid, cols=WS_COLS, rows=WS_ROWS)
+
+    def join(self):
+        """Claude-Sitzungen aus Konsolenfenstern (lk/geteilt.py) auf freie Claude-Plaetze einhaengen, in der Groesse, die sie dort haben."""
+        if not self.workspace or not self.local or WINDOWS:
+            return {"places": []}
+        if not self.consented():
+            raise ShellError("bitte zuerst die Sicherheitsabfrage bestätigen", 428)
+        self._tidy()
+        fertig, weg = [], []
+        screen = shutil.which("screen")
+        laufend = geteilt.sitzungen() if screen else []
+        with self.lock:
+            namen = {g["screen"] for g in laufend}
+            for sid, sitzung in list(self.open_sessions.items()):
+                if "screen" in sitzung.meta and (sitzung.meta["screen"] not in namen or not sitzung.alive):
+                    weg.append(self.open_sessions.pop(sid))
+            for g in laufend:
+                sid, sitzung = next(((i, q) for i, q in self.open_sessions.items() if q.meta.get("screen") == g["screen"]), (None, None))
+                if sitzung and (sitzung.cols, sitzung.rows) != (g["cols"], g["rows"]):      # Konsole hat eine andere Groesse bekommen
+                    weg.append(self.open_sessions.pop(sid))
+                    slot, sitzung = sitzung.meta["slot"], None
+                else:
+                    belegt = {q.meta.get("slot") for q in self.open_sessions.values()}
+                    slot = sitzung.meta["slot"] if sitzung else next((n for n in range(WS_CLAUDE) if n not in belegt), None)
+                if slot is None:
+                    continue
+                if not sitzung:
+                    sitzung = Session([screen, "-U", "-x", g["screen"]], g["cols"], g["rows"], None, WS_IDLE_S)
+                    sitzung.meta = {"slot": slot, "kind": "claude", "node": self.local, "screen": g["screen"]}
+                    sid = self._add(sitzung)
+                sitzung.meta.update(claude_session=g["claude_session"], titel=g["titel"])
+                sitzung.used = time.monotonic()
+                fertig.append(dict(sitzung.meta, id=sid, cols=sitzung.cols, rows=sitzung.rows))
+        for sitzung in weg:
+            sitzung.close()
+        return {"places": fertig}
+
+    def release(self):
+        """Beim Aussteigen: nur abhaengen. Die Sitzungen laufen in ihren Konsolen weiter."""
+        with self.lock:
+            joined = [self.open_sessions.pop(sid) for sid, s in list(self.open_sessions.items()) if "screen" in s.meta]
+        for sitzung in joined:
+            sitzung.close()
+        return {"ok": True}
 
     def route(self, text):
         """Welche Rechner und Bauteile ein Befehl anspricht (fuer die Verfolgung auf der Karte)."""
@@ -392,6 +437,10 @@ def handle(shells, h, path, headers_out):
                 return send(409, {"error": f"die Zustimmung ließ sich nicht speichern ({e.strerror or e})"})
         if op == "open":
             return send(200, shells.open(d.get("node"), d.get("kind"), d.get("slot")))
+        if op == "join":
+            return send(200, shells.join())
+        if op == "release":
+            return send(200, shells.release())
         if op == "route" and shells.workspace:
             text = d.get("text")
             if not isinstance(text, str) or len(text) > 4000:

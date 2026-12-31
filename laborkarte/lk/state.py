@@ -10,7 +10,7 @@ class State:
         self.bus = bus
         self.lock = threading.RLock()
         # dynamischer Teil je Knoten
-        self.nodes = {nid: {"state": "unknown", "since": time.time(), "metrics": {}, "detail": {}, "comp": {}, "compinfo": {}, "msg": ""}
+        self.nodes = {nid: {"state": "unknown", "since": time.time(), "metrics": {}, "detail": {}, "comp": {}, "compinfo": {}, "xfer": [], "msg": ""}
                       for nid in topo.nodes}
         self.history = {nid: deque(maxlen=900) for nid in topo.nodes}   # (t, cpu, ram%, gpu, rx/s, tx/s, ms)
         self.alerts = {}      # key -> {severity,title,text,since}
@@ -58,7 +58,7 @@ class State:
             out = {}
             for nid, n in self.nodes.items():
                 out[nid] = {"state": n["state"], "since": n["since"], "msg": n["msg"], "metrics": dict(n["metrics"]),
-                            "detail": dict(n["detail"]), "comp": dict(n["comp"]), "compinfo": dict(n["compinfo"])}
+                            "detail": dict(n["detail"]), "comp": dict(n["comp"]), "compinfo": dict(n["compinfo"]), "xfer": list(n.get("xfer", []))}
             return out
 
     def alert_list(self):

@@ -1,12 +1,13 @@
 /* Laborkarte 3D – Setting "Raumstation". Dieselben Rechner, Bauteile, Leitungen und Helfer wie in der Stadt, aber als Stationen im Orbit:
-   Claude Code hat eine eigene kleine Station mit dem Kristall, die Rechner zuhause sitzen auf einer grossen Ringstation, die Internetdienste auf einem
-   Verbund kleiner Plattformen. Jeder Rechner/Dienst ist ein Modul, Bauteile haengen als Kapseln davor. Fast alles ist zu wenigen grossen Meshes
+   Claude Code hat eine eigene kleine Station mit dem Kristall, die Rechner zuhause sitzen auf einer grossen Ringstation, die Internetdienste auf einer
+   gemeinsamen grossen Scheibe mit dem Internet-Knoten in der Mitte. Jeder Rechner/Dienst ist ein Modul, Bauteile haengen als Kapseln davor. Fast alles ist zu wenigen grossen Meshes
    zusammengefasst (Ziel: eingebaute Intel-Grafik). city3d.js ruft die Funktionen hier an den Stellen, an denen sonst die Stadt gebaut wird. */
 import * as THREE from './vendor/three.module.min.js';
 import { clamp, hash, rng, glowTex, canvasTex } from './c3kit.js';
 import { createSpace } from './c3st_space.js';
 import { createHighway } from './c3highway.js';
 import { logo3d, hasLogo } from './c3logo.js';
+import { turm, umland } from './c3ixp.js';
 export { createSpace };
 
 const V3 = THREE.Vector3, Col = THREE.Color, M4 = THREE.Matrix4, TAU = Math.PI * 2;
@@ -28,7 +29,7 @@ export class Parts {
   at(m) { this.m = m || new M4(); return this; }
   add(geo, col, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
     const t = new M4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new V3(sx, sy, sz));
-    this.list.push({ geo, col, m: new M4().multiplyMatrices(this.m, t) }); return this;
+    this.list.push({ geo, col, m: new M4().multiplyMatrices(this.m, t), own: this.own }); return this;
   }
   box(w, h, d, x, y, z, col, ry = 0, rx = 0, rz = 0) { return this.add(unit('box', () => new THREE.BoxGeometry(1, 1, 1)), col, x, y, z, rx, ry, rz, w, h, d); }
   cyl(rt, rb, h, x, y, z, col, seg = 16, rx = 0, ry = 0, rz = 0) { return this.add(unit('cyl' + seg + '|' + (rt / rb).toFixed(3), () => new THREE.CylinderGeometry(rt / rb, 1, 1, seg)), col, x, y, z, rx, ry, rz, rb, h, rb); }
@@ -78,16 +79,6 @@ function logoModule({ H, G, A, ctx }) {
   const l = logo3d({ logo: ctx.n.logo, size: 20, phase: hash(ctx.n.id) % 6 }); l.position.y = 21; ctx.g.add(l);
   return { w: 22, d: 22, h: 32 };
 }
-/* Internet-Knoten ("ixp": true): das Zeichen schwebt ueber der Mitte des Autobahnrings und schaut zur Kamera, damit es lesbar bleibt */
-function ixpModule({ H, G, ctx }) {
-  H.cyl(11, 14, 3, 0, 1.5, 0, H2, 48); H.cyl(6, 9, 4, 0, 5, 0, H4, 48); G.tor(11.4, .35, 0, 3.1, 0, mul(COOL, 1.6), Math.PI / 2, 0, 0, 64); G.tor(6.4, .28, 0, 7.1, 0, [1.6, 1.7, 2], Math.PI / 2, 0, 0, 48);
-  H.cyl(.7, 1.4, 7, 0, 10, 0, H1, 12);
-  const l = logo3d({ logo: ctx.n.logo, icon: ctx.n.icon || 'globe', size: 32, side: 0x8a93a8, thick: .06, motion: (o, s, cam) => {
-    const e = o.matrixWorld.elements, c = cam.matrixWorld.elements, dx = c[12] - e[12], dz = c[14] - e[14];
-    o.rotation.order = 'YXZ'; o.rotation.y = Math.atan2(dx, dz) + Math.sin(s * .6) * .2; o.rotation.x = -.85 * Math.atan2(c[13] - e[13], Math.hypot(dx, dz)); } });
-  l.position.y = 30; ctx.g.add(l);
-  return { w: 24, d: 24, h: 46 };
-}
 /* Autobahnschild: blaue Tafel mit weissem Rand, darauf der Name des Internet-Knotens */
 const signs = new Map();
 function ixpSign(name) {
@@ -97,17 +88,33 @@ function ixpSign(name) {
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 68px system-ui,sans-serif'; g.fillText(name, 256, 68, 460); g.font = '600 46px system-ui,sans-serif'; g.fillText('Internet  ↑', 256, 136, 460);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; signs.set(name, tex); return tex;
 }
+/* Ausfahrtschild an jedem Abzweig vom Ring: wohin es geht und wo der Dienst grob steht; von innen wie von aussen lesbar */
+function ausfahrt(H, g, cx, cz, a, seite, name, ort) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 200;
+  const k = cv.getContext('2d'); k.fillStyle = '#10458f'; k.fillRect(0, 0, 512, 200); k.strokeStyle = '#fff'; k.lineWidth = 8; k.beginPath(); k.roundRect(10, 10, 492, 180, 18); k.stroke();
+  k.fillStyle = '#fff'; k.textAlign = 'center'; k.textBaseline = 'middle'; k.font = '800 66px system-ui,sans-serif'; k.fillText(`${name} \u2197`, 256, 72, 456); k.font = '600 48px system-ui,sans-serif'; k.fillText(ort, 256, 144, 456);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const r = IXP_PAD + 28, x = Math.sin(a) * r + Math.cos(a) * seite, z = Math.cos(a) * r - Math.sin(a) * seite, Y = 6.2;
+  for (const d of [-4.2, 4.2]) H.box(.45, Y, .45, x + Math.cos(a) * d, Y / 2, z - Math.sin(a) * d, H3, a);
+  const geo = new THREE.PlaneGeometry(11.5, 4.5), mat = new THREE.MeshBasicMaterial({ map: tex });
+  for (const n of [a, a + Math.PI]) {
+    const m = new THREE.Mesh(geo, mat); m.position.set(cx + x + Math.sin(n) * .12, Y + 1.6, cz + z + Math.cos(n) * .12); m.rotation.y = n; m.userData.noBatch = true; g.add(m);
+  }
+  return { x: cx + x, y: Y + 1.6, z: cz + z, w: a };            // w: nach aussen
+}
 /* Schilderbruecke quer ueber den Ring bei Winkel a; inner/outer: Stuetzen innen und aussen neben der Fahrbahn */
 function gantry(H, G, g, cx, cz, a, inner, outer, name) {
   const sx = Math.sin(a), sz = Math.cos(a), mid = (inner + outer) / 2, ry = a - Math.PI / 2, Y = 13;
   for (const r of [inner, outer]) H.box(.9, Y, .9, sx * r, Y / 2, sz * r, H3, ry);
   H.box(outer - inner + 1, .8, .8, sx * mid, Y, sz * mid, H2, ry); H.box(outer - inner + 1, .5, .5, sx * mid, Y - 1.6, sz * mid, H2, ry);
   G.sph(.6, sx * inner, Y + 1, sz * inner, [2.2, 1.5, .4], 8); G.sph(.6, sx * outer, Y + 1, sz * outer, [2.2, 1.5, .4], 8);
-  const geo = new THREE.PlaneGeometry(15, 5.6), mat = new THREE.MeshBasicMaterial({ map: ixpSign(name) });
+  const geo = new THREE.PlaneGeometry(15, 5.6), mat = new THREE.MeshBasicMaterial({ map: ixpSign(name) }), tafeln = [];
   for (const side of [0, Math.PI]) {
     const m = new THREE.Mesh(geo, mat), n = a + Math.PI / 2 + side;
     m.position.set(cx + sx * mid + Math.sin(n) * .55, .5 + Y + 1.2, cz + sz * mid + Math.cos(n) * .55); m.rotation.y = n; m.userData.noBatch = true; g.add(m);
+    tafeln.push({ x: m.position.x, y: m.position.y, z: m.position.z, w: n });      // w: wohin die Schrift zeigt
   }
+  return tafeln;
 }
 const ICON_KIND = { brain: 'hub', router: 'router', laptop: 'cupola', gpu: 'reactor', server: 'vault', mini: 'iss', printer: 'fab', board: 'probe', globe: 'globe', cloud: 'shield', cloudserver: 'habitat', disk: 'cargo', mail: 'mail', git: 'yard', spark: 'spire', pulse: 'radar' };
 function solarWing(H, x, y, z, len, wid, ry = 0, n = 4) {
@@ -316,7 +323,7 @@ function shipParts(H, G, x, y, z, s) {
 }
 
 /* ------------------------------------------------------------------ Stationen
-   Drei Orte im selben Orbit: Claude Code (klein, mit dem Kristall), das Heimlabor (grosse Ringstation) und die Internetdienste (Verbund aus kleinen Plattformen).
+   Drei Orte im selben Orbit: Claude Code (klein, mit dem Kristall), das Heimlabor (grosse Ringstation) und die Internetdienste (grosse Scheibe).
    Alles uebrige (z. B. ein Rechner bei jemand anderem) bekommt einen kleinen Aussenposten. */
 const CLAUDE = '#claude';
 const IXP_PAD = 58;                                           // Mittelplattform des Internet-Knotens: rund, gross genug fuer den Autobahnring
@@ -324,10 +331,11 @@ const KIND = { claude: { R: 92, top: 108, col: '#e8825f' }, ring: { R: 222, top:
 
 export function createStation() {
   let L = {}, ST = [], H = null, G = null, pods = [], rings = null, shipGeo = null, hw = null, fixed = [], drive = null, figGeo = null, gemGeo = null;
+  const teil = id => { if (H) H.own = id; if (G) G.own = id; };
   const api = { stations: ST, bounds: [-600, -500, 600, 450], focus: null, lampDirty: true };
   const home = () => (typeof S !== 'undefined' && S.home) || 'nb';
 
-  let far = [];
+  let far = [], tap = null;
   let shuttles = [], lights = [];
   api.layout = (T, simple) => {
     L = {}; ST = api.stations = [];
@@ -341,7 +349,7 @@ export function createStation() {
     const make = (kind, id, name, cx, cz, nodes, col) => { const s = { id, kind, name, cx, cz, nodes: nodes.map(n => n.id), col: new Col(col || KIND[kind].col), R: KIND[kind].R, top: KIND[kind].top, scale: 1 }; ST.push(s); return s; };
     const sortN = list => list.slice().sort((a, b) => ((a.pos || [0, 0])[1] - (b.pos || [0, 0])[1]) || ((a.pos || [0, 0])[0] - (b.pos || [0, 0])[0]));
     make('claude', CLAUDE, 'Claude Code', 0, -430, []);
-    const put = (n, s, x, z, a, extra) => { L[n.id] = Object.assign({ st: s, x: s.cx + x, z: s.cz + z, a, lx: x, lz: z }, extra || {}); };
+    const put = (n, s, x, z, a, extra) => { L[n.id] = Object.assign({ st: s, x: s.cx + x, z: s.cz + z, a, lx: x, lz: z, name: n.label || n.id, ort: n.ort || '' }, extra || {}); };
     if (rest.length) {
       const zid = rest.shift(), list = sortN(by.get(zid)), s = make('ring', zid, zname(zinfo(zid)), -400, 40, list, zinfo(zid).color);
       /* der Heimnetz-Router steht in der Mitte: ueber ihn laeuft der ganze Verkehr */
@@ -357,7 +365,7 @@ export function createStation() {
       const ixp = mid.ixp === true;                             // Internet-Knoten mit eigenem Autobahnring (c3highway.js)
       put(mid, s, 0, 0, 0, { mid: true, ixp }); s.ixp = ixp; s.ixpName = mid.label || mid.id;
       const k = list.length, Rc = Math.max(150, k * 17);
-      s.Rc = Rc; s.R = Rc + 66;
+      s.Rc = Rc; s.R = Rc + 66; s.Rd = Rc + 34;           // Rd: Rand der gemeinsamen Scheibe, dort beginnen die Bruecken (c3highway.js)
       const big = list.findIndex(n => (n.components || []).length > 8), shift = big < 0 ? 0 : big;
       list.forEach((n, i) => { const a = Math.PI * .38 + (i - shift) / k * TAU, [x, z] = polar(a, Rc); put(n, s, x, z, a, (n.components || []).length > 8 ? { big: 1.6, pad: 42 } : null); });
     }
@@ -372,7 +380,11 @@ export function createStation() {
     for (const n of T.nodes) { const l = L[n.id]; if (l && l.pad) { const q = outrigger(l, n.components.length), r = q.R + 9; far.push({ s: l.st, id: n.id, x: q.x, z: q.z, r: r * 1.5 }); b[0] = Math.min(b[0], q.x - r); b[1] = Math.min(b[1], q.z - r); b[2] = Math.max(b[2], q.x + r); b[3] = Math.max(b[3], q.z + r); } }
     api.bounds = b;
     H = new Parts(); G = new Parts(); pods = []; rings = null; api.focus = null;
-    hw = createHighway(L, ST, CLAUDE); fixed = []; drive = null; shuttles = []; lights = [];
+    /* Gleiches Kabelsegment: was per "drop" am Internet-Knoten haengt, haengt in Wahrheit wie wir am Coax und zweigt vor ihm ab */
+    const coax = T.edges.find(e => e.medium === 'coax'), drops = coax ? T.edges.filter(e => e.drop && e.a === coax.b && L[e.b]) : [];
+    tap = drops.length && L[coax.a] && L[coax.b] && L[coax.a].st !== L[coax.b].st
+      ? { router: coax.a, knoten: coax.b, von: L[coax.a].st, zu: L[coax.b].st, ziele: new Set(drops.map(e => L[e.b].st)), t: .45 } : null;
+    hw = createHighway(L, ST, CLAUDE, tap); fixed = []; drive = null; shuttles = []; lights = [];
   };
   /* Ausleger des grossen Servers: Mitte und Radius seiner Rundplattform */
   function outrigger(l, count) {
@@ -384,7 +396,13 @@ export function createStation() {
   const claude = () => ST[0];
 
   /* -------------------------------------------- Wege: immer ueber die Mitte des Bereichs (c3highway.js). Eine feste Verbindung hat ihre eigene Spur. */
+  /* die feste Linie zum Abzweig beginnt bei unserem Router, nicht am Internet-Knoten */
+  const zuTap = id => !!(tap && L[id] && tap.ziele.has(L[id].st));
+  const vonHier = (u, v) => tap && u === tap.knoten && zuTap(v) ? [tap.router, v] : tap && v === tap.knoten && zuTap(u) ? [u, tap.router] : [u, v];
+  /* ein Auftrag von zu Hause zum Abzweig faehrt nicht erst zum Internet-Knoten */
+  const kurz = chain => tap ? chain.filter((n, i) => !(n === tap.knoten && i && i < chain.length - 1 && [[chain[i - 1], chain[i + 1]], [chain[i + 1], chain[i - 1]]].some(([a, b]) => zuTap(b) && L[a] && L[a].st === tap.von))) : chain;
   api.roadPts3 = (u, v) => {
+    [u, v] = vonHier(u, v);
     const f = fixed.find(q => (q.chain[0] === u && q.chain[1] === v) || (q.chain[0] === v && q.chain[1] === u));
     let p = f && hw.path(f.id);
     if (p) return f.chain[0] === u ? p : p.slice().reverse();
@@ -393,20 +411,34 @@ export function createStation() {
   };
   api.roadPts = (u, v) => api.roadPts3(u, v).map(p => [p[0], p[2]]);
   /* Weg einer Figur entlang einer Knotenkette; auf der Spur ihres Auftrags, wenn der schon eine hat */
-  api.travel = chain => hw.center(chain);
+  api.travel = chain => hw.center(chain.length === 2 ? vonHier(...chain) : kurz(chain));
   api.lanes = () => hw.all();                            // alle Spuren mit ihrer Knotenkette (Pruefungen)
+  /* in welchen Richtungen feste Leitungen den Kreis um (x, z) queren: dort liegt kein Schild. Auftragsspuren kommen und gehen, sie zaehlen nicht */
+  api.querungen = (x, z, r) => {
+    const out = [];
+    for (const { id, pts } of hw.all()) {
+      if (id.startsWith('j:')) continue;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i], da = Math.hypot(a[0] - x, a[2] - z) - r, db = Math.hypot(b[0] - x, b[2] - z) - r;
+        if (da < 0 !== db < 0) { const t = da / (da - db); out.push(Math.atan2(a[0] + (b[0] - a[0]) * t - x, a[2] + (b[2] - a[2]) * t - z)); }
+      }
+    }
+    return out;
+  };
 
   api.buildNode = (n, at) => {
     const col = new Col(n.color || '#6b7a99'), l = at || L[n.id], g = new THREE.Group();
     const ctx = { n, col, g, Parts, lights: [], anims: [], w: 16, d: 16, h: 12, rot: l.a || 0 };
     const big = l.big || 1; g.scale.setScalar(big);                               // die Mitte des Heimnetzes ist groesser als die Knoten am Ring
     const world = new M4().makeRotationY(ctx.rot).scale(new V3(big, big, big)).setPosition(l.x, .5, l.z);
+    teil(n.id === CLAUDE ? 'claude' : 'knoten:' + n.id);
     const own = new Parts(), hm = hullMat(), gm = glowMat();
     const A = mul(rgb(col.clone().lerp(new Col(0x66aaff), .15)), 1.9);
     const mov = (p, kind) => { const m = meshOf(p, kind === 'glow' ? gm : hm); if (kind === 'glow' && !ctx.lights.some(q => q.m === gm)) ctx.lights.push({ m: gm, base: 1 }); ctx.g.add(m); return m; };
     H.at(world); own.at();
     const kind = ICON_KIND[n.icon] || 'generic';
-    const dim = (l.ixp ? ixpModule : (hasLogo(n.logo) ? logoModule : MOD[kind]))({ n, col, ctx, H, G: own, A, mov, ship: (h, gg, x, y, z, s) => shipParts(h, gg, x, y, z, s) });
+    const dim = l.ixp ? turm({ H, G: own, ctx, logo3d, ids: new Set(l.st.nodes), ixp: n.id })      // der Internet-Knoten: grosser Turm (c3ixp.js)
+      : (hasLogo(n.logo) ? logoModule : MOD[kind])({ n, col, ctx, H, G: own, A, mov, ship: (h, gg, x, y, z, s) => shipParts(h, gg, x, y, z, s) });
     Object.assign(ctx, { w: dim.w * big, d: dim.d * big, h: dim.h * big });
     if (kind !== 'hub') {
       const r = Math.max(dim.w, dim.d) * .56;
@@ -422,15 +454,17 @@ export function createStation() {
     const q = outrigger(l, count), col = rgb(new Col('#34d399')), mine = Array.from({ length: count }, (_, i) => pods.length + i), P = q.R + 9, dx = Math.sin(l.a), dz = Math.cos(l.a), hub = 11;
     H.at(new M4().makeTranslation(q.x, 0, q.z)); G.at(H.m);
     H.add(deckLathe(0, P, 7, 96), DECKC); H.tor(P - .6, .6, 0, DECK, 0, H2, Math.PI / 2, 0, 0, 96);
-    lights.push({ mine, ring: [P - 2, .4, q.x, DECK + .1, q.z] }, { mine, ring: [hub, .34, q.x, .75, q.z] });
+    lights.push({ mine, zier: true, teil: H.own, ring: [P - 2, .4, q.x, DECK + .1, q.z] }, { mine, teil: H.own, ring: [hub, .34, q.x, .75, q.z] });
     H.cyl(8, 3, 20, 0, -17, 0, H1, 14); G.sph(1.4, 0, -28, 0, mul(COOL, 1.6));
     H.cyl(5, 6, 1.2, 0, .3, 0, H4, 20);
+    l.rand = 12.4;                                        // vom Modul bis ueber den Rand der Scheibe (dort haengt sein Schild)
     const at = Array.from({ length: count }, (_, i) => {
       const a = l.a + Math.PI + (i + 1) / (count + 1) * TAU, sx = Math.sin(a), sz = Math.cos(a), from = hub, to = q.R - 4;       // die Luecke zeigt zum Steg
       H.box(.7, .3, to - from, sx * (from + to) / 2, .4, sz * (from + to) / 2, H2, a);
-      lights.push({ mine: [mine[i]], boxes: [[.22, .2, to - from, q.x + sx * (from + to) / 2, .65, q.z + sz * (from + to) / 2, a]] });
+      lights.push({ mine: [mine[i]], teil: H.own, boxes: [[.22, .2, to - from, q.x + sx * (from + to) / 2, .65, q.z + sz * (from + to) / 2, a]] });
       return [q.x + sx * q.R, q.z + sz * q.R, a];
     });
+    for (const p of at) p.weg = [[l.x + dx * (o.d / 2 + .8), l.z + dz * (o.d / 2 + .8)], [q.x - dx * hub, q.z - dz * hub], [q.x, q.z]];     // so fahren Helfer hin (city3d.js)
     H.at(); G.at();
     const x0 = l.x + dx * (o.d / 2 + .8), z0 = l.z + dz * (o.d / 2 + .8), x1 = q.x - dx * hub, z1 = q.z - dz * hub, len = Math.hypot(x1 - x0, z1 - z0);
     H.box(6, 1.6, len, (x0 + x1) / 2, -1.5, (z0 + z1) / 2, H1, l.a);                                                        // der Traeger des Auslegers
@@ -438,11 +472,13 @@ export function createStation() {
     return at;
   }
   api.compLayout = (o, count) => {
+    teil('knoten:' + o.id);
     if (L[o.id].pad && count > 8) return roundLayout(o, L[o.id], count);
     const l = L[o.id], turn = l.a, big = count > 10, cols = count, rows = 1, px = big ? 12 : 8.2, pz = big ? 9.4 : 6.2;   // alle nebeneinander in einer Linie
-    /* die Module stehen ein kurzes Stueck jenseits des Randes ihrer Flaeche (Ring: Aussenrand, Netz und Aussenposten: Rand der Plattform) */
-    const st = l.st, edge = l.mid ? o.d / 2 : st.kind === 'ring' ? 134 * st.scale - Math.hypot(l.lx, l.lz) : st.kind === 'cluster' ? 27 : Math.max(o.d / 2, st.R - 26 - Math.hypot(l.lx, l.lz));
+    /* die Module stehen ein kurzes Stueck jenseits des Randes ihrer Flaeche (Ring und Netz: Rand der Scheibe, Aussenposten: Rand der Plattform) */
+    const st = l.st, edge = l.mid ? o.d / 2 : st.kind === 'ring' ? 134 * st.scale - Math.hypot(l.lx, l.lz) : st.kind === 'cluster' ? st.Rd - Math.hypot(l.lx, l.lz) : Math.max(o.d / 2, st.R - 26 - Math.hypot(l.lx, l.lz));
     const len = rows * pz + 3, wid = cols * px + 1.5, z0 = edge + 7 + len / 2 - (rows - 1) * pz / 2;
+    l.rand = len / 2 + .4;
     const c = Math.cos(turn), s = Math.sin(turn);
     const ox = l.x, oz = l.z;
     const at = (lx, lz) => [ox + lx * c + lz * s, oz - lx * s + lz * c];
@@ -451,12 +487,14 @@ export function createStation() {
     H.box(wid, 1.4, len, 0, -.3, 0, H4); H.box(1.2, 5, 1.2, 0, -3.4, len / 2 - 1.5, H2);
     H.at();
     const mine = Array.from({ length: count }, (_, i) => pods.length + i);
-    lights.push({ mine, boxes: [-1, 1].map(k => [.22, .2, len - 1, px0 + Math.cos(turn) * k * wid / 2, .48, pz0 - Math.sin(turn) * k * wid / 2, turn]) });
+    lights.push({ mine, teil: H.own, boxes: [-1, 1].map(k => [.22, .2, len - 1, px0 + Math.cos(turn) * k * wid / 2, .48, pz0 - Math.sin(turn) * k * wid / 2, turn]) });
     const dir = [Math.sin(turn), Math.cos(turn)], from = o.d / 2 + .8, to = edge + 7.6;
     track(l.x + dir[0] * from, l.z + dir[1] * from, l.x + dir[0] * to, l.z + dir[1] * to, null, mine);
     return Array.from({ length: count }, (_, i) => {
-      const r = Math.floor(i / cols), k = i % cols, inRow = Math.min(cols, count - r * cols);
-      return at((k - (inRow - 1) / 2) * px, z0 + r * pz);
+      const r = Math.floor(i / cols), k = i % cols, inRow = Math.min(cols, count - r * cols), x = (k - (inRow - 1) / 2) * px, vorn = z0 - len / 2 + .7, weit = z0 + r * pz - 1.2 - vorn;
+      const [qx, qz] = at(x / 2, vorn), [sx, sz] = at(x, vorn + weit / 2);                 // vom Steg quer zum Modul und hinein: jedes hat seine Leitung
+      lights.push({ mine: [mine[i]], einzeln: true, teil: H.own, boxes: [[Math.abs(x) + .3, .2, .3, qx, .55, qz, turn], [.3, .2, weit, sx, .55, sz, turn]] });
+      return Object.assign(at(x, z0 + r * pz), { weg: [[l.x + dir[0] * from, l.z + dir[1] * from], [l.x + dir[0] * to, l.z + dir[1] * to], at(x, vorn)] });
     });
   };
   /* das Symbol eines Dienstes als Scheibe ueber seinem Modul (die Module selbst sind alle gleich) */
@@ -465,28 +503,33 @@ export function createStation() {
     const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz), a = Math.atan2(dx, dz), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, sx = Math.cos(a), sz = -Math.sin(a);
     H.box(4.2, .7, len, cx, -.15, cz, H4, a);
     for (const o of [-1.05, 1.05]) H.box(.34, .4, len, cx + sx * o, .5, cz + sz * o, H2, a);
-    lights.push({ mine, boxes: [-2.15, 2.15].map(o => [.2, .2, len, cx + sx * o, .25, cz + sz * o, a]) });
+    lights.push({ mine, teil: H.own, boxes: [-2.15, 2.15].map(o => [.2, .2, len, cx + sx * o, DECK + .12, cz + sz * o, a]) });          // ueber dem Deck, sonst unsichtbar
     for (let d = 1.4; d < len; d += 2.6) H.box(3.2, .24, .7, x0 + dx * d / len, .3, z0 + dz * d / len, H1, a);
-    shuttles.push({ x0, z0, x1, z1, a, col: rgb(new Col('#34d399')) });
+    shuttles.push({ x0, z0, x1, z1, a, col: rgb(new Col('#34d399')), teil: H.own, mine });
   }
+  api.compRand = id => (L[id] && L[id].rand) || 5;
   api.compBuild = (c, gc, o) => {
     const l = L[o.id], g = new THREE.Group();
     const flat = ((o.ctx.n && o.ctx.n.components) || []).length > 10;
     g.rotation.y = l.a;
-    const i = pods.length, pod = { g, flat, col: gc, lamp: new Col(0x94a3b8), k: 2.4 };
+    const i = pods.length, pod = { g, flat, col: gc, lamp: new Col(0x94a3b8), k: 2.4, own: 'knoten:' + o.id };
     pods.push(pod);
     const material = { emissive: { setHex(h) { pod.lamp.setHex(h); api.lampDirty = true; } } };
     Object.defineProperty(material, 'state', { set: v => { pod.state = v; } });
+    Object.defineProperty(material, 'used', { set: v => { pod.used = v; } });
+    Object.defineProperty(material, 'arbeit', { set: v => { pod.arbeit = v; } });
     Object.defineProperty(material, 'emissiveIntensity', { get: () => pod.k, set: v => { if (v !== pod.k) { pod.k = v; api.lampDirty = true; } } });
     if (hasLogo(c.logo) || (c.icon && window.ICONS[c.icon])) {       // Logo oder Zeichen als drehendes 3D-Teil ueber der Kapsel
       const z = logo3d({ logo: c.logo, icon: c.icon, color: '#' + gc.getHexString(), size: flat ? 7.4 : l.st.kind === 'cluster' ? 4.4 : 7, phase: i }); z.position.y = flat ? 6.4 : l.st.kind === 'cluster' ? 8 : 9; g.add(z);
     }
-    return { g, flat, top: flat ? 2 : c.icon || c.logo ? 9 : 4.6, lamp: { material }, edge: null, i };
+    const zeichen = (hasLogo(c.logo) || (c.icon && window.ICONS[c.icon]));
+    const luft = zeichen ? (flat ? 6.4 + 3.7 : l.st.kind === 'cluster' ? 8 + 2.2 : 9 + 3.5) : 0;       // Oberkante des Zeichens
+    return { g, flat, top: flat ? 2 : c.icon || c.logo ? 9 : 4.6, lamp: { material }, edge: null, i, luft };
   };
 
   api.statusRing = (x, z, R) => {
     rings ||= { list: [] };
-    const e = { x, z, R, col: new Col(0x94a3b8), op: .9 };
+    const e = { x, z, R, col: new Col(0x94a3b8), op: .9, own: H.own };
     rings.list.push(e);
     const paint = () => { rings.dirty = true; };
     const material = { color: { setHex(h) { if (e.col.getHex() !== h) { e.col.setHex(h); paint(); } } }, dispose() { } };
@@ -500,13 +543,13 @@ export function createStation() {
     fixed.push({ id, chain: [a, b], color: KINDS[kind], tint });
     return { color: { setRGB(r, g, bl) { if (Math.abs(tint.r - r) + Math.abs(tint.g - g) + Math.abs(tint.b - bl) > .004) tint.setRGB(r, g, bl); } }, dispose() { } };
   }
-  api.buildRoad = (u, v, key, kind = 'link') => [connect('e:' + key + ':' + u + '>' + v, u, v, kind)];
+  api.buildRoad = (u, v, key, kind = 'link') => [connect('e:' + key + ':' + u + '>' + v, ...vonHier(u, v), kind)];
 
   /* -------------------------------------------- Helfer und Sitzungen */
   let dockN = 0;
   api.resetDock = () => { dockN = 0; };
   api.slotFor = (f, o, co, idx, total) => {
-    if (!f.via && (f.boss || (!co && o.id === home()))) {
+    if (!f.via && !co && o.id === home()) {                        // nur wer zuhause ohne Bauteil arbeitet, steht an der Claude-Station
       const i = dockN++, per = 10, row = Math.floor(i / per), a = (i % per) / per * TAU + .3 + row * .31, [x, z] = polar(a, 37 + row * 8), s = claude();
       f.station = s; return [s.cx + x, s.cz + z];
     }
@@ -551,9 +594,11 @@ export function createStation() {
   };
   const ship = () => { if (!shipGeo) { const P = new Parts(); shipParts(P, P, 0, 1.6, 0, 1); shipGeo = P.geometry(); } return shipGeo.clone(); };
   api.spares = dash => hw.spares(dash, ship());
-  api.buildLanes = (g, jobs, dash) => {
-    drive = hw.build(g, fixed.concat(jobs.map(j => ({ id: 'j:' + j.id, chain: j.chain, color: j.hex, flow: true }))), dash, ship());
+  api.buildLanes = (g, jobs, dash, aus) => {
+    drive = hw.build(g, fixed.concat(jobs.map(j => ({ id: 'j:' + j.id, chain: kurz(j.chain), color: j.hex, flow: true, platten: (j.platten || []).map(p => ({ ...p, mitte: api.nodeXZ(p.node) })) }))), dash, ship(), aus);
     for (const q of fixed) if (q.color === KINDS.coax) coaxCable(g, hw.path(q.id));
+    for (const z of hw.zweige()) abzweig(g, z);
+    for (const o of g.children) o.userData.teil ||= 'autobahn';
     return drive;
   };
 
@@ -573,6 +618,7 @@ export function createStation() {
   const BUILD_ST = {
     claude(s, g, upd) {                                     // eine grosse Sechseck-Plattform wie im Netz, ohne Kreiselringe und Andockarme (Ruckeln)
       const C = rgb(s.col.clone()), R = 70;
+      teil('claude');
       H.add(deckLathe(0, R, 15, 6), DECKC); G.tor(R - 2, .6, 0, DECK + .1, 0, mul(C, 1.8), Math.PI / 2, 0, 0, 6); G.tor(44, .3, 0, DECK + .08, 0, mul(C, 1.1), Math.PI / 2, 0, 0, 6);
       G.band(R + 1.7, -4.4, 48, WIN, 1.4, 1.1, 0, 0, .3);
       for (let i = 0; i < 6; i++) { const [x, z] = polar(i * TAU / 6, R - 8); H.cyl(.8, 1.6, 10, x, 5, z, H1, 6); G.sph(1.7, x, 11.4, z, mul(C, 2.6), 8); }
@@ -580,13 +626,14 @@ export function createStation() {
       H.cyl(3, 1, 30, 0, -63, 0, H1, 8); G.sph(3.4, 0, -80, 0, mul(C, 3), 10);
       const hub = api.buildNode({ id: CLAUDE, icon: 'brain', color: '#d97757' }, { x: s.cx, z: s.cz, a: 0 });
       H.at(new M4().makeTranslation(s.cx, 0, s.cz));
-      const hg = new THREE.Group(); hg.name = 'nabe'; hg.position.set(s.cx, .5, s.cz); hg.add(hub.g); g.add(hg);
+      const hg = new THREE.Group(); hg.name = 'nabe'; hg.userData.teil = 'claude'; hg.position.set(s.cx, .5, s.cz); hg.add(hub.g); g.add(hg);
       upd.push((t, dt) => {
         const busy = Object.values(S.jobs || {}).some(j => j.state === 'run');
         hub.anims.forEach(a => a(t, dt, { busy })); hub.lights.forEach(l => l.m.emissiveIntensity = l.base);
       });
     },
     ring(s, g, upd) {
+      teil('plattform:' + s.id);
       const k = s.scale, RI = 46 * k, RO = 134 * k, C = rgb(s.col.clone());
       H.add(deckLathe(RI, RO, 12, 120), DECKC);
       H.tor(RI + .6, .7, 0, DECK, 0, H2, Math.PI / 2, 0, 0, 96); H.tor(RO - .6, .7, 0, DECK, 0, H2, Math.PI / 2, 0, 0, 144);
@@ -630,43 +677,42 @@ export function createStation() {
       for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + Math.PI / 12, [x, z] = polar(a, RH); H.box(24, 15, 5.5, x, -19, z, i % 3 ? H4 : H2, a + Math.PI / 2); }
       for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, len = RH - 16 - 18, [x, z] = polar(a, 18 + len / 2); H.cyl(3, 3, len, x, -19, z, H2, 8, Math.PI / 2, a); }
     },
-    cluster(s, g) {
-      const C = rgb(s.col.clone()), pads = s.nodes.map(id => L[id]);
-      const outer = pads.filter(l => !l.mid).sort((a, b) => a.a - b.a);
-      pads.forEach((l, i) => {
-        const r = l.ixp ? IXP_PAD : l.mid ? 36 : l.pad || 27, seg = l.ixp ? 72 : 6, m = H.m;
-        const T = new M4().multiplyMatrices(m, new M4().makeRotationY(l.a).setPosition(l.lx, 0, l.lz));
-        H.at(T); G.at(T);
-        H.add(deckLathe(0, r, 11, seg), DECKC); G.tor(r - 1.8, .42, 0, DECK + .1, 0, mul(C, 1.7), Math.PI / 2, 0, 0, seg);
-        G.band(r + 1.7, -3.6, 42, WIN, 1.1, .9, 0, 0, .35, i);
-        const kl = 26 + (i * 17) % 34;
-        H.cyl(r * .42, r * .25, kl, 0, -11 - kl / 2, 0, H1, 12);
-        for (let j = 0; j < kl / 7; j++) G.band(r * (.42 - j * .022), -15 - j * 6, 28, j % 3 === 2 ? mul(C, 1.6) : WIN, .8, .7, 0, 0, .35, i + j);
-        H.cyl(1.2, .3, 26, 0, -11 - kl - 13, 0, H2, 6); G.sph(1.3, 0, -11 - kl - 27, 0, mul(C, 2.6));
-        if (!l.mid && i % 2) solarWing(H, 0, -11 - kl * .55, 0, r * 3.1, 17, 0, 6);
-        else if (!l.mid) { H.tor(r * .95, 1.6, 0, -11 - kl * .5, 0, H2, Math.PI / 2, 0, 0, 48); G.tor(r * .95 + 1.65, .3, 0, -11 - kl * .5, 0, mul(C, 1.5), Math.PI / 2, 0, 0, 48); H.box(r * 1.9, .9, .9, 0, -11 - kl * .5, 0, H2); H.box(.9, .9, r * 1.9, 0, -11 - kl * .5, 0, H2); }
-        H.at(m); G.at(m);
-      });
-      if (s.ixp && outer.length) {                                        // zwei Schilderbruecken links und rechts, je in einer Luecke zwischen zwei Zufahrten
+    cluster(s, g, upd) {                                    // eine gemeinsame Scheibe wie im Labor, in der Mitte der Internet-Knoten mit seinem Ring
+      const C = rgb(s.col.clone()), RO = s.Rd;
+      teil('plattform:' + s.id);
+      H.add(deckLathe(0, RO, 12, 120), DECKC);
+      H.tor(RO - .6, .7, 0, DECK, 0, H2, Math.PI / 2, 0, 0, 144);
+      G.tor(RO - 2.4, .7, 0, DECK + .1, 0, mul(C, 1.7), Math.PI / 2, 0, 0, 144);
+      if (!s.ixp) {                                           // um den Internet-Knoten keine Leuchtringe
+        G.tor(IXP_PAD, .42, 0, DECK + .1, 0, mul(C, 1.7), Math.PI / 2, 0, 0, 96);
+        G.tor(IXP_PAD + 7, .18, 0, DECK + .06, 0, mul(COOL, .45), Math.PI / 2, 0, 0, 96);
+      }
+      G.band(RO + 2.6, -4.7, 240, WIN, 1.5, 1, 0, 0, .3);
+      /* Kern unter der Mitte: gibt der Scheibe Tiefe, ohne Streben */
+      H.cyl(30, 22, 16, 0, -18, 0, H1, 32); G.band(27.6, -15, 80, WIN, 1.3, .9); G.band(24.2, -22, 70, COOL, 1.2, .8);
+      H.cyl(16, 12, 34, 0, -43, 0, H4, 24);
+      for (let j = 0; j < 5; j++) G.band(15.6 - j * .75, -30 - j * 6, 42, j % 3 === 2 ? mul(C, 1.6) : WIN, .9, .8, 0, 0, .35, j + 3);
+      H.cyl(12, 2, 22, 0, -71, 0, H1, 16); G.sph(2.4, 0, -84, 0, mul(C, 2.6));
+      const ixp = s.nodes.find(id => L[id].ixp);
+      const outer = s.nodes.map(id => L[id]).filter(l => !l.mid);
+      if (s.ixp && outer.length) {
+        teil('knoten:' + ixp);                                        // zwei Schilderbruecken links und rechts, je in einer Luecke zwischen zwei Zufahrten
         const as = outer.map(l => ((l.a % TAU) + TAU) % TAU).sort((a, b) => a - b), gaps = as.map((a, i) => a + (((as[(i + 1) % as.length] - a + TAU) % TAU) || TAU) / 2);
         const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-        for (const want of [Math.PI / 2, -Math.PI / 2]) gantry(H, G, g, s.cx, s.cz, gaps.reduce((best, a) => off(a, want) < off(best, want) ? a : best), IXP_PAD - 32, IXP_PAD - 3, s.ixpName);
+        const vorher = g.children.length;
+        s.schilder = [];
+        for (const want of [Math.PI / 2, -Math.PI / 2]) s.schilder.push(...gantry(H, G, g, s.cx, s.cz, gaps.reduce((best, a) => off(a, want) < off(best, want) ? a : best), IXP_PAD - 32, IXP_PAD - 3, s.ixpName));
+        s.ausfahrten = s.nodes.map(id => L[id]).filter(l => !l.mid).map(l => ausfahrt(H, g, s.cx, s.cz, l.a, 8.5, l.name, l.ort));
+        const labor = ST.find(o => o.kind === 'ring' && o.hub && L[o.hub].ort);          // auch die Bruecke nach Hause ist eine Ausfahrt
+        if (labor) s.ausfahrten.push(ausfahrt(H, g, s.cx, s.cz, hw.tore(s)[ST.filter(o => o !== s).indexOf(labor)], 9, 'Labor', L[labor.hub].ort));
+        s.ausfahrten.push(ausfahrt(H, g, s.cx, s.cz, hw.tore(s)[ST.filter(o => o !== s).indexOf(claude())], 9, 'Claude Code', (L.anthropic && L.anthropic.ort) || 'USA'));   // und die zu Claude
+        for (const tafel of g.children.slice(vorher)) tafel.userData.teil = 'knoten:' + ixp;
+        teil('plattform:' + s.id);
       }
-      outer.forEach((l, i) => {
-        const n = outer[(i + 1) % outer.length], d0 = 30 / Math.hypot(l.lx, l.lz);
-        tube(l.lx * d0, l.lz * d0, l.lx * (1 - 24 / s.Rc), l.lz * (1 - 24 / s.Rc), -4.5, 3.2, H1, WIN);
-        if (outer.length > 2) {
-          const dx = n.lx - l.lx, dz = n.lz - l.lz, len = Math.hypot(dx, dz), f = 24 / len;
-          if (len > 56) {
-            const x0 = l.lx + dx * f, z0 = l.lz + dz * f, x1 = n.lx - dx * f, z1 = n.lz - dz * f, a = Math.atan2(dx, dz);
-            for (const o of [-3, 3]) H.box(.9, .9, len - 48, (x0 + x1) / 2 + Math.cos(a) * o, -6, (z0 + z1) / 2 - Math.sin(a) * o, H2, a);
-            for (let t = 8; t < len - 48; t += 11) H.box(6.6, .6, .6, x0 + Math.sin(a) * t, -6, z0 + Math.cos(a) * t, H1, a);
-            G.sph(1.1, (x0 + x1) / 2, -4.6, (z0 + z1) / 2, mul(C, 2.4), 8);
-          }
-        }
-      });
+      if (s.ixp) umland({ H, G, g, s, L, tore: hw.tore(s), upd, Parts, hullMat });     // Autobahnen und Hochbahn um den Knoten (c3ixp.js)
     },
     post(s) {
+      teil('plattform:' + s.id);
       const C = rgb(s.col.clone()), r = s.R - 26;
       H.add(deckLathe(0, r, 13, 8), DECKC); G.tor(r - 2, .5, 0, DECK + .1, 0, mul(C, 1.7), Math.PI / 2, 0, 0, 8);
       G.band(r + 1.8, -4, 56, WIN, 1.2, 1, 0, 0, .3);
@@ -748,6 +794,18 @@ export function createStation() {
     for (const [t, s] of [[0, -1], [1, 1]]) { along(hex, [.75, .77, .8], t, s * .9, 1.7, 1.8); along(ring, [.75, .77, .8], t, s * 2.3, 1.15, 1.2); along(ring, [1.6, .8, .3], t, s * 3.6, .22, 1.6); }
     tube.userData.noBatch = true; const m = meshOf(P, hullMat()); m.userData.noBatch = true; g.add(tube, m);
   }
+  /* der Verteiler im Coax-Segment: Kabel zum Abzweig, silberner Kasten und klein darueber sein Name */
+  function abzweig(g, pts) {
+    coaxCable(g, pts);
+    const [x, y, z] = pts[0], nx = pts[2][0] - x, nz = pts[2][2] - z, a = Math.atan2(nx, nz), P = new Parts();
+    P.box(7, 3.4, 9, x, y + 3.4, z, [.72, .75, .8], a); P.box(7.4, .5, 9.4, x, y + 5.3, z, [1.6, .8, .3], a);
+    const kasten = meshOf(P, hullMat()); kasten.userData.noBatch = true; g.add(kasten);
+    const cv = document.createElement('canvas'); cv.width = 420; cv.height = 80;
+    const k = cv.getContext('2d'); k.fillStyle = 'rgba(11,20,36,.78)'; k.beginPath(); k.roundRect(4, 4, 412, 72, 14); k.fill();
+    k.fillStyle = '#b9c8ea'; k.textAlign = 'center'; k.textBaseline = 'middle'; k.font = '600 40px system-ui,sans-serif'; k.fillText('Coax-Abzweiger', 210, 42, 390);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true })); sp.center.set(.5, 0); sp.scale.set(17, 17 * 80 / 420, 1); sp.position.set(x, y + 6.4, z); sp.userData.noBatch = true; g.add(sp);
+  }
   api.buildExtras = (g, city) => {
     const GLOW = { up: [.16, 1.5, .62], down: [2.3, .16, .2], unknown: [.42, .5, .66] };
     for (const q of lights) {
@@ -756,21 +814,24 @@ export function createStation() {
       else { const P = new Parts(); for (const [w, h, d, x, y, z, ry] of q.boxes) P.box(w, h, d, x, y, z, [1, 1, 1], ry); geo = P.geometry(); }
       const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(geo, mat), mine = q.mine.map(k => pods[k]);
       const paint = () => {                                        // eine laufende genuegt fuer die gemeinsame Linie; jede Speiche zeigt ihr eigenes Bauteil
+        const dran = !q.zier && mine.find(p => p && p.used);
+        if (q.einzeln) m.position.y = dran ? .05 : 0;               // die benutzte liegt obenauf, wo sich die Leitungen ueberdecken
+        if (dran) { mat.color.set(dran.used).offsetHSL(0, .3, -.14).multiplyScalar(2.1 + .9 * Math.sin(performance.now() / 190)); return; }   // in Benutzung: Farbe des Agenten, pulsierend
         const st = mine.map(p => (p && p.state) || 'unknown');
         mat.color.setRGB(...GLOW[st.includes('up') ? 'up' : st.every(v => v === 'unknown') ? 'unknown' : 'down']);
       };
-      paint(); m.onBeforeRender = paint; m.userData.noBatch = true; g.add(m);
+      paint(); m.onBeforeRender = paint; m.userData.noBatch = true; m.userData.teil = q.teil; g.add(m);
     }
-    shuttles.forEach((t, i) => {                                   // je Bahn ein Wagen, der hin und her pendelt
+    shuttles.forEach((t, i) => {                                   // je Bahn ein Wagen; er faehrt nur, solange dahinter ein Auftrag laeuft
       const P = new Parts(), W = new Parts(), len = Math.hypot(t.x1 - t.x0, t.z1 - t.z0), half = Math.min(2, len / 4);
       P.box(2.6, 1.3, half * 2, 0, 0, 0, [.62, .66, .74]); P.box(2.2, .4, half * 1.6, 0, .85, 0, [.2, .22, .3]);
       for (const sx of [-1.33, 1.33]) W.box(.08, .55, half * 1.6, sx, .15, 0, WIN);
       for (const sz of [-1, 1]) W.box(1.8, .3, .08, 0, .1, sz * (half + .02), mul(t.col, 2.4));
       const car = new THREE.Group(), body = meshOf(P, hullMat()), lamps = meshOf(W, glowMat()); car.add(body, lamps);
-      const k = Math.min(.45, (half + .4) / len);
-      const place = () => { const q = performance.now() / (len * 260) + i * .37, u = k + (1 - 2 * k) * (.5 - .5 * Math.cos(q)); car.position.set(t.x0 + (t.x1 - t.x0) * u, 1.6, t.z0 + (t.z1 - t.z0) * u); };
+      const k = Math.min(.45, (half + .4) / len), mine = t.mine.map(i => pods[i]);
+      const place = () => { const q = performance.now() / (len * 260) + i * .37, u = k + (1 - 2 * k) * (.5 - .5 * Math.cos(q)); car.position.set(t.x0 + (t.x1 - t.x0) * u, 1.6, t.z0 + (t.z1 - t.z0) * u); car.scale.setScalar(mine.some(p => p && p.arbeit) ? 1 : 0); };
       car.rotation.y = t.a; place(); body.frustumCulled = lamps.frustumCulled = false; body.onBeforeRender = place;
-      car.traverse(o => { o.userData.noBatch = true; }); g.add(car);
+      car.traverse(o => { o.userData.noBatch = true; }); car.userData.teil = t.teil; g.add(car);
     });
     const hull = meshOf(H, hullMat()); hull.name = 'rumpf'; hull.userData.noBatch = true; g.add(hull);
     const glow = meshOf(G, glowMat()); glow.name = 'fenster'; glow.userData.noBatch = true; g.add(glow);
@@ -846,6 +907,26 @@ export function createStation() {
     return `<i class="dot ${dot}"></i><span><b>${esc(s.name)}</b><small>${esc(sub)}</small></span>`;
   };
   /* Stationsname steht ueber dem von der Kamera abgewandten Rand, damit er die Station nicht zudeckt */
+  /* Schild eines Geraets: am Boden, am Aussenrand seiner Plattform (von der Stationsmitte weg); in der Mitte zur Kamera hin */
+  api.schildOrt = (id, cam, ring, y, out) => {
+    const l = L[id]; if (!l) return false;
+    const s = l.st, cluster = s.kind === 'cluster';
+    let dx = l.x - s.cx, dz = l.z - s.cz, x = l.x, z = l.z, r = cluster ? (l.ixp ? IXP_PAD : l.mid ? 36 : 15) - 2 : ring;
+    if (Math.hypot(dx, dz) < 1) { dx = cam.x - l.x; dz = cam.z - l.z; }                    // in der Mitte: zur Kamera hin
+    else if (s.kind === 'ring' || cluster) { x = s.cx; z = s.cz; r = cluster ? s.Rd - 12 : 122 * (s.scale || 1); }          // auf der grossen Scheibe: an ihrem Aussenrand
+    // neben die Verbindung nach aussen (dort liegt die Leitung zu den Unterkomponenten), nicht darauf
+    const d = Math.atan2(dx, dz) + (Math.hypot(l.x - s.cx, l.z - s.cz) < 1 ? 0 : s.kind === 'ring' || cluster ? .2 : .8);
+    out.set(x + Math.sin(d) * r, y, z + Math.cos(d) * r); return true;
+  };
+  /* wo der Bogen mit dem Namen eines Geraets liegt (feste Schilder): auf den grossen Scheiben aussen, alle auf demselben Halbmesser */
+  api.schildBogen = (id, R) => {
+    const l = L[id]; if (!l) return null;
+    const s = l.st, cluster = s.kind === 'cluster', scheibe = s.kind === 'ring' || cluster, mitte = Math.hypot(l.lx, l.lz) < 1;
+    if (mitte) return { x: l.x, z: l.z, r: cluster ? (l.ixp ? IXP_PAD : l.mid ? 36 : 15) - 3 : R + 4, w: 0, seit: null, gross: scheibe };
+    const w = Math.atan2(l.x - s.cx, l.z - s.cz);
+    if (scheibe) return { x: s.cx, z: s.cz, r: cluster ? s.Rd - 11 : 122 * (s.scale || 1), w, seit: -6, gross: true };      // von der Mitte aus rechts neben dem Geraet
+    return { x: l.x, z: l.z, r: R + 4, w, seit: null, gross: false };
+  };
   api.labelAnchor = (s, cam, out) => {
     if (s.anchor) return s.anchor(out);
     if (s.kind === 'claude') return out.set(s.cx, 102, s.cz);        // ueber dem Zeichen
@@ -888,8 +969,9 @@ export function createStation() {
   api.drawMapBg = (g2, m) => {
     g2.save();
     g2.strokeStyle = 'rgba(255,154,114,.55)'; g2.lineWidth = 1.8;
-    for (const t of [home(), 'anthropic']) {
-      const a = claude(), b = L[t] && L[t].st; if (!b || b === a) continue;
+    const netz = ST.find(o => o.ixp);                                        // Claude haengt am Internet-Knoten
+    for (const b of netz ? [netz] : [L[home()], L.anthropic].filter(Boolean).map(l => l.st)) {
+      const a = claude(); if (b === a) continue;
       const d = Math.hypot(b.cx - a.cx, b.cz - a.cz) || 1, ux = (b.cx - a.cx) / d, uz = (b.cz - a.cz) / d;
       g2.beginPath(); g2.moveTo((a.cx + ux * mapR(a)) * m.k + m.ox, (a.cz + uz * mapR(a)) * m.k + m.oz); g2.lineTo((b.cx - ux * mapR(b)) * m.k + m.ox, (b.cz - uz * mapR(b)) * m.k + m.oz); g2.stroke();
     }

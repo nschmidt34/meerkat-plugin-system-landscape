@@ -19,7 +19,7 @@ export function createTour(c) {
   async function offer() {
     if (!await c.ensure3d() || !c.scene()) return c.toast('Eine Führung geht nur in der 3D-Ansicht.', 'err');
     const scene = c.scene();
-    c.close(); scene.clear(); scene.ensureRoom();                  // alle anderen sehen die Raumstation: dort wird gefuehrt
+    c.close(); scene.clear();
     try { await c.act('tour', { on: true }); } catch (e) { c.toast(e.message, 'err'); }
   }
   async function join() {
@@ -29,7 +29,7 @@ export function createTour(c) {
     if (!await c.ensure3d() || !c.scene()) return c.toast('Der Führung folgen geht nur in der 3D-Ansicht.', 'err');
     const scene = c.scene();
     c.close(); if (scene.ws.isOpen()) scene.ws.leave();
-    scene.clear(); scene.ensureRoom();
+    scene.clear();
     await c.stand();
     if (!st.tour || st.tour.n !== t.n) return;                       // inzwischen vorbei
     mine = t.n; mode = ''; bySeat = byWs = false;

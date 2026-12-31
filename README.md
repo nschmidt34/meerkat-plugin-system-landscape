@@ -3,7 +3,7 @@
 A plugin for [Meerkat](https://github.com/dominique-boerner/meerkat) 2.x, from one code base for Linux and Windows,
 that shows the machines and cloud services
 of your own infrastructure and the Claude Code sessions and agents that work on them: a chip in the status bar, its
-alarms as cards, and in its tab the live map of the Laborkarte: flat, or in 3D as space stations in orbit or as a city. The tab is called "Infrastruktur"; the assembly is
+alarms as cards, and in its tab the live map of the Laborkarte: flat, or in 3D as space stations in orbit. The tab is called "Infrastruktur"; the assembly is
 `Meerkat.Plugins.SystemLandscape`, the id of the widget `system-landscape`.
 
 **It comes with the Laborkarte.** The plugin does not look at any machine itself. The looking is done by the
@@ -33,8 +33,8 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
   reached for a while, the chip says so in yellow, once; a short outage says nothing.
 - **Alarms:** warnings and errors of the service are handed to Meerkat as alerts, with their own title and time
   as long as they stay the same.
-- **Page:** the web page of the Laborkarte itself, inside the tab: the flat map, the 3D view (space stations in orbit
-  by default, or a city), free flight with mouse and `W A S D`, everything the page does. The plugin has no map of its own. It starts the Chrome or Chromium (Linux)
+- **Page:** the web page of the Laborkarte itself, inside the tab: the flat map, the 3D view (space stations in
+  orbit), free flight with mouse and `W A S D`, everything the page does. The plugin has no map of its own. It starts the Chrome or Chromium (Linux)
   or the Edge or Chrome (Windows) that is on the computer, with a profile of its own, and holds its window in the tab
   (on Linux over X11 or XWayland, on Windows as a child window).
   - The browser is started when the tab is looked at for the first time. While the tab or the panel is closed it is
@@ -82,21 +82,26 @@ current browser. In the column "Where", L is Linux and W is Windows; "L, W" mean
 | Checks | `ssh`, `ping`, `https` (with certificate expiry), `dns`, printer status file, disk, virtual test devices | L, W; `ping`, `ssh`, `docker` where used |
 | Claude Code | sessions and helpers as figures on the machine they work on, who sent them and what they do | Claude Code on the computer of the service |
 | Activity list | what is happening, filtered by running, problems or all | L, W |
+| Transfers | a backup or another copy shows while its process runs | named in the topology; found on Linux machines |
 | Two languages of detail | "Einfach" (everyday words) and "Technik" (metrics, containers, commands); the texts are German | L, W |
 | Panels and component pages | details of a machine; for a component its own page with a few live values | live values for Linux machines |
-| Alarms, screen mode | list of warnings; `K` for a wall screen; kiosk scripts for a full-screen start | L, W; Chrome, Chromium, Edge or Firefox |
+| Alarms, screen mode | list of warnings; `G` for a wall screen; kiosk scripts for a full-screen start | L, W; Chrome, Chromium, Edge or Firefox |
 | Demo mode | invented machines and agents, asks nothing and reads no transcripts | `--demo` |
 
 ### The map: 3D
 
 | Function | What it gives you | Where, and what it needs |
 |---|---|---|
-| Two settings | space stations in orbit (default) or a city; time of day, graphics quality, amount of animation | a browser with WebGL |
+| Space stations | your lab in orbit above Earth and Moon; time of day, graphics quality, amount of animation | a browser with WebGL |
+| Fly-through | a calm endless flight over every machine and service, for a second screen or a visitor | L, W |
+| Look around | the camera circles above the router, the internet node, Claude Code or an outpost | L, W |
+| Movable windows | small map and activity list: drag, resize, close, pick a corner | L, W |
+| Kept settings | view, camera, windows and gamepad layout are kept by the service, also for the full screen | L, W; on the computer of the service |
 | Moving around | strategy view, free flight, mouse, keyboard, gamepad with calibration, small map, overview | L, W |
-| Jump to a part | `Ctrl+N` / `Ctrl+K`: type a few letters, the camera flies there | L, W |
-| Agents under way | helpers ride on lanes with a card saying who, from where, to where and what | L, W |
+| Jump to a part | `X`: type a few letters, the camera flies there | L, W |
+| Agents under way | helpers ride on lanes to the component they work on | L, W |
 | Following a job | the camera follows a command or a request to Claude to the machines it touches | 3D workspace |
-| Shaped by your topology | platform for large machines, logos of services as 3D signs, motorway ring for an exchange node, coaxial cable | space stations |
+| Shaped by your topology | platform for large machines, logos of services as 3D signs, motorway junction for an exchange node, coaxial cable | L, W |
 | Prepared before shown | a short loading bar, then a smooth first flight | L, W |
 | VR | WebXR button | in the code, **never tried with a headset** |
 
@@ -106,6 +111,7 @@ current browser. In the column "Where", L is Linux and W is Windows; "L, W" mean
 |---|---|---|
 | Shell | a real terminal on a screen in the scene or in a window over the flat map; local or over `ssh` | L, W 10 1809 or newer; asks once before the first one; can be switched off |
 | 3D workspace | a circle of screens: Claude Code, command lines, browser windows | L, W; the Claude row needs `claude` installed (on W not tried) |
+| Sessions from your terminals | Claude Code started in a `screen` named `claude-...` appears in the workspace, watched and typed into from both | L; needs `screen` |
 | Web pages | a web link opens as a screen in the scene, operated with mouse and keyboard | Chrome or Edge (no snap) on the computer of the service; the map opened there |
 | Dialogs and pickers | questions of a page, lists, date, time and colour pickers, tooltips are drawn into the picture | as above |
 | Staying signed in | what you sign into on these screens stays signed in (can be switched off) | as above |
@@ -391,11 +397,17 @@ runs a small script through the real PowerShell and is skipped where there is no
 The Laborkarte has tests of its own in `laborkarte/tests`; they were run on Linux and on Windows 11 (Python 3.12), where the
 few that need `bash` or Windows itself are skipped on the other system.
 
-**What is new in the Laborkarte with 2.7.0** (jump list, component pages, dialogs and pickers, kept sign-ins, guided
-tour, appointments, calendar, week view, the new looks of the space stations) has automated tests where it has logic of
-its own, run on Linux with a headless Chromium, and the demo was opened in that browser in 2D and 3D. It has not been
-tried by hand on Windows, the calendar not with a real Outlook or Thunderbird, and the guided tour and appointments not
-with real guests from outside. The plugin itself is the one of 2.6.3.
+**What is new in the Laborkarte with 2.8.0** (space stations only, Earth and Moon, the new internet junction, the new
+keys, fly-through, look around, movable windows, kept settings, transfers, sessions from your terminals) was tried on
+Linux only: the tests of the Laborkarte were run (kept settings, transfers and sessions from your terminals have tests of
+their own), the demo was clicked through in 2D and 3D in a headless Chrome with software rendering, and the plugin was
+loaded in Meerkat 2.12.0 on a virtual X server, where its tab showed the demo in 2D and 3D. It has not been tried on
+Windows before this release, sessions from your terminals not with a real Claude Code session, and no guest from outside
+has seen it.
+
+**What came with 2.7.0** (jump list, component pages, dialogs and pickers, kept sign-ins, guided tour, appointments,
+calendar, week view) has not been tried by hand on Windows, the calendar not with a real Outlook or Thunderbird, and the
+guided tour and appointments not with real guests from outside. The plugin itself is the one of 2.6.3.
 
 **The buttons on the map** are covered by automated tests with stand-ins for the service, the plugins, the X server
 and every program; on the side of the Laborkarte by tests of its own. Apart from the cinema screen (below) they were not tried on Windows, and the bridge of

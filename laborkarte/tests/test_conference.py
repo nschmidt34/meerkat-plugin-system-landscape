@@ -444,6 +444,21 @@ class GuestPort(Base):
                 self.assertEqual(got, b"")
                 self.assertLess(time.monotonic() - start, 6)
 
+    def test_page_load_through_a_proxy(self):
+        """Ueber die Weiterleitung laeuft jede Datei der Seite ueber eine eigene Verbindung, die offen bleibt: nichts davon darf abgewiesen werden."""
+        g = self.member("Proxy")
+        socks, states = [], []
+        try:
+            for _ in range(120):
+                s = socket.create_connection(("127.0.0.1", self.gport), timeout=5)
+                socks.append(s)
+                s.sendall(f"GET /app.js HTTP/1.1\r\nHost: x\r\nCookie: {g.cookie}\r\n\r\n".encode())
+                states.append(s.recv(64)[9:12])
+        finally:
+            for s in socks:
+                s.close()
+        self.assertEqual(states, [b"200"] * 120)
+
     def test_too_many_connections(self):
         with mock.patch.object(guest, "MAX_CONNECTIONS", 5):
             socks = [socket.create_connection(("127.0.0.1", self.gport), timeout=5) for _ in range(5)]

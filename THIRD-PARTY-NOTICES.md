@@ -72,6 +72,12 @@ four, which Meerkat brings; the others are used by the tests only.
 |---|---|---|---|
 | three.js | r170 | MIT | 2010-2024 Three.js Authors |
 
+## Pictures of Earth and Moon
+
+The maps in `laborkarte/web/erde/` come from NASA (Blue Marble Next Generation and Black Marble 2016, NASA Earth
+Observatory; CGI Moon Kit, NASA Scientific Visualization Studio). They are in the public domain; NASA asks to be named
+as the source. Details are in `laborkarte/web/erde/CREDITS.md`. NASA does not endorse this project.
+
 ## Logos in the 3D view
 
 The outlines of the service logos in `laborkarte/web/c3logo.js` (Anthropic, Bluetooth, BorgBackup, Claude, Cloudflare,

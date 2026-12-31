@@ -13,6 +13,7 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlparse, parse_qs, unquote
 
 from . import __version__, comp
+from . import oberflaeche
 from . import bridge
 from . import pad
 from . import canvas
@@ -187,6 +188,8 @@ def make_handler(app):
             try:
                 if path == "/api/topology":
                     return self._send(200, app.topo.public(), extra=extra)
+                if path == "/api/ui" and app.bridge is not None:       # Einstellungen der Oberflaeche (lk/oberflaeche.py)
+                    return oberflaeche.handle(self, app.bridge.own_port, SECURITY_HEADERS)
                 if path == "/api/state":
                     return self._send(200, app.tick(), extra=extra)
                 if path == "/api/summary":
@@ -226,6 +229,8 @@ def make_handler(app):
                     return bridge.handle(self, app.bridge, path, SECURITY_HEADERS)
                 if path == "/api/pad" and app.bridge is not None:      # Einmessung des Gamepads (lk/pad.py)
                     return pad.handle(self, app.bridge.own_port, SECURITY_HEADERS)
+                if path == "/api/ui" and app.bridge is not None:
+                    return oberflaeche.handle(self, app.bridge.own_port, SECURITY_HEADERS)
                 if path == "/api/viewer":
                     return self._viewer()
                 if path == "/api/canvas/stream":

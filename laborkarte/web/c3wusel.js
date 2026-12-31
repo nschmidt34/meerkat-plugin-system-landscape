@@ -21,6 +21,7 @@ function kindOf(o, m) {
 
 export function createWusel(city, camera, ready) {
   let items = null, level = 0, frameNo = 0, rankAt = 0, dirty = true;
+  const hooked = [];
   const W = { get busy() { return !items || dirty || items.fade.some(it => it.f !== it.t) || items.life.some(it => it.k !== it.t); }, get level() { return level; }, set(l) { if (l !== level) { level = l; dirty = true; } } };
   const skip = o => o === city.figG || o === city.laneG || o === city.selRing || o === city.selBeam;
 
@@ -52,6 +53,7 @@ export function createWusel(city, camera, ready) {
   function hook(o, it) {
     let u = null, m0 = null, v0 = 0;
     const b0 = o.onBeforeRender, a0 = o.onAfterRender;
+    hooked.push([o, b0, a0]);
     o.onBeforeRender = function (...a) {
       b0.apply(this, a);
       if (it.f > .999) return;
@@ -98,6 +100,12 @@ export function createWusel(city, camera, ready) {
       if (it.o.isInstancedMesh) it.o.count = n; else it.o.geometry.setDrawRange(0, n * it.per);
       show(it.o, n > 0);
     }
+  };
+  /* wird durch einen neuen ersetzt: alles wieder wie ohne ihn, sonst bliebe Uebriggebliebenes gedimmt */
+  W.stop = () => {
+    for (const [o, b0, a0] of hooked.splice(0)) { o.onBeforeRender = b0; o.onAfterRender = a0; if (o.layers.mask === (1 << OFF_LAYER)) o.layers.set(0); }
+    for (const it of items ? items.life : []) { if (it.o.isInstancedMesh) it.o.count = it.n; else it.o.geometry.setDrawRange(0, it.n * it.per); show(it.o, true); }
+    items = null;
   };
   W.stats = () => { if (!items) return null; const s = {}; for (const it of items.fade) { const q = s[it.kind] ||= [0, 0]; q[0] += it.f > .01 ? it.objs.length : 0; q[1] += it.objs.length; } s.leben = items.life.map(it => Math.round(it.n * it.k) + '/' + it.n).join(' '); return s; };
   return W;

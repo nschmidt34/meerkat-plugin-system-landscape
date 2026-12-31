@@ -149,7 +149,7 @@ class Calendar(unittest.TestCase):
             x.decode("utf-8")                                           # kein Zeichen zerschnitten
         text = data.decode("utf-8").replace("\r\n ", "")
         for want in ("DTSTART:20270115T080000Z", "DTEND:20270115T084500Z", "SUMMARY:Planung\\; Teil 1\\, für alle", f"LOCATION:{link}",
-                     f"Einladungslink: {link}", "BEGIN:VALARM", "TRIGGER:-PT1M", "UID:abc@laborkarte"):
+                     f"Einladungslink: {link}", "BEGIN:VALARM", "TRIGGER:-PT2M", "UID:abc@laborkarte"):
             self.assertIn(want, text)
         for never in ("ATTENDEE", "ORGANIZER", "METHOD"):               # nichts, was ein Programm zum Versenden bewegt
             self.assertNotIn(never, text)

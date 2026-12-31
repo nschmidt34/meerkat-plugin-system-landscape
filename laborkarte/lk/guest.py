@@ -20,10 +20,11 @@ from .server import PAGE, SECURITY_HEADERS, WEB, Server
 
 COOKIE = "lk_guest"
 OPEN_FILES = {"/guest.js": "guest.js", "/guest.css": "guest.css"}      # schon vor dem Beitritt
-MAX_CONNECTIONS = 256
+MAX_CONNECTIONS = 512
 MAX_UNKNOWN = 24            # Verbindungen ohne zugelassenen Teilnehmer je Adresse ...
 MAX_UNKNOWN_RELAY = 160     # ... ueber die Weiterleitung kommen alle von 127.0.0.1
-MAX_PER_PERSON = 40         # so viele Verbindungen darf ein Gast zugleich haben (ein Proxy davor haelt manche offen)
+MAX_PER_PERSON = 160        # so viele Verbindungen darf ein Gast zugleich haben. Ein Proxy davor oeffnet beim Laden der Seite fuer jede
+                            # Datei eine eigene (um die 120); zu knapp bemessen fehlen dem Gast zufaellig Skripte, Stile oder Bilder
 MAX_STRANGER_BUSY = 8       # gleichzeitige Anfragen ohne Zulassung je Anschluss
 HEADER_S = 20               # Frist fuer die Kopfzeilen einer Anfrage (absolut, nicht je Stueck)
 IDLE_S = 75                 # ... bei Zugelassenen samt Leerlauf davor

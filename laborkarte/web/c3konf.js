@@ -28,7 +28,7 @@ export function createKonf(api) {
 
   const station = {
     id: '#konf', kind: 'konf', name: 'Konferenz', R: 70, nodes: [], get cx() { return cx; }, get cz() { return cz + DECK_Z; }, get hidden() { return !shown; },
-    html: () => { if (!conf.st.active) return '<i class="dot off"></i><span><b>Konferenz</b><small>Taste G: Gäste einladen</small></span>'; const n = conf.st.people.length, sit = conf.st.people.filter(p => p.seat != null).length; return `<i class="dot on"></i><span><b>Konferenz</b><small>${n} ${n === 1 ? 'Person' : 'Personen'} · ${sit} am Platz</small></span>`; },
+    html: () => { if (!conf.st.active) return '<i class="dot off"></i><span><b>Konferenz</b><small>Taste K: Gäste einladen</small></span>'; const n = conf.st.people.length, sit = conf.st.people.filter(p => p.seat != null).length; return `<i class="dot on"></i><span><b>Konferenz</b><small>${n} ${n === 1 ? 'Person' : 'Personen'} · ${sit} am Platz</small></span>`; },
     anchor: out => out.set(cx, CY + SH / 2 + (conf.GUEST ? 15 : 21), cz),
     view: cam => cam === 'rts' ? { tx: cx, ty: DY + 20, tz: cz + 18, yaw: 0, pitch: .4, dist: 185 } : { x: cx, y: DY + 62, z: cz + 165, yaw: 0, pitch: -.24 },
   };
@@ -90,7 +90,7 @@ export function createKonf(api) {
       c.font = '800 108px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#8b5cf6'; c.shadowBlur = 24; c.fillStyle = '#c4b5fd'; word(); c.shadowBlur = 6; c.fillStyle = '#f5f3ff'; word();
       if (!host) return;
       c.shadowBlur = 16; c.fillStyle = '#5b3fc4'; c.strokeStyle = '#ddd6fe'; c.lineWidth = 6; c.beginPath(); c.roundRect(w / 2 - 440, 154, 880, 98, 49); c.fill(); c.stroke();
-      c.shadowBlur = 0; c.fillStyle = '#fff'; c.font = '700 66px system-ui,sans-serif'; c.fillText('+ Gäste einladen (G)', w / 2, 206, 840);
+      c.shadowBlur = 0; c.fillStyle = '#fff'; c.font = '700 66px system-ui,sans-serif'; c.fillText('+ Gäste einladen (K)', w / 2, 206, 840);
     }) }));
     sign.position.set(cx, CY + SH / 2 + (host ? 10 : 6.6), cz + .1); group.add(sign);
 
@@ -216,7 +216,7 @@ export function createKonf(api) {
     const box = document.createElement('div');
     const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; box.appendChild(e); };
     if (p.type === 'gast') { const who = conf.person(p.id); add('b', who ? who.name : 'Gast'); if (who) add('p', conf.whereText(who)); add('p', 'Klick: rauswerfen', 'act'); }
-    else if (p.type === 'konfmenu' || !conf.st.active) { add('b', 'Konferenz'); add('p', conf.st.active ? 'Einladungslink, Warteraum, rauswerfen.' : 'Gäste per Link in deine Szene einladen. Vorher kommt ein Hinweis, was sie sehen.'); add('p', conf.st.active ? 'Klick oder Taste G: Gäste einladen' : 'Klick oder Taste G: Sitzung starten', 'act'); }
+    else if (p.type === 'konfmenu' || !conf.st.active) { add('b', 'Konferenz'); add('p', conf.st.active ? 'Einladungslink, Warteraum, rauswerfen.' : 'Gäste per Link in deine Szene einladen. Vorher kommt ein Hinweis, was sie sehen.'); add('p', conf.st.active ? 'Klick oder Taste K: Gäste einladen' : 'Klick oder Taste G: Sitzung starten', 'act'); }
     else if (p.type === 'konf') { add('b', 'Leinwand'); add('p', 'Whiteboard, Browser und die Fenster des Gastgebers.'); add('p', 'Klick: Platz nehmen', 'act'); }
     else {
       const who = taken().get(p.n);

@@ -32,11 +32,12 @@
   async function poll() {
     try {
       const r = await fetch('/api/me', { cache: 'no-store' });
+      if (r.status >= 500) throw new Error(String(r.status));               // z. B. die Weiterleitung, waehrend der Dienst neu startet
       const d = await r.json().catch(() => ({}));
       fails = 0; error('');
       state(d.state || (r.status === 410 ? 'ended' : 'none'));
     } catch (e) {
-      if (++fails >= 4) return message('Keine Verbindung', 'Der Gastgeber ist gerade nicht erreichbar – vielleicht ist die Sitzung schon vorbei.', 'Neu versuchen', () => location.reload());
+      if (++fails >= 15) return message('Keine Verbindung', 'Der Gastgeber ist gerade nicht erreichbar – vielleicht ist die Sitzung schon vorbei.', 'Neu versuchen', () => location.reload());
       timer = setTimeout(poll, 2000);
     }
   }

@@ -133,7 +133,8 @@ renderBar = function () {
   if (!S.simple) return;
   const jobs = Object.values(S.jobs), run = jobs.filter(j => j.kind === 'agent' && j.state === 'run').length, sess = jobs.filter(j => j.kind === 'session' && j.state === 'run').length;
   const bad = S.alerts.filter(a => a.severity === 'error' || a.severity === 'warn' || a.severity === 'warning').length;
-  $('#chips').innerHTML = `<div class="chip lg ${bad ? 'bad' : 'good'}"><b>${bad ? '!' : '✓'}</b><span>${bad ? `${bad} ${bad > 1 ? 'Hinweise' : 'Hinweis'} – bitte ansehen` : 'Alles in Ordnung'}</span></div>`
+  const offen = !bad && Object.values(S.nodes || {}).some(n => n.state === 'unknown' && !n.msg);     // nur noch nie Geprueftes
+  $('#chips').innerHTML = `<div class="chip lg ${bad ? 'bad' : offen ? '' : 'good'}"><b>${bad ? '!' : offen ? '…' : '✓'}</b><span>${bad ? `${bad} ${bad > 1 ? 'Hinweise' : 'Hinweis'} – bitte ansehen` : offen ? 'Wird geprüft …' : 'Alles in Ordnung'}</span></div>`
     + `<div class="chip lg ${run + sess ? 'run' : ''}"><b>${run + sess ? '◔' : '•'}</b><span>${run + sess ? `Claude arbeitet${run ? ` mit ${run} ${run > 1 ? 'Helfern' : 'Helfer'}` : ''}` : 'Claude ruht gerade'}</span></div>`;
 };
 

@@ -295,6 +295,6 @@ def ics(termin, link, now=None):
              "BEGIN:VEVENT", f"UID:{termin['id']}@laborkarte", f"DTSTAMP:{_stamp(time.time() if now is None else now)}",
              f"DTSTART:{_stamp(termin['start'])}", f"DTEND:{_stamp(end_of(termin))}",
              f"SUMMARY:{_text(title)}", f"LOCATION:{_text(link)}", f"DESCRIPTION:{_text(about(link))}", f"URL:{link}",
-             "BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_text(title)}", "TRIGGER:-PT1M", "END:VALARM",
+             "BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_text(title)}", "TRIGGER:-PT2M", "END:VALARM",
              "END:VEVENT", "END:VCALENDAR"]
     return b"".join(_fold(line) + b"\r\n" for line in lines)

@@ -458,7 +458,10 @@ class Routes(base.Base):
         self.assertEqual((cal["week"], cal["proposal"]), (1, {"start": start, "minutes": 45, "by": "Alex"}))
         self.assertEqual(g.op("cal_confirm")[0], 403)
         self.assertEqual(g.post("cal_ics", {})[0], 404)
-        self.hop("cal_confirm", title="Folgetermin Planung")
+        stand = lambda: self.host_raw("session", {}, token=None)[1]["termine"]
+        alt = self.host_raw("room/op", {"op": "cal_confirm", "title": "Alt", "start": start + 900, "minutes": 45})   # der Gastgeber sah einen anderen
+        self.assertEqual((alt[0], stand()), (409, []))
+        self.hop("cal_confirm", title="Folgetermin Planung", start=start, minutes=45)
         cal = g.poll()["cal"]
         self.assertEqual((cal["proposal"], cal["confirmed"]["title"], cal["confirmed"]["start"]), (None, "Folgetermin Planung", start))
         listed = self.host_raw("session", {}, token=None)[1]["termine"]

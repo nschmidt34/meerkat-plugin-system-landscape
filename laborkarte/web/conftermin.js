@@ -30,7 +30,7 @@ export function createTermin(c) {
     const fresh = !document.body.classList.contains('v3d');
     if (!await c.ensure3d() || !c.scene()) return false;
     const scene = c.scene(), switched = fresh || !scene.inStation();
-    c.leaveTour(); scene.clear(); scene.ensureRoom();
+    c.leaveTour(); scene.clear();
     for (let i = 0; i < 200 && !(c.stage() && c.stage().ready()); i++) await sleep(100);
     if (switched) await sleep(1200);                              // die eben gebaute Station setzt erst noch ihren eigenen Blick
     return !!(c.stage() && c.stage().ready());

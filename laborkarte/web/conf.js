@@ -41,13 +41,13 @@ export const setStage = s => { stage = s; };
 export const tourGuide = () => tour.guide();
 
 /* ------------------------------------------------------------ Verbindung zur 3D-Szene (city3d.js meldet sich an) */
-let scene = null;                     // { pose(), trace, ws, cam(mode), label(id), flyRoom(), ensureRoom(), holoTyping() }
+let scene = null;                     // { pose(), trace, ws, cam(mode), label(id), flyRoom(), holoTyping() }
 export function attach(api) { scene = api; if (st.available) addButtons(); emit(); }
 const where = () => scene && scene.ws.isOpen() ? 'workspace' : st.seat != null ? 'room' : 'map';
 const view3d = () => !!(scene && document.body.classList.contains('v3d'));
-async function ensure3d() {
+export async function ensure3d() {
   if (view3d()) return true;
-  const b = document.querySelector('#vmode button[data-v="3d"]'); if (b) b.click();
+  if (window.lkZeige3d) window.lkZeige3d();
   for (let i = 0; i < 120 && !view3d(); i++) await sleep(100);
   return view3d();
 }
@@ -199,7 +199,6 @@ export async function takeSeat() {
   const n = st.seat ?? freeSeat();
   if (n == null) return toast('Alle Plätze sind besetzt.', 'err');
   close(); if (scene.ws.isOpen()) scene.ws.leave();
-  scene.ensureRoom();                                   // den Raum gibt es nur in der Raumstation
   await sit(n);
 }
 export async function flyRoom() { if (await ensure3d()) { close(); if (scene.ws.isOpen()) scene.ws.leave(); stand(); scene.flyRoom(); } }
@@ -251,7 +250,7 @@ function follow() {
   if (t && t.n !== traceSeen) {
     traceSeen = t.n; flying = null;
     if (tour.following()) { }                           // wer einer Fuehrung folgt, bleibt bei ihr
-    else if (prefs.follow && st.seat == null) flyAlong(t); else offer(t);
+    else if (prefs.follow && st.seat == null && !(scene && scene.rundblick && scene.rundblick())) flyAlong(t); else offer(t);      // wer im Rundblick ist, wird nur gefragt
   }
   if (!t) {
     traceSeen = null;                     // kommt dieselbe Verfolgung wieder (Pause, zweite Seite des Gastgebers), fliegt der Gast wieder mit
@@ -342,7 +341,7 @@ function addButtons() {
   if (c3 && !document.querySelector('#konfbtn')) {
     const b = el('button', 'c3b'); b.id = 'konfbtn'; b.title = 'Konferenz: andere einladen, gemeinsam an einer Leinwand arbeiten'; b.innerHTML = ICON + '<span>Konferenz</span>';
     b.addEventListener('click', () => { b.blur(); sceneToggle(); });
-    if (!GUEST) { b.title = 'Konferenz: Gäste einladen und verwalten (G)'; b.appendChild(el('kbd', null, 'G')); }
+    if (!GUEST) { b.title = 'Konferenz: Gäste einladen und verwalten (K)'; b.appendChild(el('kbd', null, 'K')); }
     c3.insertBefore(b, document.querySelector('#c3fs')); buttons.push(b);
     render();
   }
@@ -560,7 +559,7 @@ function opened(title) {
 async function start(name) {
   localStorage.setItem('lk.konf.name', JSON.stringify(name));
   starting = true; startError = ''; emit();
-  try { await host('start', { name }, true); await session(); if (hud.isOpen() && scene) scene.ensureRoom(); }      // aus der Szene gestartet: der Raum steht in der Raumstation
+  try { await host('start', { name }, true); await session(); }
   catch (e) { startError = 'Die Sitzung ließ sich nicht starten: ' + e.message; }
   starting = false; emit();
 }

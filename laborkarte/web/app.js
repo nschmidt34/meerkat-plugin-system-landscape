@@ -284,6 +284,7 @@ function addTicker(e) {
   const hue = j ? jcol(j) : e.job ? '#c4b5fd' : '#fbbf24';
   if (e.type === 'node' && !S.N[e.node]) return;
   if (e.type === 'node') { who = nlabel(e.node); st = NODE_ST[e.to] || 'info'; tx = `${STATE_TXT[e.from] || e.from} → <b>${STATE_TXT[e.to] || e.to}</b>${e.msg ? ' · ' + esc(e.msg) : ''}`; targets = []; }
+  else if (e.type === 'xfer') { who = nlabel(e.node); st = 'run'; tx = esc(e.label); targets = []; }
   else if (e.kind === 'tool') { st = 'run'; tx = esc(e.text); }
   else if (e.kind === 'spawn') { tx = `startet Agent <b>${esc(e.to)}</b>: ${esc(e.text)}`; targets = []; }
   else if (e.kind === 'msg') { tx = `<span class="arr">✉ ${esc(e.to)}</span> ${esc(e.text.replace(/^an [^:]*:\s*/, ''))}`; targets = []; }
@@ -294,6 +295,7 @@ function addTicker(e) {
   let px = '';
   const tg2 = targets.filter(t => t !== 'anthropic' && S.N[t]).map(t => esc(nlabel(t))).join(' → ');
   if (e.type === 'node') { who = nlabel(e.node); px = { on: 'ist jetzt bereit', warn: 'braucht Aufmerksamkeit', down: 'ist gestört', off: 'schläft jetzt', unknown: 'wird geprüft' }[e.to] || 'hat den Zustand gewechselt'; if (e.node && S.N[e.node] && ['cloud', 'network'].includes(S.N[e.node].kind) && e.to === 'on') px = 'ist wieder erreichbar'; }
+  else if (e.type === 'xfer') px = esc(e.label);
   else if (e.kind === 'tool') px = esc(e.plain || 'arbeitet') + (tg2 ? ` <span class="arr">auf</span> <b>${tg2}</b>` : '');
   else if (e.kind === 'spawn') px = `beauftragt einen Helfer: <b>${esc(e.to)}</b>`;
   else if (e.kind === 'msg') px = `spricht sich mit <b>${esc(e.to)}</b> ab`;
@@ -420,11 +422,15 @@ if (inMeerkat) {
   const say = () => fetch('/api/viewer', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-LK-Page': '1' }, body: JSON.stringify({ visible: !document.hidden }) }).catch(() => { });
   say(); setInterval(() => { if (!document.hidden) say(); }, 3000); document.addEventListener('visibilitychange', say);
 }
-window.lkResting = () => !!S.meerkat && !inMeerkat && !document.hasFocus() && !S.kiosk;
+window.lkResting = () => !!S.meerkat && !inMeerkat && !document.hasFocus() && !S.kiosk && !document.body.classList.contains('lk-rundflug');
 
 /* ------------------------------------------------------------------ Datenstrom */
 let es, lastMsg = 0;
+/* laufende Uebertragungen (Sicherungen): aus der Topologie, was der Dienst gerade am Prozess sieht */
+function uebertragungen(nodes) { return ((S.topo || {}).transfers || []).filter(x => (((nodes || S.nodes)[x.on] || {}).xfer || []).includes(x.id)); }
 function onTick(t) {
+  const liefen = uebertragungen().map(x => x.id), jetzt = uebertragungen(t.nodes);
+  jetzt.filter(x => !liefen.includes(x.id)).forEach(x => addTicker({ type: 'xfer', t: Date.now() / 1000, node: x.on, label: x.label || x.id }));
   S.meerkat = !!t.meerkat; S.tickAt = Date.now(); S.nodes = t.nodes; S.alerts = t.alerts; S.jobs = {}; t.jobs.forEach(j => S.jobs[j.id] = j);
   Object.keys(S.N).forEach(updNode); renderClaude(); layout(); renderBar();
   Object.keys(S.nodes).forEach(id => { if (S.open.has(id) && !S.hist[id + '_t'] || (Date.now() - (S.hist[id + '_t'] || 0) > 6000 && S.open.has(id))) loadHist(id); });
@@ -443,18 +449,47 @@ function onEvent(e) {
   }
   if (e.job) { const row = document.querySelector(`#jobs [data-jid="${CSS.escape(e.job)}"]`); if (row) { row.animate([{ background: h + '59' }, { background: 'transparent' }], { duration: 900 }); } }
 }
+/* Vollbild ueber ein Neuladen retten (neuer Stand, F5): gemerkt wird es in diesem Reiter. Von selbst darf eine Seite nicht wieder ins
+   Vollbild – das verlangt der Browser –, also beim ersten Klick oder Tastendruck; ein Hinweis sagt das. (F11 bleibt ohnehin erhalten.) */
+const VB = 'lk.vollbild';
+function vollbildMerken() { try { if (document.fullscreenElement === document.documentElement) sessionStorage.setItem(VB, '1'); } catch (e) { } }
+window.addEventListener('pagehide', vollbildMerken);
+function vollbildZurueck() {
+  try { if (!sessionStorage.getItem(VB)) return; sessionStorage.removeItem(VB); } catch (e) { return; }
+  const h = document.createElement('button'); h.type = 'button'; h.id = 'vbhint'; h.textContent = '⛶ Klick oder Taste: zurück ins Vollbild';
+  h.style.cssText = 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:99999;padding:10px 18px;border-radius:999px;border:1px solid #8ab4ff;background:#0b1424f2;color:#e8f0ff;font:600 16px system-ui,sans-serif;cursor:pointer';
+  const weg = () => { clearTimeout(t); h.remove(); window.removeEventListener('pointerdown', go, true); window.removeEventListener('keydown', go, true); };
+  const go = e => {
+    if (e.key === 'Escape') return weg();
+    if (['F5', 'F11', 'F12', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || document.fullscreenElement) return;
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(weg, () => { });
+  };
+  const t = setTimeout(weg, 60000);
+  window.addEventListener('pointerdown', go, true); window.addEventListener('keydown', go, true);
+  document.body.appendChild(h);
+}
+vollbildZurueck();
+
+let neuVerbinden = null, verbindPause = 3000;
 function connect() {
+  clearTimeout(neuVerbinden); neuVerbinden = null;
+  if ($('#konf-ende')) return;                              // Gast: die Sitzung ist vorbei
+  if (typeof es !== 'undefined' && es) es.close();
   es = new EventSource('/api/stream');
   es.onmessage = m => {
-    lastMsg = Date.now(); const d = JSON.parse(m.data);
+    lastMsg = Date.now(); verbindPause = 3000; const d = JSON.parse(m.data);
     if (d.type === 'hello') {
-      if (S.version && S.version !== d.version) return location.reload();
+      if (S.version && S.version !== d.version) { vollbildMerken(); return location.reload(); }
       S.version = d.version; if (!S.topo) { S.home = d.topology.home || 'nb'; S.topo = claudeColumn(d.topology); world.appendChild($('#ticker')); build(); applyKiosk(); }
       onTick(d.state); S.events = []; S.evIdx = {}; d.recent.forEach(e => { if (e.type === 'evt' || e.type === 'node' || e.type === 'result') addTicker(e); }); renderTicker();
     } else if (d.type === 'tick') onTick(d); else if (d.type === 'viewer') S.meerkat = d.meerkat; else onEvent(d);
     $('#conn').className = 'conn ok'; $('#conn span').textContent = 'live'; $('#banner').hidden = true;
   };
-  es.onerror = () => { $('#conn').className = 'conn bad'; $('#conn span').textContent = 'getrennt'; };
+  es.onerror = () => {
+    $('#conn').className = 'conn bad'; $('#conn span').textContent = 'getrennt';
+    // Nach einer Fehlerantwort (z. B. 502 der Weiterleitung) gibt der Browser auf: dann selbst neu verbinden, mit wachsender Pause
+    if (es.readyState === 2 && !neuVerbinden) { neuVerbinden = setTimeout(connect, verbindPause); verbindPause = Math.min(30000, verbindPause * 2); }
+  };
 }
 setInterval(() => { if (lastMsg && Date.now() - lastMsg > 9000) { $('#banner').hidden = false; $('#conn').className = 'conn bad'; $('#conn span').textContent = 'keine Daten'; } }, 2000);
 
@@ -515,11 +550,17 @@ document.addEventListener('click', e => {
 });
 $('#bFit').onclick = fit; $('#bTicker').onclick = () => { $('#ticker').classList.toggle('hidden'); $('#bTicker').classList.toggle('on'); layout(); };
 $('#bKiosk').onclick = () => toggleKiosk();
-function applyKiosk() { document.body.classList.toggle('kiosk', S.kiosk); if (S.kiosk) { select(null); document.body.classList.remove('panel-open'); } setTimeout(() => { layout(); fit(); }, 50); }
+function applyKiosk() { document.body.classList.toggle('kiosk', S.kiosk); if (!S.kiosk) document.body.classList.remove('maus'); if (S.kiosk) { select(null); document.body.classList.remove('panel-open'); } setTimeout(() => { layout(); fit(); }, 50); }
 function toggleKiosk() { S.kiosk = !S.kiosk; applyKiosk(); }
+{ /* im Bildschirmmodus zeigt sich beim Bewegen der Maus der Weg zurueck */
+  const aus = document.createElement('button'); aus.id = 'kioskAus'; aus.type = 'button'; aus.textContent = 'Bildschirmmodus beenden (G oder Esc)';
+  aus.onclick = () => { aus.blur(); toggleKiosk(); }; document.body.appendChild(aus);
+  let ruhe = 0;
+  addEventListener('pointermove', () => { if (!S.kiosk) return; document.body.classList.add('maus'); clearTimeout(ruhe); ruhe = setTimeout(() => document.body.classList.remove('maus'), 3000); }, { passive: true });
+}
 document.addEventListener('keydown', e => {
   if (e.target.matches('input,textarea')) return;
-  if (e.key === 'f' || e.key === 'F') fit(); else if (e.key === 'k' || e.key === 'K') toggleKiosk(); else if (e.key === 't' || e.key === 'T') $('#bTicker').click(); else if (e.key === 'Escape') select(null);
+  if (e.key === 'ü' || e.key === 'Ü') fit(); else if (e.key === 'g' || e.key === 'G') toggleKiosk(); else if (e.key === 't' || e.key === 'T') $('#bTicker').click(); else if (e.key === 'Escape') { if (S.kiosk) toggleKiosk(); else select(null); }
 });
 window.addEventListener('resize', () => { layout(); if (S.kiosk || !S.userView) fit(); });
 new ResizeObserver(() => requestAnimationFrame(drawAssign)).observe($('#view'));

@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lk import demo
 from lk.bus import Bus
 from lk.claude import ClaudeWatcher, split_name
+from lk import hosts
 from lk.hosts import HostMonitor, build_extra
 from lk.topology import Topology
 from lk.util import clean, redact
@@ -117,6 +118,13 @@ class HostParseTests(unittest.TestCase):
         hm.parse("cpu  200 0 100 900 50 0 0 0 0 0\nTIMER backup-borg active 100 90 success\n")
         m2, *_ = hm.parse("cpu  300 0 150 1000 50 0 0 0 0 0\n")
         self.assertIn("cpu", m2)
+
+    def test_containers_switched_off_on_purpose_are_not_listed(self):
+        node = {"aus_absicht": ["altdienst"]}
+        docker = {"altdienst": "Exited (1) 13 days ago", "portal": "Exited (1) 2 minutes ago", "gitlab": "Up 3 days"}
+        self.assertEqual([c["name"] for c in hosts.containers_shown(node, docker)], ["gitlab", "portal"])
+        docker["altdienst"] = "Up 2 minutes"
+        self.assertIn("altdienst", [c["name"] for c in hosts.containers_shown(node, docker)])
 
     def test_timer_and_docker_components(self):
         topo = Topology(TOPO)

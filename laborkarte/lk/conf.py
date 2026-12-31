@@ -435,6 +435,8 @@ class Session:
             proposal = room.cal["proposal"]
             if not proposal:
                 raise RoomError("es gibt keinen Vorschlag", 409)
+            if any(k in d and d[k] != proposal[k] for k in ("start", "minutes")):          # inzwischen hat jemand anders vorgeschlagen
+                raise RoomError("der Vorschlag hat sich gerade geändert, bitte noch einmal ansehen", 409)
             title = d.get("title") or "Folgetermin"
             room.cal_confirmed(self.conf.termine.add(title, proposal["start"], proposal["minutes"], self.code, room.host.name))
         elif op == "shooter":

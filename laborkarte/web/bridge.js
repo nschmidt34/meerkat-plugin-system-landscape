@@ -52,7 +52,7 @@
   };
 
   /* Die Leinwand gibt es nur in der 3D-Raumstation. Anderswo laeuft der Stream wie gewohnt im Moonlight-Reiter. */
-  const inStation = () => document.body.classList.contains('v3d') && !!(window.lk3d && window.lk3d.cfg.setting === 'station');
+  const inStation = () => document.body.classList.contains('v3d') && !!window.lk3d;
   function fitting(node, action) {
     if (kind(action) !== 'stream-window' || inStation()) return action;
     const tab = st && st.nodes[node] && st.nodes[node].actions.find(x => kind(x.key) === 'stream');

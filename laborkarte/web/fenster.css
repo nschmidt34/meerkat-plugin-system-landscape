@@ -1,0 +1,15 @@
+/* Auftragsfluss und Uebersichtskarte als Fenster (web/fenster.js) */
+#c3mapwin{position:absolute;left:14px;bottom:14px;width:300px;z-index:24;container-type:inline-size}
+#c3mapwin:has(#c3map.hidden){display:none}
+#c3mapwin #c3map{position:static;display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:0 0 12px 12px}
+#c3mapwin .lk-fkopf{display:flex;align-items:center;justify-content:space-between;padding:1px 4px 1px 10px;background:#0a111fd9;border:1px solid #2a3d63;border-bottom:0;border-radius:12px 12px 0 0;font-size:12px;color:var(--dim)}
+.lk-fkopf{cursor:move;user-select:none;touch-action:none}
+.lk-fzu{border:0;background:none;color:var(--dim);font:inherit;font-size:17px;line-height:1;padding:1px 6px;cursor:pointer;margin-left:auto}
+.lk-fzu:hover{color:var(--txt)}
+.lk-fecke{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 55%,#6b84b0 55% 65%,transparent 65% 75%,#6b84b0 75% 85%,transparent 85%);border-radius:0 0 10px 0}
+body:not(.v3d) .lk-fecke,body:not(.v3d) .lk-fzu{display:none}
+body:not(.v3d) .tk-h.lk-fkopf{cursor:default}
+#c3mapwin.lk-fw{left:var(--fl);right:var(--fr);top:var(--ft);bottom:var(--fb);width:var(--fw)}
+body.v3d #c3 #ticker.lk-fw{left:var(--fl)!important;right:var(--fr)!important;top:var(--ft)!important;bottom:var(--fb)!important;width:var(--fw)!important;max-height:var(--fh)!important}
+#c3set .lkf-wahl{display:flex;gap:8px;margin:-4px 0 10px} #c3set .lkf-wahl select{margin:0;font-size:14px;padding:5px 8px}
+#c3set .lkf{margin-bottom:2px} #c3set .lkf + .c3b,#c3set .lkf ~ .c3b{margin:0 0 8px}

@@ -4,6 +4,7 @@ Ist eine Ping-Adresse angegeben, wird erst gepingt. SSH laeuft ohne ProxyCommand
 Unter Windows misst der Knoten "local" ueber winstats (Standardbibliothek); entfernte Rechner bleiben Linux (ssh, bash)."""
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -60,8 +61,30 @@ def build_extra(components):
     return "\n".join(lines) + "\n"
 
 
+def build_transfers(transfers):
+    """Shell-Zeilen, die eine laufende Uebertragung (Sicherung) an ihrem Prozess erkennen. `match` ist ein ERE aus der eigenen topology.json
+    und beginnt mit einem Buchstaben; der wird geklammert, damit die Suche sich nicht selbst findet."""
+    lines = []
+    for t in transfers:
+        tid, pat = str(t.get("id", "")), str(t.get("match", ""))
+        if not _NAME_OK.fullmatch(tid) or not pat[:1].isalnum():
+            continue
+        muster = shlex.quote(f"[{pat[0]}]{pat[1:]}")
+        lines.append(f"if ps -eo args= 2>/dev/null | grep -E -- {muster} >/dev/null; then echo 'XFER {tid}'; fi")
+    return "".join(line + "\n" for line in lines)
+
+
+XFER_NACH = 90          # so lange bleibt eine beendete Uebertragung noch zu sehen (Sekunden)
+
+
+def containers_shown(node, docker):
+    """Container fuer die Anzeige. Absichtlich abgeschaltete (node["aus_absicht"]) fehlen, solange sie nicht laufen."""
+    off = node.get("aus_absicht") or ()
+    return [{"name": k, "status": v} for k, v in sorted(docker.items()) if k not in off or v.startswith("Up")]
+
+
 class HostMonitor(threading.Thread):
-    def __init__(self, nid, node, state, cfg):
+    def __init__(self, nid, node, state, cfg, transfers=()):
         super().__init__(daemon=True, name=f"host-{nid}")
         self.nid, self.node, self.state, self.cfg = nid, node, state, cfg
         self.probe = node.get("probe", {})
@@ -73,7 +96,8 @@ class HostMonitor(threading.Thread):
         if self.windows_local:
             self.extra = "x" if winstats.wants_extra(node.get("components", [])) else ""      # nur: gibt es etwas zu pruefen
         else:
-            self.extra = build_extra(node.get("components", []))
+            self.extra = build_extra(node.get("components", [])) + build_transfers(transfers)
+        self.xfer_now, self.xfer_seen = [], {}
         self.stop = threading.Event()
 
     # --- Aufrufe ------------------------------------------------------------------------------------------------
@@ -122,6 +146,7 @@ class HostMonitor(threading.Thread):
 
     # --- Auswertung ---------------------------------------------------------------------------------------------
     def parse(self, text):
+        self.xfer_now = []
         m, chk, docker, procs, temps, gpu, timers = {}, {}, {}, [], {}, None, {}
         now = time.time()
         for line in text.splitlines():
@@ -172,6 +197,8 @@ class HostMonitor(threading.Thread):
                     chk[p[1]] = p[2] if len(p) > 2 else "unknown"
                 elif k == "TIMER" and len(p) >= 6:
                     timers[p[1]] = {"active": p[2], "next": int(p[3]), "last": int(p[4]), "res": p[5]}
+                elif k == "XFER" and len(p) >= 2:
+                    self.xfer_now.append(p[1])
                 elif k == "DOCKER":
                     name, _, status = line[7:].partition("|")
                     docker[name] = status
@@ -223,7 +250,8 @@ class HostMonitor(threading.Thread):
                 if not up:
                     self.prev_cpu = self.prev_net = None
                     self.state.set_state(nid, "off" if may_off else "down", "Ping ohne Antwort")
-                    self.state.update(nid, metrics={}, comp={}, compinfo={})
+                    self.xfer_seen = {}
+                    self.state.update(nid, metrics={}, comp={}, compinfo={}, xfer=[])
                     self.state.clear_alert(f"ssh:{nid}")
                     if not may_off:
                         self.state.set_alert(f"down:{nid}", "error", f"{self.node['label']} nicht erreichbar", "Ping ohne Antwort")
@@ -232,15 +260,25 @@ class HostMonitor(threading.Thread):
                     with_extra = bool(self.extra) and (t0 - last_extra > 15)
                     rc, out = self.fetch(with_extra)
                     if not out.strip():
+                        self.fehlschlaege = getattr(self, "fehlschlaege", 0) + 1
+                        if self.fehlschlaege >= 2:
+                            self.prev_cpu = self.prev_net = None
+                            self.xfer_seen = {}
+                            self.state.update(nid, metrics={}, comp={}, compinfo={}, xfer=[])
                         self.state.set_state(nid, "warn", "Anmeldung/Abfrage fehlgeschlagen")
                         self.state.set_alert(f"ssh:{nid}", "warn", f"{self.node['label']}: keine Messwerte", "Rechner antwortet auf Ping, aber die Abfrage per SSH schlug fehl")
                     else:
+                        if getattr(self, "fehlschlaege", 0) >= 2:
+                            last_extra = 0                      # die Bauteile gleich wieder mitholen
+                            with_extra = False
+                        self.fehlschlaege = 0
                         self.state.clear_alert(f"ssh:{nid}")
                         m, chk, docker, procs, timers = self.parse(out)
                         if with_extra:
                             last_extra = t0
                             comp, cinfo = self.comp_states(chk, docker, timers, True)
-                            self.state.update(nid, comp=comp, compinfo=cinfo)
+                            self.xfer_seen.update({i: t0 for i in self.xfer_now})
+                            self.state.update(nid, comp=comp, compinfo=cinfo, xfer=sorted(i for i, t in self.xfer_seen.items() if t0 - t < XFER_NACH))
                         if "cpu" in m or self.prev_cpu:
                             self.state.merge_metrics(nid, m)
                         if procs:
@@ -248,7 +286,7 @@ class HostMonitor(threading.Thread):
                         if docker or with_extra:
                             d = dict(self.state.nodes[nid]["detail"])
                             if docker:
-                                d["docker"] = [{"name": k, "status": v} for k, v in sorted(docker.items())]
+                                d["docker"] = containers_shown(self.node, docker)
                             self.state.update(nid, detail=d)
                         cur = self.state.nodes[nid]["metrics"]
                         warn = None

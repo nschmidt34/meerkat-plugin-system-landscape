@@ -609,7 +609,7 @@ export function createBoard(c) {
   const turn = d => () => calAct('cal_week', { week: clamp(cal().week + d, -1, 8) });
   const calBack = button('konf-t', 'Eine Woche zurück', turn(-1), svg('<path d="M15 5l-7 7 7 7"/>')), calOn = button('konf-t', 'Eine Woche weiter', turn(1), svg('<path d="M9 5l7 7-7 7"/>'));
   const calToday = button('konf-tg', 'Zur laufenden Woche', () => calAct('cal_week', { week: 0 }), null, 'Heute');
-  const calOk = button('konf-tg haupt', 'Diesen Vorschlag als Folgetermin festlegen', () => calAct('cal_confirm', { title: calTitle.value.trim() }), null, 'Bestätigen');
+  const calOk = button('konf-tg haupt', 'Diesen Vorschlag als Folgetermin festlegen', () => { const p = cal().proposal; if (p) calAct('cal_confirm', { title: calTitle.value.trim(), start: p.start, minutes: p.minutes }); }, null, 'Bestätigen');
   const calNo = button('konf-tg', 'Vorschlag zurücknehmen', () => calAct('cal_propose', { start: null }), null, 'Verwerfen');
   const calPlan = el('span', 'konf-plan-slot');
   const calFile = button('konf-tg', 'Kalenderdatei des bestätigten Termins herunterladen', async () => {

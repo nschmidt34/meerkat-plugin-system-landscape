@@ -1,2 +1,2 @@
 """Laborkarte: lebendige Karte der Labor-Infrastruktur (Rechner, Dienste, Claude-Sitzungen, Agenten)."""
-__version__ = "1.48.1"
+__version__ = "1.70.3"

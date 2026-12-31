@@ -16,6 +16,10 @@ class Topology:
             self.raw = json.load(f)
         self.nodes = {n["id"]: n for n in self.raw["nodes"]}
         self.edges = self.raw["edges"]
+        # Uebertragungen, die die Karte am Prozess erkennt (Sicherungen): {"id", "on": Knoten, "match": ERE, "chain": [Knoten..], "label"}
+        ids = {n["id"] for n in self.raw["nodes"]}
+        self.transfers = [t for t in self.raw.get("transfers", []) if isinstance(t, dict) and t.get("on") in ids
+                          and isinstance(t.get("chain"), list) and len(t["chain"]) > 1 and all(c in ids for c in t["chain"])]
         self.home = self.raw.get("home", "nb")          # der Rechner, auf dem Claude Code und diese Karte laufen
         if self.home not in self.nodes or self.nodes[self.home].get("kind") == "claude":
             raise ValueError(f'{path}: "home" muss auf einen Rechner-Knoten zeigen (nicht gefunden: {self.home!r})')
@@ -111,4 +115,4 @@ class Topology:
             d["probe_type"] = n.get("probe", {}).get("type", "none")
             nodes.append(d)
         return {"title": self.raw.get("title", "Labor"), "home": self.home, "world": self.raw["world"], "sworld": self.raw.get("sworld"), "zones": self.raw["zones"],
-                "nodes": nodes, "edges": self.edges}
+                "nodes": nodes, "edges": self.edges, "transfers": [{k: t[k] for k in ("id", "on", "chain", "label") if k in t} for t in self.transfers]}

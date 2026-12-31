@@ -22,7 +22,7 @@ Target version: card 1.27.0. The host runs a session from their card; guests joi
 
 Config (`config.json`), all optional:
 
-    "conference": {"port": 8795, "bind": "0.0.0.0", "public_url": "", "relay": null, "block": [], "web": null}
+    "conference": {"port": 8795, "bind": "0.0.0.0", "public_url": "", "relay": null, "block": [], "web": null, "countdown_weapons": false}
 
 `public_url` must be `https://`, `relay.remote` a loopback or private address of the relay server. `"conference": false` switches the feature off. `relay` = `{"ssh": "<ssh host alias>", "remote": "<addr>:<port>"}`: while a
 session runs the service keeps `ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o BatchMode=yes
@@ -117,7 +117,7 @@ starts within 15 min, and for good once the host takes it over: "Neuer Link", or
 (starts within 15 min) says whether the card will still open (`auto`).
 
 The `.ics` has the link in `LOCATION`, `DESCRIPTION` and `URL` (`public_url`, else the home network address) and an
-alarm one minute before; no organizer or attendees. `poll` returns `"termin": {id, title, "in", left, weapons}` from 60 s
+alarm two minutes before; no organizer or attendees. `poll` returns `"termin": {id, title, "in", left, weapons}` from 60 s
 before the start until the end (relative seconds, server clock). Clients then count down, go to the conference area and
 at the start take a seat; who joins later is seated at once. Only with `"countdown_weapons": true` in the conference
 settings (off by default, then `weapons` is false) the fun weapons are switched on for that minute (button "Ohne Waffen"
@@ -191,7 +191,7 @@ bytes, SVG is refused. Response `{id}`; then `op add` with an image item.
 
 * `windows {}` -> `{"windows":[{"id":"s3","kind":"claude"|"shell"|"web","title":"Claude 1","slot":0|null,"cols":118,"rows":34,"hidden":false}]}`.
   Guests never get hidden ones. Covers the open shells of `lk/shell.py` and the open canvases of `lk/canvas.py`
-  (workspace and city).
+  (workspace and scene).
 * `screen {id, seq, wait}` -> the same shape as `Session.view` (`seq, alive, rows?, back?, cursor?`). No scroll-back for
   guests. Reading must not keep a shell alive (`used` stays untouched).
 * `frames {want: {id: seen}}` -> the same binary format as `lk/canvas.py` `frames`. Includes the id `conf-web` (below).
@@ -227,7 +227,7 @@ needed for everything else, like the shell token). `POST /api/conf/start {name}`
   and browser windows, including passwords or private things shown there), the two links with copy buttons, waiting
   room with "Reinlassen"/"Ablehnen", participants with "Rauswerfen" (asks first), "Übertragung pausieren", per window "verbergen",
   "Sitzung beenden". A visible marker while a session runs.
-* The host can run a session without the panel, from inside the scene (`web/confhud.js`, host only): the key G or the
+* The host can run a session without the panel, from inside the scene (`web/confhud.js`, host only): the key K or the
   button "Konferenz" open a card in the middle of the picture; the platform appears only while a session runs, and then
   its screen and its sign open the card too (start with
   the same warning, invite link with copy button, waiting room, participants, "Neuer Link", end). While somebody knocks, J lets them in

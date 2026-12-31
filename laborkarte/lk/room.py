@@ -28,6 +28,7 @@ MAX_GIF_FRAMES = 500
 MAX_GIF_PIXELS = 200_000_000            # Flaeche mal Bilderzahl
 MAX_IMAGE = 5 * 1024 * 1024
 MAX_IMAGES_TOTAL = 100 * 1024 * 1024
+MAX_GUEST_IMAGES = 70 * 1024 * 1024      # alle Gaeste zusammen: fuer den Gastgeber bleibt immer Platz
 MAX_IMAGES = 500
 MAX_SIDE, MAX_PIXELS = 8192, 40_000_000      # Masse laut Bildkopf: ein winziges Bild darf den Browser der anderen nicht sprengen
 KEEP_EVENTS = 1500
@@ -253,6 +254,19 @@ def image_size(data):
     return None
 
 
+def checked_image(ctype, data):
+    """Art und Groesse eines hochgeladenen Bildes pruefen. -> Bildart"""
+    ctype = (ctype or "").split(";")[0].strip().lower()
+    if len(data) > MAX_IMAGE:
+        raise RoomError("das Bild ist größer als 5 MB", 413)
+    found = image_size(data) if ctype in IMAGE_TYPES else None
+    if not found or found[0] != ctype:
+        raise RoomError("nur PNG, JPEG, GIF und WebP", 415)
+    if not (0 < found[1] <= MAX_SIDE and 0 < found[2] <= MAX_SIDE and found[1] * found[2] <= MAX_PIXELS):
+        raise RoomError("das Bild hat zu viele Bildpunkte", 413)
+    return ctype
+
+
 def digest(token):
     return hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
 
@@ -303,6 +317,7 @@ class Room:
         self.chat = deque(maxlen=KEEP_CHAT)
         self.images = {}
         self.image_bytes = 0
+        self.guest_image_bytes = 0
         self.view = {"surface": "board", "page": 0, "window": None, "by": "p1"}
         self.cal = {"week": 0, "proposal": None, "confirmed": None, "n": 0}      # Wochenansicht an der Tafel (nur wenn gezeigt)
         self.locked = self.paused = self.closed = False
@@ -786,22 +801,21 @@ class Room:
 
     # ------------------------------------------------------------ Bilder
     def upload(self, p, ctype, data):
-        ctype = (ctype or "").split(";")[0].strip().lower()
-        if len(data) > MAX_IMAGE:
-            raise RoomError("das Bild ist größer als 5 MB", 413)
-        found = image_size(data) if ctype in IMAGE_TYPES else None
-        if not found or found[0] != ctype:
-            raise RoomError("nur PNG, JPEG, GIF und WebP", 415)
-        if not (0 < found[1] <= MAX_SIDE and 0 < found[2] <= MAX_SIDE and found[1] * found[2] <= MAX_PIXELS):
-            raise RoomError("das Bild hat zu viele Bildpunkte", 413)
+        ctype = checked_image(ctype, data)
         with self.cond:
             self.require_actor(p)
-            if len(self.images) >= MAX_IMAGES or self.image_bytes + len(data) > MAX_IMAGES_TOTAL:
-                raise RoomError("mehr Bilder passen nicht in diese Sitzung", 413)
-            iid = secrets.token_urlsafe(9)
-            self.images[iid] = (ctype, data)
-            self.image_bytes += len(data)
-            return iid
+            return self._store(ctype, data, p)
+
+    def _store(self, ctype, data, p):
+        if len(self.images) >= MAX_IMAGES or self.image_bytes + len(data) > MAX_IMAGES_TOTAL or (
+                not p.host and self.guest_image_bytes + len(data) > MAX_GUEST_IMAGES):
+            raise RoomError("mehr Bilder passen nicht in diese Sitzung", 413)
+        iid = secrets.token_urlsafe(9)
+        self.images[iid] = (ctype, data)
+        self.image_bytes += len(data)
+        if not p.host:
+            self.guest_image_bytes += len(data)
+        return iid
 
     def image(self, p, iid):
         with self.cond:

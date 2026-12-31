@@ -1,7 +1,6 @@
-/* Laborkarte 3D – Sprung zu einem Teil der Szene, wie "Go to" in einer Entwicklungsumgebung: Strg+N (oder Strg+K), ein paar Buchstaben tippen, Enter.
+/* Laborkarte 3D – Sprung zu einem Teil der Szene, wie "Go to" in einer Entwicklungsumgebung: X, ein paar Buchstaben tippen, Enter.
    Die Kamera fliegt hin. Liegt das Ziel nah, schwenkt sie direkt; liegt es weit weg, zieht sie auf, schwenkt hinueber und zoomt wieder heran
    (van Wijk & Nuij, "Smooth and efficient zooming and panning"): wie weit, ergibt sich aus Abstand und Bildausschnitt.
-   Strg+N reicht der Browser nur im App-Fenster und im Vollbild an die Seite weiter, im gewoehnlichen Tab bleibt Strg+K.
    Diese Datei hat keine Importe und steht in index.html vor conf.js: so bekommt die Liste ihre Tasten vor allem anderen. */
 const RHO = 1.42, RECENT = 'lk.3d.sprung';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k, ease = x => x * x * (3 - 2 * x);
@@ -146,17 +145,18 @@ export function attach(a) { api = a; }
 /* ------------------------------------------------------------------ Tasten (Fangphase am Fenster) */
 const take = e => { e.preventDefault(); e.stopImmediatePropagation(); };
 window.addEventListener('keydown', e => {
-  const combo = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyN' || e.code === 'KeyK');
+  const combo = e.code === 'KeyX' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+  const schreibt = e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable]');
   if (isOpen()) {
     e.stopImmediatePropagation();                          // nichts davon steuert die Karte; das Tippen selbst bleibt
-    if (combo || e.key === 'Escape') { take(e); close(); }
+    if (e.key === 'Escape') { take(e); close(); }
     else if (e.key === 'Enter') { take(e); pick(); }
     else if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) { take(e); move(1); }
     else if (e.key === 'ArrowUp' || e.key === 'Tab') { take(e); move(-1); }
     else if (e.key === 'PageDown' || e.key === 'PageUp') { take(e); move(e.key === 'PageDown' ? 8 : -8); }
     return;
   }
-  if (combo && api && api.canOpen()) { take(e); open(); }
+  if (combo && !schreibt && !e.repeat && api && api.canOpen()) { take(e); open(); }      // wo getippt wird, bleibt x ein x
   else if (!['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) cancel();      // wer selbst steuert, bekommt die Kamera sofort
 }, true);
 window.addEventListener('keyup', e => { if (isOpen()) e.stopImmediatePropagation(); }, true);

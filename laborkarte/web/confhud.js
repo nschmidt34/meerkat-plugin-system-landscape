@@ -89,11 +89,11 @@ export function createHud(c) {
         e.preventDefault();
         const all = [...card.querySelectorAll('button, input')].filter(q => !q.disabled && q.getClientRects().length), at = all.indexOf(document.activeElement);
         if (all.length) all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
-      } else if (e.code === 'KeyG' && plain(e) && !typing(e)) { e.preventDefault(); close(); }
+      } else if (e.code === 'KeyK' && plain(e) && !typing(e)) { e.preventDefault(); close(); }
       else if (!card.contains(e.target) && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
       return;
     }
-    if (e.code !== 'KeyG' || !plain(e) || e.repeat || !st.available || !c.view3d() || c.inWorkspace() || typing(e) || c.holoTyping() || consent()) return;
+    if (e.code !== 'KeyK' || !plain(e) || e.repeat || !st.available || !c.view3d() || c.inWorkspace() || typing(e) || c.holoTyping() || consent()) return;
     e.preventDefault(); e.stopImmediatePropagation(); open();
   }, true);
 
