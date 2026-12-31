@@ -49,6 +49,9 @@ internal sealed class Win32WebWindows : IWebWindows
     private const uint MonitorNearest = 2;
     private const nint HwndTopmost = -1;
     private const nint HwndNotTopmost = -2;
+    private const uint WmActivate = 0x0006;
+    private const nint WaInactive = 0;
+    private const nint WaActive = 1;
 
     /// <summary>What the page puts at the end of its title to ask for the screen; see city3d.js of the Laborkarte.</summary>
     internal const string FillMark = " [Vollbild]";
@@ -265,7 +268,7 @@ internal sealed class Win32WebWindows : IWebWindows
         ShowWindow(window, SwShow);
         Cover(window, monitor, topmost);
         _coversFromTab = true;
-        SetForegroundWindow(window);
+        BringToFront(window);
     }
 
     // The page over the whole monitor. What the browser draws around it lies outside, and is cut off so that it
@@ -318,8 +321,17 @@ internal sealed class Win32WebWindows : IWebWindows
         SetWindowLongPtrW(window, GwlStyle, (nint)(_ownStyle & ~WsVisible));
         SetWindowPos(window, 0, 80, 80, 1280, 800, SwpNoZOrder | SwpFrameChanged);
         ShowWindow(window, SwShow);
-        // Meerkat is in front, as the user has just asked for this: it may hand that on.
+        BringToFront(window);
+    }
+
+    // Meerkat is in front, as the user has just asked for the page: it may hand that on.
+    private static void BringToFront(nint window)
+    {
         SetForegroundWindow(window);
+        // A browser whose window was never the active one does not give its page the keyboard the first time it
+        // becomes it: Esc would not leave the full screen. Told a second time that it is active, it does.
+        SendNotifyMessageW(window, WmActivate, WaInactive, 0);
+        SendNotifyMessageW(window, WmActivate, WaActive, 0);
     }
 
     private static void Place(nint window, nint holder, uint extra)
@@ -443,6 +455,10 @@ internal sealed class Win32WebWindows : IWebWindows
     [DllImport(User32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(nint window);
+
+    [DllImport(User32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SendNotifyMessageW(nint window, uint message, nint wParam, nint lParam);
 
     [DllImport(User32)]
     private static extern uint GetWindowThreadProcessId(nint window, out uint processId);

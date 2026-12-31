@@ -402,7 +402,8 @@ few that need `bash` or Windows itself are skipped on the other system.
 
 **2.8.1** (with Laborkarte 1.70.5) mends two things that showed when 2.8.0 was tried on Windows 11: the full screen
 button of the map in the tab filled only the tab there, and "Eigenes Fenster" opened its window under the panel. Both
-are covered by automated tests, which stand in for Windows; they have not been tried there again yet.
+are covered by automated tests, which stand in for Windows, and were tried on Windows 11 in Meerkat 2.12.0 with the
+Edge that comes with it.
 
 **What is new in the Laborkarte with 2.8.0** (space stations only, Earth and Moon, the new internet junction, the new
 keys, fly-through, look around, movable windows, kept settings, transfers, sessions from your terminals) was tried on
