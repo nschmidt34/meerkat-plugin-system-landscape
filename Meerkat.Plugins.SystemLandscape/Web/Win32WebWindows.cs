@@ -43,6 +43,7 @@ internal sealed class Win32WebWindows : IWebWindows
     private const uint GaRoot = 2;
     private const string BrowserClass = "Chrome_WidgetWin_1";
     private const string PageClass = "Chrome_RenderWidgetHostHWND";
+    private const string SurfaceClass = "Intermediate D3D Window";
     private const int GwlExStyle = -20;
     private const long WsExTopmost = 0x00000008;
     private const long WsVisible = 0x10000000;
@@ -52,6 +53,8 @@ internal sealed class Win32WebWindows : IWebWindows
     private const uint WmActivate = 0x0006;
     private const nint WaInactive = 0;
     private const nint WaActive = 1;
+    private const uint SmtoAbortIfHung = 0x0002;
+    private const uint AnswerWithin = 200;
 
     /// <summary>What the page puts at the end of its title to ask for the screen; see city3d.js of the Laborkarte.</summary>
     internal const string FillMark = " [Vollbild]";
@@ -63,6 +66,7 @@ internal sealed class Win32WebWindows : IWebWindows
     private bool _asks;
     private bool _covers;
     private bool _coversFromTab;
+    private nint _awake;
     private long _coveredStyle;
     private Rect _before;
 
@@ -115,6 +119,7 @@ internal sealed class Win32WebWindows : IWebWindows
     public void BeginAdopt(nint window)
     {
         Uncover(window);
+        _awake = 0;
         if (IsZoomed(window) || IsIconic(window))
         {
             ShowWindow(window, SwRestore);
@@ -162,17 +167,47 @@ internal sealed class Win32WebWindows : IWebWindows
         }
 
         Place(window, holder, 0);
+        MendSurface(window);
         GiveKeys(window, holder);
         return true;
+    }
+
+    // The browser draws into a child window of its own, at the corner of its window's inside, and does not move it
+    // back once it is elsewhere. With changes of the full screen it drifts (Windows 11): by single pixels that add up,
+    // and was seen once as far off as the tab is from the corner of the panel. The whole picture is then drawn
+    // shifted until the browser is started anew. So it is put back.
+    private static void MendSurface(nint window)
+    {
+        var corner = default(NativePoint);
+        if (!ClientToScreen(window, ref corner))
+        {
+            return;
+        }
+
+        EnumChildWindows(
+            window,
+            (child, _) =>
+            {
+                if (GetParent(child) == window && ClassOf(child) == SurfaceClass && GetWindowRect(child, out var rect) && (rect.Left != corner.X || rect.Top != corner.Y))
+                {
+                    SetWindowPos(child, 0, 0, 0, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpAsync);
+                }
+
+                return true;
+            },
+            0);
     }
 
     // Windows leaves the keyboard with the window of Meerkat when the page is clicked: the browser only takes it
     // for a window of its own. So the page has it while the pointer is over it and Meerkat is in front, as it is
     // with X11.
-    private static void GiveKeys(nint window, nint holder)
+    private void GiveKeys(nint window, nint holder)
     {
+        // The browser that has just started may still be the window in front, although it is inside that of Meerkat
+        // by now.
         var root = GetAncestor(holder, GaRoot);
-        if (root == 0 || GetForegroundWindow() != root || !IsWindowVisible(window) || !GetCursorPos(out var pointer))
+        var front = GetForegroundWindow();
+        if (root == 0 || (front != root && front != window) || !IsWindowVisible(window) || !GetCursorPos(out var pointer))
         {
             return;
         }
@@ -183,11 +218,49 @@ internal sealed class Win32WebWindows : IWebWindows
             return;
         }
 
-        var focus = GetFocus();
-        if (focus != window && !IsChild(window, focus))
+        if (!HasKeyboard(window))
         {
+            _awake = 0;
             SetFocus(window);
+            if (!HasKeyboard(window))
+            {
+                return;
+            }
         }
+
+        // With the keyboard alone the browser hands no key to its page, not before a click: it has to have heard
+        // that it is the active window, and a window inside another one never hears that. So it is told, once
+        // each time it gets the keyboard.
+        if (_awake != window)
+        {
+            _awake = window;
+            TellInside(window, root);
+        }
+    }
+
+    // Chromium takes WM_ACTIVATE from a window that is not a child only (HWNDMessageHandler, IsTopLevelWindow). So
+    // for the moment of telling it is none. Sent and not posted: it has to be read while that holds.
+    private static void TellInside(nint window, nint root)
+    {
+        var style = GetWindowLongPtrW(window, GwlStyle);
+        SetWindowLongPtrW(window, GwlStyle, (nint)((long)style & ~WsChild));
+        _ = SendMessageTimeoutW(window, WmActivate, WaInactive, 0, SmtoAbortIfHung, AnswerWithin, out _);
+        _ = SendMessageTimeoutW(window, WmActivate, WaActive, 0, SmtoAbortIfHung, AnswerWithin, out _);
+        SetWindowLongPtrW(window, GwlStyle, style);
+
+        // Told so, the browser takes the foreground from Meerkat. That goes back, and the keyboard to the page.
+        if (GetForegroundWindow() == window)
+        {
+            SetForegroundWindow(root);
+        }
+
+        SetFocus(window);
+    }
+
+    private static bool HasKeyboard(nint window)
+    {
+        var focus = GetFocus();
+        return focus == window || IsChild(window, focus);
     }
 
     public void SetRunning(nint window, bool running)
@@ -200,6 +273,7 @@ internal sealed class Win32WebWindows : IWebWindows
             SetFocus(_holder != 0 ? GetAncestor(_holder, GaRoot) : 0);
         }
 
+        _awake = 0;
         if (running)
         {
             ShowWindow(window, SwRestore);
@@ -459,6 +533,9 @@ internal sealed class Win32WebWindows : IWebWindows
     [DllImport(User32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SendNotifyMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    [DllImport(User32)]
+    private static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, nint lParam, uint flags, uint timeout, out nint result);
 
     [DllImport(User32)]
     private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
