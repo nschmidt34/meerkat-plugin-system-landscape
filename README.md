@@ -1,5 +1,7 @@
 # System-Landscape-Plugin
 
+![The 3D view: the stations of a lab in orbit above Europe](docs/flythrough.jpg)
+
 A plugin for [Meerkat](https://github.com/dominique-boerner/meerkat) 2.x, from one code base for Linux and Windows,
 that shows the machines and cloud services
 of your own infrastructure and the Claude Code sessions and agents that work on them: a chip in the status bar, its
