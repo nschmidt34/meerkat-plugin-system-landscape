@@ -3,6 +3,6 @@ body.lk-rundflug header, body.lk-rundflug .c3bar, body.lk-rundflug .c3l:not(.k-f
 body.lk-rundflug #alerts, body.lk-rundflug #banner, body.lk-rundflug #c3mapwin, body.lk-rundflug #c3map, body.lk-rundflug #c3set, body.lk-rundflug #c3hint,
 body.lk-rundflug #c3tip, body.lk-rundflug #c3spd, body.lk-rundflug #c3freetag, body.lk-rundflug #c3click, body.lk-rundflug #c3cross,
 body.lk-rundflug aside, body.lk-rundflug .lk-credit, body.lk-rundflug #credit { visibility: hidden !important; }
-/* ohne Mauszeiger */
-body.lk-rundflug, body.lk-rundflug * { cursor: none !important; }
+/* ruht die Maus, verschwindet der Zeiger */
+html.lk-maus-weg, html.lk-maus-weg * { cursor: none !important; }
 @media (max-width: 1800px) { #c3flug span { display: none; } }

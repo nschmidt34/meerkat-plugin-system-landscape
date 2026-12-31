@@ -136,6 +136,18 @@
     requestAnimationFrame(bild);
   }
 
+  /* Zeiger: zu sehen, solange die Maus bewegt wird, nach 3 Sekunden Ruhe ausgeblendet */
+  const RUHE = 3000;
+  let mausUhr = 0, mausWo = '';
+  const mausWeg = weg => document.documentElement.classList.toggle('lk-maus-weg', weg);
+  function mausDa() { clearTimeout(mausUhr); mausWeg(false); mausUhr = setTimeout(() => mausWeg(true), RUHE); }
+  addEventListener('pointermove', e => {
+    const wo = e.screenX + ',' + e.screenY;
+    if (wo === mausWo) return;                                 // manche Browser melden Bewegung, wo sich nur das Bild darunter bewegt
+    mausWo = wo;
+    if (flug) mausDa();
+  }, true);
+
   /* jede Eingabe beendet den Flug und loest sonst nichts aus - ausser dem Wechsel zwischen Fenstern */
   const beenden = e => {
     if (!flug) return;
@@ -156,6 +168,8 @@
     lk3d.cfg.spin = false;
     document.body.classList.add('lk-rundflug');
     dispatchEvent(new Event('resize'));
+    if (document.pointerLockElement) document.exitPointerLock();   // aus dem Freiflug: sonst bliebe der Zeiger gefangen und unsichtbar
+    mausDa();
     const von = lage();
     flug = Object.assign(plane(von), { vorher, t: 0, letzt: null, los: false });
     clearTimeout(abhaengen);                                    // ein eben beendeter Flug haengt sonst gleich die Eingaben ab
@@ -167,6 +181,7 @@
     if (!flug) return;
     const { vorher } = flug;
     flug = null;
+    clearTimeout(mausUhr); mausWeg(false);
     abhaengen = setTimeout(() => { for (const e of EINGABEN) removeEventListener(e, beenden, { capture: true }); }, 350);   // der Rest des Klicks gehoert noch dazu
     document.body.classList.remove('lk-rundflug');
     dispatchEvent(new Event('resize'));
