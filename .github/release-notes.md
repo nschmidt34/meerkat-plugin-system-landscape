@@ -1,4 +1,13 @@
-A new 3D view for the Laborkarte (1.70.3). The plugin itself works as in 2.6.3.
+**2.8.1** fixes, on Windows:
+- Full screen works while the card sits in the tab of the panel.
+- *Own window* closes the panel and comes to the front (the panel closes on Linux too).
+- After bringing its window up the card takes keys such as `Esc` without a click.
+
+It carries the Laborkarte 1.70.5. A Laborkarte that is already set up is not updated by the plugin: run its install script again.
+
+---
+
+Since 2.7.0 (released as 2.8.0): a new 3D view for the Laborkarte.
 
 **Changed, please note:**
 - The **city setting is gone**; the 3D view is the space stations.
