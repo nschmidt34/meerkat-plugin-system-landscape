@@ -318,6 +318,8 @@ internal sealed class Win32WebWindows : IWebWindows
         SetWindowLongPtrW(window, GwlStyle, (nint)(_ownStyle & ~WsVisible));
         SetWindowPos(window, 0, 80, 80, 1280, 800, SwpNoZOrder | SwpFrameChanged);
         ShowWindow(window, SwShow);
+        // Meerkat is in front, as the user has just asked for this: it may hand that on.
+        SetForegroundWindow(window);
     }
 
     private static void Place(nint window, nint holder, uint extra)

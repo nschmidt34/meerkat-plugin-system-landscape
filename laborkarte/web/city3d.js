@@ -725,8 +725,9 @@ function bindInput() {
   document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('v3d-fs', isFs() && active); syncHud(); resize(); });
 }
 function dropKeys() { for (const k in keys) delete keys[k]; }
-/* Vollbild. Steckt das Fenster des Browsers in einem fremden (unter Windows im Reiter von Meerkat), lehnt der Browser es ab. Dann kommt eine Marke
-   an den Fenstertitel: an ihr erkennt das Plugin die Bitte und legt das Fenster ueber den Bildschirm (Web/Win32WebWindows.cs, FillMark). */
+/* Vollbild. Steckt das Fenster des Browsers in einem fremden (unter Windows im Reiter von Meerkat), kann der Browser den Bildschirm nicht fuellen:
+   je nach Stand lehnt er ab, oder er nimmt an und fuellt nur den Reiter. Im Meerkat unter Windows bittet die Seite deshalb gleich mit einer Marke
+   am Fenstertitel: an ihr erkennt das Plugin die Bitte und legt das Fenster ueber den Bildschirm (Web/Win32WebWindows.cs, FillMark). */
 const FILL_MARK = ' [Vollbild]';
 const filled = () => document.title.endsWith(FILL_MARK);
 const isFs = () => !!document.fullscreenElement || filled();
@@ -735,9 +736,11 @@ function fill(on) {
   document.title = on ? document.title + FILL_MARK : document.title.slice(0, -FILL_MARK.length);
   document.dispatchEvent(new Event('fullscreenchange', { bubbles: true }));
 }
+const pluginFills = () => navigator.userAgent.includes('Windows') && (location.hash === '#meerkat' || sessionStorage.getItem('lk.host') === 'meerkat');
 function toggleFs() {
   if (document.fullscreenElement) document.exitFullscreen();
   else if (filled()) fill(false);
+  else if (pluginFills()) fill(true);
   else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { if (navigator.userAgent.includes('Windows')) fill(true); });
 }
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && filled()) { e.preventDefault(); e.stopImmediatePropagation(); fill(false); } }, true);

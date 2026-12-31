@@ -72,6 +72,9 @@ public sealed partial class InfrastructureViewModel : ObservableObject
         Update();
     }
 
+    /// <summary>Raised when the page was given a window of its own while the panel is open, which would lie over it.</summary>
+    public event EventHandler? PanelInTheWay;
+
     public CardSetupViewModel CardSetup { get; }
 
     public bool HasHealth => HealthText.Length > 0;
@@ -95,7 +98,14 @@ public sealed partial class InfrastructureViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void PopOut() => _page.PopOut();
+    private void PopOut()
+    {
+        _page.PopOut();
+        if (_page.State == PageState.Outside && IsPanelOpen)
+        {
+            PanelInTheWay?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     [RelayCommand]
     private void PopIn() => _page.PopIn();

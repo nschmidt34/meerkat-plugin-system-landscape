@@ -42,11 +42,12 @@ This is an independent project, not affiliated with or endorsed by the Meerkat p
   - The browser is started when the tab is looked at for the first time. While the tab or the panel is closed it is
     told that it cannot be seen and draws nothing; after ten minutes it is ended. It ends with the plugin and with
     Meerkat, also when Meerkat is killed.
-  - "Eigenes Fenster" gives the page a window of its own on the desktop; "Zurück in den Reiter" takes it back.
+  - "Eigenes Fenster" gives the page a window of its own on the desktop and closes the panel, which would lie over
+    it; "Zurück in den Reiter" takes it back.
   - The full screen button of the map fills the whole screen straight from the tab; leaving the full screen (the same
-    button or Esc) puts the page back into the tab. On Windows the browser refuses the full screen to a window that sits
-    inside another program's; the page then asks the plugin through its window title, and the plugin lays the window
-    over the screen itself. This needs the Laborkarte that comes with this version.
+    button or Esc) puts the page back into the tab. On Windows the browser cannot fill the screen with a window that
+    sits inside another program's; the page there asks the plugin through its window title, and the plugin lays the
+    window over the screen itself. This needs the Laborkarte that comes with this version.
   - Without a usable browser the tab says so and offers to open the page in your usual one.
 - **Header and action search:** whether all is well and how many helpers Claude has, "Eigenes Fenster", a button that
   opens the page in your usual browser, one that loads the page anew, and the settings.
@@ -398,6 +399,10 @@ one more test runs a small script through the real `bash` and is skipped, and sa
 runs a small script through the real PowerShell and is skipped where there is no Windows.
 The Laborkarte has tests of its own in `laborkarte/tests`; they were run on Linux and on Windows 11 (Python 3.12), where the
 few that need `bash` or Windows itself are skipped on the other system.
+
+**2.8.1** (with Laborkarte 1.70.5) mends two things that showed when 2.8.0 was tried on Windows 11: the full screen
+button of the map in the tab filled only the tab there, and "Eigenes Fenster" opened its window under the panel. Both
+are covered by automated tests, which stand in for Windows; they have not been tried there again yet.
 
 **What is new in the Laborkarte with 2.8.0** (space stations only, Earth and Moon, the new internet junction, the new
 keys, fly-through, look around, movable windows, kept settings, transfers, sessions from your terminals) was tried on

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 
 namespace Meerkat.Plugins.SystemLandscape.Tests;
 
@@ -25,6 +26,41 @@ public class ViewTests
         Assert.Equal("Alles in Ordnung", window.Classed<TextBlock>("health").Text);
         Assert.Equal("Claude arbeitet mit 2 Helfern", window.Classed<TextBlock>("claude").Text);
         Assert.False(window.Classed<Border>("problem").IsEffectivelyVisible);
+        await widget.StopAsync(CancellationToken.None);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task AWindowOfItsOwn_IsNotLeftUnderThePanel(bool panelOpen) => Headless.Run(async () =>
+    {
+        var (setup, widget, window) = await ShowAsync();
+        setup.Overlay.Show(true, panelOpen: true);
+        await Headless.Until(
+            () =>
+            {
+                widget.ViewModel.IsViewShown = true;
+                widget.TickPage();
+                setup.Time.Advance(TimeSpan.FromMilliseconds(100));
+                return widget.ViewModel.CanPopOut;
+            },
+            "the page in the tab");
+        var keys = new List<Key>();
+        window.KeyDown += (_, e) => keys.Add(e.Key);
+
+        setup.Overlay.Show(true, panelOpen);
+        if (panelOpen)
+        {
+            window.Click(window.Classed<Button>("popOut"));
+        }
+        else
+        {
+            widget.ViewModel.PopOutCommand.Execute(null);
+        }
+
+        Assert.Contains("release", setup.Windows.Done);
+        Assert.Equal(panelOpen ? [Key.Escape] : [], keys);
+        window.Close();
         await widget.StopAsync(CancellationToken.None);
     });
 
