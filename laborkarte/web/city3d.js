@@ -21,6 +21,7 @@ import { createStation, createSpace } from './c3st.js';
 import { createPad } from './c3pad.js';
 import { nextFrame, atMost, cover, uncover, compile, drawAll, upload } from './c3warm.js';
 import { logosReady } from './c3logo.js';
+import { createTafel } from './c3tafel.js';
 let holo = null, st = null, space = null, kino = null, konf = null, rb = null;    // st: die Raumstation; alles Stationsspezifische steht in c3st*.js, c3kino.js und c3konf.js
 const SC = 1 / 6;                                   // 2D-Punkte -> Welteinheiten
 const LS = 'lk.3d';
@@ -103,6 +104,15 @@ function aufbauen(stadt, g, T) {
     const o = { id: n.id, ctx, g: og, x, z, w: ctx.w, d: ctx.d, h: ctx.h, ring, meter, beacon, beam: bm, flash: 0, rt: { level: 1, state: 'unknown' }, kind, lbl: null, comps: [] };
     o.ringR = R; stadt.nodes[n.id] = o; placed.push([x, z, Math.max(ctx.w, ctx.d) / 2 + 3]);
     o.lbl = makeLabel('node', n.id, o, stadt);
+    if (st && n.icon !== 'router' && !n.ixp) {                       // fest auf der Grundplatte; Router und Internet-Knoten bleiben ohne Schild
+      const bogen = st.schildBogen(n.id, R), gross = bogen && bogen.gross;
+      if (bogen && bogen.seit && !bogen.kehr) {                               // so weit daneben, dass das Geraet es von der Mitte aus nicht verdeckt und seine Ringe frei bleiben
+        const vom = Math.max(Math.hypot(x - bogen.x, z - bogen.z), bogen.r / 1.6);
+        bogen.seit = Math.sign(bogen.seit) * Math.max(Math.abs(bogen.seit), (R + 1.5) * bogen.r / vom);
+      }
+      const t = o.lbl.tafel = createTafel({ hoch: gross ? 5.5 : 3.4, breit: gross ? 70 : 30, teil: 'knoten:' + n.id, pick: { type: 'node', id: n.id } });
+      t.userData.stelle(bogen ? { ...bogen, y: .95 } : { x, y: .95, z, r: R + 4, w: 0, seit: null }); g.add(t); stadt.pick.push(t);
+    }
     /* Bauteile in Reihen davor, nach Gruppe sortiert */
     const comps = (n.components || []).slice().sort((a, b) => String(a.group || a.sg || '').localeCompare(String(b.group || b.sg || '')));
     if (comps.length) {
@@ -125,6 +135,15 @@ function aufbauen(stadt, g, T) {
         if (b.flat) co.lbl.el.classList.add('c3flat');                   // auf den Kacheln der Station dagegen immer in einer
         co.lbl.el.addEventListener('click', e => { e.stopPropagation(); if (!locked) doSelect({ type: 'comp', id: c.id, node: n.id }); });
       });
+      if (st) {                                            // Bauteile: vom aeusseren Rand in den Weltraum
+        const mx = o.comps.reduce((a, c) => a + c.x, 0) / o.comps.length, mz = o.comps.reduce((a, c) => a + c.z, 0) / o.comps.length;
+        const rand = st.compRand(n.id), aussen = Math.atan2(mx - x, mz - z);
+        o.comps.forEach(co => {
+          const a = co.rund ? co.g.rotation.y : aussen;
+          const t = co.lbl.tafel = createTafel({ hoch: 3.2, breit: 44, ragt: true, teil: 'knoten:' + n.id, pick: { type: 'comp', id: co.id, node: n.id } });
+          t.userData.stelle({ x: co.x + Math.sin(a) * rand, y: .35, z: co.z + Math.cos(a) * rand, w: a, rundum: co.rund }); g.add(t); stadt.pick.push(t);
+        });
+      }
       placed.push([x, z0 + (rows - 1) * pitch / 2, Math.max(cols * pitch / 2 + 2, 6)]);
       o.compDepth = rows * pitch;
     }
@@ -905,6 +924,12 @@ function updateLabels() {
       show = show && compShow.has(l.id); }
     else if (l.kind === 'station') { const s = l.o; st.labelAnchor(s, cp, l.anchor); show = show && s !== near0 && !s.hidden && !((s.kind === 'kino' || s.kind === 'konf') && cp.distanceTo(l.anchor) < 240); }
     else if (l.kind === 'edge') show = show && !st && cp.distanceTo(l.anchor) < 150 * far;
+    if (l.tafel) {                                       // Raumstation: das feste Schild statt des Schilds ueber dem Bild
+      const t = l.tafel, node = l.kind === 'node';
+      t.visible = !!cfg.labels && cp.distanceTo(t.userData.punkt) < (node ? 900 : 480);
+      if (t.visible) tafelNeu(l, selId);
+      show = false;
+    }
     place(l, show, W, H);
   });
   Object.values(city.figs).forEach(f => {
@@ -914,6 +939,17 @@ function updateLabels() {
   });
   if (rb) rb.update(_v);
   if (st) declutter(selId);
+}
+/* was auf einem festen Schild steht: Name, Zustand und ob es gerade gemeint ist (Zeiger oder Auswahl) */
+function tafelNeu(l, selId) {
+  if (l.kind === 'node') {
+    const s = S.nodes[l.id] || { state: 'unknown' };
+    l.tafel.userData.set(nlabel(l.id), ohneGruen(l.id, s.state) ? 'ohne' : s.state, l.id === selId || !!(ruht() && hover.type === 'node' && hover.id === l.id));
+    return;
+  }
+  const c = S.comp[l.id], z = l.o.state;
+  l.tafel.userData.set(compName(c), z === 'up' ? 'on' : z === 'down' ? 'down' : 'unknown',
+    !!((S.sel && S.sel.comp === l.id) || (ruht() && hover.type === 'comp' && hover.id === l.id)));
 }
 /* Agenten, deren Schilder sich in die Quere kaemen, bekommen zusammen eines, das jeden Namen nennt; nah herangezoomt steht jeder fuer sich */
 const NAH = 42;
@@ -1129,6 +1165,13 @@ function platten(chain, comps) {
     return erster ? [{ node, ende, weg: erster.weg, ziele: dort.map(c => [c.x, c.z]) }] : [];
   });
 }
+/* die Namensboegen auf den grossen Scheiben liegen neben den festen Leitungen, nicht quer darueber */
+function schilderWeichen() {
+  for (const o of Object.values(city.nodes)) {
+    const t = o.lbl && o.lbl.tafel, b = t && st.schildBogen(o.id, o.ringR);
+    if (b && b.gross && b.seit !== null && !b.kehr) t.userData.weiche(st.querungen(b.x, b.z, b.r));
+  }
+}
 function syncLanes() {
   if (!city || !S.jobs) return;
   if (st) {
@@ -1139,7 +1182,7 @@ function syncLanes() {
     if (city.laneSig === sig) return; city.laneSig = sig;
     if (city.laneG) { city.g.remove(city.laneG); disposeTree(city.laneG); }
     city.lanes = []; const lg = city.laneG = new THREE.Group(); city.g.add(lg);
-    city.laneRun = st.buildLanes(lg, flows, laneTex(), knotenAus); kick(); return;
+    city.laneRun = st.buildLanes(lg, flows, laneTex(), knotenAus); schilderWeichen(); kick(); return;
   }
   const away = j => (j.targets || []).some(t => t !== S.home && S.N[t]);
   const run = Object.values(S.jobs).filter(j => j.state === 'run' && away(j)).slice(0, 14), sig = run.map(j => j.id + ':' + (j.targets || []).join(',')).join('|');

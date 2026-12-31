@@ -245,7 +245,8 @@ outposts for further zones; a click on a name flies there. Below them turns the 
 NASA, `web/erde/CREDITS.md`). The city setting of earlier versions is gone.
 
 Running jobs travel between the places, and a click on a module, a name or an agent opens its details. Agents carry their
-name only; where several stand close together they share one sign. Two ways to look, switched with `F`: *Strategy* (`WASD`
+name only; where several stand close together they share one sign. The names of the machines stand as fixed signs on the
+platforms, like the name plates on a desk, and the names of the components reach out from the rim into space. Two ways to look, switched with `F`: *Strategy* (`WASD`
 moves, `Q`/`E` turn, wheel zooms, right button turns and tilts, `Ü` shows everything) and *Free flight* (the mouse is
 captured and turns the view, `WASD` flies, `Space`/`E` up, `Ctrl`/`C`/`Q` down, `Shift` faster, `Esc` releases the mouse,
 right click closes the details). Flying starts at the pace of the zoom you came from and gets finer close to a machine.

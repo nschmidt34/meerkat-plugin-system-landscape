@@ -8,6 +8,7 @@ New in the Laborkarte:
 - Earth and Moon below and opposite the stations (pictures by NASA).
 - The exchange node (`"ixp": true`) is a motorway junction with exit signs; a node may name its place (`"ort"`).
 - **Fly-through** (`P`): a calm endless flight over everything. **Look around:** the camera circles above one place.
+- The names of machines and components are fixed signs on the stations instead of labels over the picture.
 - Agents carry their name only and share a sign where they stand close; they ride up to the component they work on.
 - The small map and the activity list are windows you can move, resize and close.
 - The service keeps the settings of the page, also for the full screen.
