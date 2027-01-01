@@ -1,4 +1,12 @@
-**2.8.1** fixes, on Windows:
+**2.8.2** fixes, on Windows, two things with the card in the tab of the panel:
+- After changes of the full screen the card could stay drawn shifted.
+- Keys such as `V` could take effect only after a click into the card.
+
+It carries the same Laborkarte 1.70.5 as 2.8.1, which need not be set up again.
+
+---
+
+**2.8.1** fixed, on Windows:
 - Full screen works while the card sits in the tab of the panel.
 - *Own window* closes the panel and comes to the front (the panel closes on Linux too).
 - After bringing its window up the card takes keys such as `Esc` without a click.
@@ -29,7 +37,7 @@ New in the Laborkarte:
 
 **A Laborkarte you have already set up is not updated by the plugin.** Run `laborkarte/deploy/install.sh` (Windows: `install.ps1`) from the folder of the plugin again. Your own files in `.config/laborkarte` (Windows: `%APPDATA%\\laborkarte`) are kept.
 
-This release has not been tried on Windows by hand.
+2.8.0 was released without a try on Windows by hand.
 
 Needs:
 - Meerkat 2.12.0 or later on Linux (X11 or XWayland, Chrome or Chromium, not the snap) or Windows (Edge or Chrome).

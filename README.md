@@ -400,6 +400,12 @@ runs a small script through the real PowerShell and is skipped where there is no
 The Laborkarte has tests of its own in `laborkarte/tests`; they were run on Linux and on Windows 11 (Python 3.12), where the
 few that need `bash` or Windows itself are skipped on the other system.
 
+**2.8.2** mends two more things that showed in the tab on Windows 11: after changes of the full screen the card could
+stay drawn shifted, and keys such as `V` could take effect only after a click. The plugin now puts the window the
+browser draws into back where it belongs, and tells the browser that it is the active window when it gives it the
+keyboard. Both are covered by automated tests with a stand-in for the browser's window, and were tried on Windows 11 in
+Meerkat 2.12.0 with the Edge that comes with it, there without a picture of a Moonlight stream on the card.
+
 **2.8.1** (with Laborkarte 1.70.5) mends two things that showed when 2.8.0 was tried on Windows 11: the full screen
 button of the map in the tab filled only the tab there, and "Eigenes Fenster" opened its window under the panel. Both
 are covered by automated tests, which stand in for Windows, and were tried on Windows 11 in Meerkat 2.12.0 with the
