@@ -60,4 +60,18 @@ public interface IWebWindows
     /// it, for the moment the browser needs to draw the large one.
     /// </summary>
     void ShowFullScreen(nint window, nint holder);
+
+    /// <summary>
+    /// Gives the keyboard back to the window of Meerkat that holds the page, if taking the window of the browser
+    /// into the holder left it with no window of any program; from there keys reach the page under the pointer.
+    /// False while the holder is not on the screen yet and it is worth asking again.
+    /// </summary>
+    bool ReturnKeyboard(nint window, nint holder);
+
+    /// <summary>
+    /// Gives the window that fills the screen the keyboard and keeps the window of Meerkat, which holds the holder,
+    /// from lying over it: some window managers leave it there otherwise. True once that is so or the window is
+    /// gone, false while it is worth asking again.
+    /// </summary>
+    bool FocusFullScreen(nint window, nint holder);
 }

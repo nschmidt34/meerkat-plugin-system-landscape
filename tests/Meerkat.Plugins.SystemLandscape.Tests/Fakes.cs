@@ -241,6 +241,25 @@ internal sealed class FakeWindows : IWebWindows
     }
 
     public void ShowFullScreen(nint window, nint holder) => Done.Add("full screen");
+
+    /// <summary>What the keyboard is asked: false as long as it is too early.</summary>
+    public bool KeyboardReady { get; set; } = true;
+
+    public int KeyboardReturns { get; private set; }
+
+    public int Fronts { get; private set; }
+
+    public bool ReturnKeyboard(nint window, nint holder)
+    {
+        KeyboardReturns++;
+        return KeyboardReady;
+    }
+
+    public bool FocusFullScreen(nint window, nint holder)
+    {
+        Fronts++;
+        return KeyboardReady;
+    }
 }
 
 internal sealed class Setup

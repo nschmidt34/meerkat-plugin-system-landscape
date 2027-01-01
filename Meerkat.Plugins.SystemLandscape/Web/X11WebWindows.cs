@@ -15,6 +15,7 @@ internal sealed class X11WebWindows : IWebWindows
     private const byte MapStateUnmapped = 0;
     private const byte MapStateViewable = 2;
     private const ushort InputOutput = 1;
+    private const byte RevertToParent = 2;
     private const uint BackPixmap = 1;
     private const uint BackPixel = 1 << 1;
     private const byte ZPixmap = 2;
@@ -34,14 +35,17 @@ internal sealed class X11WebWindows : IWebWindows
     private readonly uint _root;
     private readonly uint _blackPixel;
     private readonly uint _netClientList;
+    private readonly uint _netClientListStacking;
     private readonly uint _netWmPid;
     private readonly uint _netWmState;
     private readonly uint _netWmStateHidden;
+    private readonly uint _netWmStateAbove;
     private readonly uint _netWmStateFullscreen;
     private readonly uint _netActiveWindow;
     private readonly Dictionary<uint, bool> _asked = [];
     private readonly uint _wmState;
     private uint _holder;
+    private bool _hadKeyboard;
 
     private X11WebWindows(nint connection, uint root, uint blackPixel)
     {
@@ -49,9 +53,11 @@ internal sealed class X11WebWindows : IWebWindows
         _root = root;
         _blackPixel = blackPixel;
         _netClientList = Atom("_NET_CLIENT_LIST");
+        _netClientListStacking = Atom("_NET_CLIENT_LIST_STACKING");
         _netWmPid = Atom("_NET_WM_PID");
         _netWmState = Atom("_NET_WM_STATE");
         _netWmStateHidden = Atom("_NET_WM_STATE_HIDDEN");
+        _netWmStateAbove = Atom("_NET_WM_STATE_ABOVE");
         _netWmStateFullscreen = Atom("_NET_WM_STATE_FULLSCREEN");
         _netActiveWindow = Atom("_NET_ACTIVE_WINDOW");
         _wmState = Atom("WM_STATE");
@@ -148,6 +154,9 @@ internal sealed class X11WebWindows : IWebWindows
         var id = (uint)window;
         Drain();
         _asked.Remove(id);
+
+        // Noted before it leaves the screen, where the window manager moves the keyboard elsewhere.
+        _hadKeyboard = IsWithin(InputFocus(), id);
         Failed(xcb_unmap_window_checked(_connection, id));
 
         // ICCCM 4.1.4: whoever withdraws a window says so to the root window as well.
@@ -242,13 +251,181 @@ internal sealed class X11WebWindows : IWebWindows
         Failed(xcb_map_window_checked(_connection, id));
 
         // The panel stays above other windows, but not above one that fills the screen and has the keyboard.
+        Activate(id);
+    }
+
+    public bool ReturnKeyboard(nint window, nint holder)
+    {
+        Drain();
+        if (!_hadKeyboard)
+        {
+            return true;
+        }
+
+        var clients = Clients();
+        if (MapState((uint)holder) != MapStateViewable || ClientAround((uint)holder, clients) is not { } panel)
+        {
+            return false;
+        }
+
+        // Left alone while any program's window has it: the user may have turned to something else.
+        var focus = InputFocus();
+        if (focus != _root && ClientAround(focus, clients) is not null)
+        {
+            return true;
+        }
+
+        Activate(panel);
+        Failed(xcb_set_input_focus_checked(_connection, RevertToParent, panel, 0));
+        return true;
+    }
+
+    public bool FocusFullScreen(nint window, nint holder)
+    {
+        Drain();
+        var id = (uint)window;
+        switch (MapState(id))
+        {
+            case null:
+                return true;
+            case not MapStateViewable:
+                return false;
+        }
+
+        // The panel of Meerkat is kept above other windows. KWin, Openbox and Xfwm still put a window that fills the
+        // screen and has the keyboard over it; Mutter does so only for one that is kept above them too.
+        var covered = LiesUnder(id, (uint)holder);
+        if (!covered && IsWithin(InputFocus(), id))
+        {
+            return true;
+        }
+
+        if (covered)
+        {
+            KeepAbove(id);
+        }
+
+        // Asked before the window manager had shown the window, some ignore the request; asked again.
+        Activate(id);
+        Failed(xcb_set_input_focus_checked(_connection, RevertToParent, id, 0));
+        return false;
+    }
+
+    // The window manager lists the windows from the bottom one to the top one.
+    private bool LiesUnder(uint window, uint holder)
+    {
+        if (ClientAround(holder, Clients()) is not { } panel || Property(_root, _netClientListStacking) is not { } list)
+        {
+            return false;
+        }
+
+        var seen = false;
+        for (var offset = 0; offset + 4 <= list.Length; offset += 4)
+        {
+            var client = BitConverter.ToUInt32(list, offset);
+            seen |= client == window;
+            if (client == panel)
+            {
+                return seen;
+            }
+        }
+
+        return false;
+    }
+
+    private void KeepAbove(uint window)
+    {
+        // _NET_WM_STATE: 1 to add, the state, no second one, sent by a pager.
         var message = new byte[32];
         message[0] = ClientMessage;
         message[1] = 32;
-        BitConverter.TryWriteBytes(message.AsSpan(4), id);
+        BitConverter.TryWriteBytes(message.AsSpan(4), window);
+        BitConverter.TryWriteBytes(message.AsSpan(8), _netWmState);
+        BitConverter.TryWriteBytes(message.AsSpan(12), 1u);
+        BitConverter.TryWriteBytes(message.AsSpan(16), _netWmStateAbove);
+        BitConverter.TryWriteBytes(message.AsSpan(24), SourcePager);
+        Failed(xcb_send_event_checked(_connection, 0, _root, SubstructureNotifyAndRedirect, message));
+    }
+
+    // What a pager sends: the window manager is asked to make this the active window.
+    private void Activate(uint window)
+    {
+        var message = new byte[32];
+        message[0] = ClientMessage;
+        message[1] = 32;
+        BitConverter.TryWriteBytes(message.AsSpan(4), window);
         BitConverter.TryWriteBytes(message.AsSpan(8), _netActiveWindow);
         BitConverter.TryWriteBytes(message.AsSpan(12), SourcePager);
         Failed(xcb_send_event_checked(_connection, 0, _root, SubstructureNotifyAndRedirect, message));
+    }
+
+    private HashSet<uint> Clients()
+    {
+        var clients = new HashSet<uint>();
+        if (Property(_root, _netClientList) is { } list)
+        {
+            for (var offset = 0; offset + 4 <= list.Length; offset += 4)
+            {
+                clients.Add(BitConverter.ToUInt32(list, offset));
+            }
+        }
+
+        return clients;
+    }
+
+    // The window the window manager looks after that this one is or lies inside.
+    private uint? ClientAround(uint window, HashSet<uint> clients)
+    {
+        for (var depth = 0; depth < 32 && window > 1 && window != _root; depth++)
+        {
+            if (clients.Contains(window))
+            {
+                return window;
+            }
+
+            if (ParentOf(window) is not { } parent)
+            {
+                break;
+            }
+
+            window = parent;
+        }
+
+        return null;
+    }
+
+    private bool IsWithin(uint window, uint around)
+    {
+        for (var depth = 0; depth < 32 && window > 1 && window != _root; depth++)
+        {
+            if (window == around)
+            {
+                return true;
+            }
+
+            if (ParentOf(window) is not { } parent)
+            {
+                break;
+            }
+
+            window = parent;
+        }
+
+        return false;
+    }
+
+    private uint InputFocus()
+    {
+        var reply = xcb_get_input_focus_reply(_connection, xcb_get_input_focus(_connection), 0);
+        if (reply == 0)
+        {
+            return 0;
+        }
+
+        // xcb_get_input_focus_reply_t: …, focus @8.
+        var focus = (uint)Marshal.ReadInt32(reply, 8);
+        Marshal.FreeHGlobal(reply);
+        return focus;
     }
 
     // The picture of the window becomes the background of the holder, which shows once the window has left it.
@@ -495,6 +672,15 @@ internal sealed class X11WebWindows : IWebWindows
     private static extern uint xcb_put_image_checked(
         nint connection, byte format, uint drawable, uint context, ushort width, ushort height, short x, short y,
         byte leftPad, byte depth, uint length, nint data);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_get_input_focus(nint connection);
+
+    [DllImport(Xcb)]
+    private static extern nint xcb_get_input_focus_reply(nint connection, uint cookie, nint error);
+
+    [DllImport(Xcb)]
+    private static extern uint xcb_set_input_focus_checked(nint connection, byte revertTo, uint focus, uint time);
 
     [DllImport(Xcb)]
     private static extern uint xcb_unmap_window_checked(nint connection, uint window);

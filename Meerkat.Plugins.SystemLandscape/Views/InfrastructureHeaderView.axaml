@@ -33,6 +33,7 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <Button Classes="popOut"
                     Theme="{DynamicResource Overlay.IconButton}"
+                    FontFamily="{DynamicResource Overlay.UiFont}"
                     FontSize="11.5"
                     Content="Eigenes Fenster"
                     ToolTip.Tip="Die Karte in einem eigenen Fenster zeigen"
@@ -40,6 +41,7 @@
                     Command="{Binding PopOutCommand}" />
             <Button Classes="popIn"
                     Theme="{DynamicResource Overlay.IconButton}"
+                    FontFamily="{DynamicResource Overlay.UiFont}"
                     FontSize="11.5"
                     Content="Zurück in den Reiter"
                     IsVisible="{Binding CanPopIn}"

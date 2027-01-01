@@ -37,6 +37,7 @@ public sealed class WebPage
     internal static readonly TimeSpan PauseAfter = TimeSpan.FromMilliseconds(600);
     internal static readonly TimeSpan EndAfter = TimeSpan.FromMinutes(10);
     internal static readonly TimeSpan CoverTime = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan KeyboardTime = TimeSpan.FromSeconds(3);
     private const int MostEscapes = 5;
 
     private readonly IBrowser _browser;
@@ -51,6 +52,7 @@ public sealed class WebPage
     private DateTimeOffset _since;
     private DateTimeOffset _seen;
     private DateTimeOffset? _unwatchedSince;
+    private DateTimeOffset? _keyboardUntil;
     private bool _drawing;
     private bool _fullScreen;
     private bool _covered;
@@ -171,6 +173,7 @@ public sealed class WebPage
             _windows.Release(_window);
             _fullScreen = false;
             _covered = false;
+            _keyboardUntil = null;
             State = PageState.Outside;
             _since = _time.GetUtcNow();
         }
@@ -254,10 +257,19 @@ public sealed class WebPage
                     BeginEntering();
                     _covered = true;
                 }
-                else if (_covered && now - _since >= CoverTime)
+                else
                 {
+                    // The window that was just made to fill the screen still needs the keyboard.
+                    if (_keyboardUntil is { } until && (_windows.FocusFullScreen(_window, Holder) || now >= until))
+                    {
+                        _keyboardUntil = null;
+                    }
+
                     // Should the window not fill the screen after all, the tab has to say where the page is.
-                    _covered = false;
+                    if (_covered && now - _since >= CoverTime)
+                    {
+                        _covered = false;
+                    }
                 }
 
                 break;
@@ -337,6 +349,7 @@ public sealed class WebPage
 
     private void BeginEntering()
     {
+        _keyboardUntil = null;
         _fullScreen = false;
         _covered = false;
         State = PageState.Entering;
@@ -360,6 +373,7 @@ public sealed class WebPage
                 _covered = false;
                 _drawing = true;
                 _triedAgain = false;
+                _keyboardUntil = now + KeyboardTime;
                 break;
             case AdoptStep.Failed:
                 Fail("Das Fenster des Browsers ließ sich nicht in den Reiter setzen.");
@@ -408,7 +422,14 @@ public sealed class WebPage
             _covered = true;
             State = PageState.Outside;
             _since = now;
+            _keyboardUntil = now + KeyboardTime;
             return;
+        }
+
+        // Only once the tab has shown the holder is there a window of Meerkat to give the keyboard back to.
+        if (_keyboardUntil is { } due && (!Watched || _windows.ReturnKeyboard(_window, Holder) || now >= due))
+        {
+            _keyboardUntil = null;
         }
 
         if (Watched && Available)

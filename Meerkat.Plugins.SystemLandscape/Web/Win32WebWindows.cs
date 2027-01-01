@@ -331,6 +331,11 @@ internal sealed class Win32WebWindows : IWebWindows
         return null;
     }
 
+    // Under Windows the keyboard goes along where the window is shown and kept.
+    public bool ReturnKeyboard(nint window, nint holder) => true;
+
+    public bool FocusFullScreen(nint window, nint holder) => true;
+
     public void ShowFullScreen(nint window, nint holder)
     {
         var monitor = MonitorFromWindow(holder, MonitorNearest);

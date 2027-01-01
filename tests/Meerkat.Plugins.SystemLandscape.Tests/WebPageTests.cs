@@ -325,6 +325,75 @@ public class WebPageTests
     }
 
     [Fact]
+    public void BackInTheTab_TheKeyboardIsGivenBack_OnceItCan()
+    {
+        _windows.KeyboardReady = false;
+        GetInside();
+        Tick();
+        Tick();
+        Assert.Equal(2, _windows.KeyboardReturns);
+
+        _windows.KeyboardReady = true;
+        Tick();
+        Tick();
+
+        Assert.Equal(3, _windows.KeyboardReturns);
+    }
+
+    [Fact]
+    public void TheKeyboard_IsNotAskedForEndlessly_NorForAPageNobodyLooksAt()
+    {
+        _windows.KeyboardReady = false;
+        GetInside();
+        for (var i = 0; i < 20; i++)
+        {
+            Tick();
+        }
+
+        var asked = _windows.KeyboardReturns;
+        Assert.InRange(asked, 1, 6);
+
+        _windows.Asks = true;
+        Tick();
+        _windows.Asks = false;
+        GetInside();
+        _page.Watched = false;
+        Tick();
+
+        Assert.Equal(asked, _windows.KeyboardReturns);
+    }
+
+    [Fact]
+    public void AWindowThatFillsTheScreen_IsGivenTheKeyboard_UntilItHasIt()
+    {
+        GetInside();
+        _windows.KeyboardReady = false;
+        _windows.Asks = true;
+        Tick();
+        Tick();
+        Tick();
+        Assert.Equal(2, _windows.Fronts);
+
+        _windows.KeyboardReady = true;
+        Tick();
+        Tick();
+
+        Assert.Equal(3, _windows.Fronts);
+    }
+
+    [Fact]
+    public void AWindowOfItsOwn_IsNotPulledToTheFront()
+    {
+        GetInside();
+        _page.PopOut();
+
+        Tick();
+        Tick();
+
+        Assert.Equal(0, _windows.Fronts);
+    }
+
+    [Fact]
     public void AWindowOfItsOwn_StaysOne_WhenItsPageLeavesTheFullScreen()
     {
         GetInside();
