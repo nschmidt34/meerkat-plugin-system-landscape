@@ -400,6 +400,14 @@ runs a small script through the real PowerShell and is skipped where there is no
 The Laborkarte has tests of its own in `laborkarte/tests`; they were run on Linux and on Windows 11 (Python 3.12), where the
 few that need `bash` or Windows itself are skipped on the other system.
 
+**2.8.3** mends what showed on Linux under other window managers than KWin: under Mutter, Xfwm and Openbox the
+keyboard was lost once the card had gone into the tab or had filled the screen, and under Mutter the full screen opened
+behind the panel. The two text buttons of the header are drawn in the text font, on both systems. The changes of the
+keyboard are covered by automated tests with a stand-in for the desktop, and were tried in Meerkat 2.12.0 in a virtual
+machine with Debian 13 without a graphics card, with keys typed by a program, under KWin, Openbox, Xfwm and Mutter
+without GNOME Shell. They were not tried with a real keyboard in a desktop session. 2.8.3 was not tried by hand on
+Windows.
+
 **2.8.2** mends two more things that showed in the tab on Windows 11: after changes of the full screen the card could
 stay drawn shifted, and keys such as `V` could take effect only after a click. The plugin now puts the window the
 browser draws into back where it belongs, and tells the browser that it is the active window when it gives it the

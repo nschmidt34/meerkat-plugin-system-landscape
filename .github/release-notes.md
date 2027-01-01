@@ -1,4 +1,16 @@
-**2.8.2** fixes, on Windows, two things with the card in the tab of the panel:
+**2.8.3** fixes, on Linux, two things with the card in the tab of the panel:
+- Under Mutter (the window manager of GNOME), Xfwm (Xfce) and Openbox the keyboard was lost once the card had gone into the tab or had filled the screen. KWin (KDE) was not affected.
+- Under Mutter the full screen opened behind the panel.
+
+On both systems the labels of the buttons *Eigenes Fenster* and *Zurück in den Reiter* are now drawn in the text font; their words stood far apart.
+
+Tried in a virtual machine (Debian 13, Meerkat 2.12.0, no graphics card, keys typed by a program) under KWin, Openbox, Xfwm and Mutter without GNOME Shell. Not tried with a real keyboard in a desktop session, and not by hand on Windows, where the handling of the keyboard is as before.
+
+It carries the same Laborkarte 1.70.5 as 2.8.1, which need not be set up again.
+
+---
+
+**2.8.2** fixed, on Windows, two things with the card in the tab of the panel:
 - After changes of the full screen the card could stay drawn shifted.
 - Keys such as `V` could take effect only after a click into the card.
 
