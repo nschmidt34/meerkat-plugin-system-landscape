@@ -1,3 +1,8 @@
+**Unreleased**
+- The question before *Laborkarte einrichten* now says that the terminal and the 3D workspace are switched on from the start, and that the card asks once more before the first terminal starts.
+
+---
+
 **2.8.3** fixes, on Linux, two things with the card in the tab of the panel:
 - Under Mutter (the window manager of GNOME), Xfwm (Xfce) and Openbox the keyboard was lost once the card had gone into the tab or had filled the screen. KWin (KDE) was not affected.
 - Under Mutter the full screen opened behind the panel.

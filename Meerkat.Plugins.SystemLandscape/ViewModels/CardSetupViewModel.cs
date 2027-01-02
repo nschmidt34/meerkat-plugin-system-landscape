@@ -80,6 +80,7 @@ public sealed partial class CardSetupViewModel : ObservableObject
                 + $"• Gibt es noch keine Beschreibung deiner Rechner, wird {at.InSetup("topology.json")} angelegt; eigene Dateien werden nie überschrieben.\n"
                 + $"• {at.Service}\n"
                 + $"• Er lauscht auf Port {_installer.Port}, ohne eigene Einstellung nur auf diesem Rechner.\n"
+                + "• Terminal und 3D-Arbeitsplatz sind darin von Anfang an eingeschaltet. Bevor das erste Terminal startet, fragt die Karte noch einmal nach.\n"
                 + $"• Er liest die Protokolle von Claude Code in {at.Transcripts} und zeigt daraus Titel, Aufträge, Antworten und Befehle. "
                 + "Jedes Programm und jeder Benutzer dieses Rechners kann das dort lesen.\n"
                 + "• Mit der Start-Beschreibung prüft er etwa alle 45 Sekunden, ob 1.1.1.1 und api.anthropic.com antworten.\n"

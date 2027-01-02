@@ -109,6 +109,7 @@ public class CardSetupTests
         Assert.Contains("~/.local/opt/laborkarte (bei jeder Einrichtung ganz ersetzt), der Befehl laborkarte-kiosk nach ~/.local/bin.", card.Question, StringComparison.Ordinal);
         Assert.Contains("~/.claude/projects", card.Question, StringComparison.Ordinal);
         Assert.Contains("8790", card.Question, StringComparison.Ordinal);
+        Assert.Contains("Terminal und 3D-Arbeitsplatz sind darin von Anfang an eingeschaltet.", card.Question, StringComparison.Ordinal);
         Assert.Contains("bash /somewhere/laborkarte/deploy/install.sh", card.Question, StringComparison.Ordinal);
         card.CancelCommand.Execute(null);
         await card.InstallCommand.ExecuteAsync(null);
